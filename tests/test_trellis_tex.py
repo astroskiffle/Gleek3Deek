@@ -164,3 +164,31 @@ def test_remote_server_is_refused():
 def test_wait_by_node_splits_outputs(server):
     got = cc.wait_for_result(server, "pid", by_node=True)
     assert set(got) == {"5", "6"} and got["5"][0][0] == "base.png"
+
+
+def test_merge_meshes_moves_indices():
+    a = (np.zeros((3, 3)), np.zeros((3, 2)), np.array([[0, 1, 2]]))
+    b = (np.ones((4, 3)), np.ones((4, 2)) * 0.5, np.array([[0, 1, 2], [1, 2, 3]]))
+    p, uv, t = tt.merge_meshes([a, b])
+    assert len(p) == 7 and len(uv) == 7 and t.tolist() == [[0, 1, 2], [3, 4, 5], [4, 5, 6]]
+    with pytest.raises(tt.TrellisError):
+        tt.merge_meshes([])
+
+
+def _quad(x0, y0, x1, y1, n=8):
+    g = np.linspace(0, 1, n)
+    gx, gy = np.meshgrid(g, g)
+    uv = np.stack([x0 + gx * (x1 - x0), y0 + gy * (y1 - y0)], -1).reshape(-1, 2)
+    t = []
+    for j in range(n - 1):
+        for i in range(n - 1):
+            k = j * n + i
+            t += [[k, k + 1, k + n], [k + 1, k + n + 1, k + n]]
+    return uv, np.array(t)
+
+
+def test_uv_overlap_separate_islands_vs_same_space():
+    left, right = _quad(0.0, 0.0, 0.45, 1.0), _quad(0.55, 0.0, 1.0, 1.0)
+    assert tt.uv_overlap([left, right]) < 0.01
+    assert tt.uv_overlap([_quad(0.1, 0.1, 0.9, 0.9), _quad(0.1, 0.1, 0.9, 0.9)]) > 0.5
+    assert tt.uv_overlap([left]) == 0.0
