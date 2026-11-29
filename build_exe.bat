@@ -2,11 +2,11 @@
 setlocal
 cd /d "%~dp0"
 
-for %%F in (main.py formats.py analysis.py cli.py render_cli.py comfy_client.py ai_panel.py matcap.py gallery.py library.py fileops.py compare.py viewer.py environment.py panels.py requirements.txt requirements-build.txt gleek3deek.spec) do (
+for %%F in (main.py formats.py analysis.py cli.py render_cli.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py library.py fileops.py compare.py viewer.py environment.py panels.py requirements.txt requirements-build.txt gleek3deek.spec) do (
     if not exist "%%F" (
         echo.
         echo Missing file: %%F
-        echo Keep build_exe.bat in the SAME folder as: main.py, formats.py, analysis.py, cli.py, render_cli.py, comfy_client.py, ai_panel.py, matcap.py, gallery.py, library.py, fileops.py, compare.py, viewer.py, environment.py, panels.py, requirements.txt, requirements-build.txt, gleek3deek.spec
+        echo Keep build_exe.bat in the SAME folder as: main.py, formats.py, analysis.py, cli.py, render_cli.py, comfy_client.py, comfy_actions.py, uvgen.py, trellis_tex.py, texture_ai.py, ai_panel.py, matcap.py, gallery.py, library.py, fileops.py, compare.py, viewer.py, environment.py, panels.py, requirements.txt, requirements-build.txt, gleek3deek.spec
         echo ^(download or clone the whole project, not just this script^)
         pause
         exit /b 1
@@ -39,7 +39,9 @@ python -m pip install assimp-py
 echo Installing optional Draco / Meshopt GLB support ^(safe to fail^)...
 python -m pip install DracoPy
 python -m pip install meshoptimizer
-python -c "import importlib.util as u; print('Bundled in the exe:', [n for n in ('assimp_py','DracoPy','meshoptimizer') if u.find_spec(n)])"
+echo Installing optional automatic UV generation ^(xatlas, safe to fail^)...
+python -m pip install xatlas
+python -c "import importlib.util as u; print('Bundled in the exe:', [n for n in ('assimp_py','DracoPy','meshoptimizer','xatlas') if u.find_spec(n)])"
 
 rem Keep the tags / ratings library if it sits next to a previously built exe
 if exist dist\gleek3deek-library.json copy /y dist\gleek3deek-library.json "%TEMP%\g3d-library-keep.json" >nul

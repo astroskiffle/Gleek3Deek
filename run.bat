@@ -2,11 +2,11 @@
 setlocal
 cd /d "%~dp0"
 
-for %%F in (main.py formats.py analysis.py cli.py render_cli.py comfy_client.py ai_panel.py matcap.py gallery.py library.py fileops.py compare.py viewer.py environment.py panels.py requirements.txt) do (
+for %%F in (main.py formats.py analysis.py cli.py render_cli.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py library.py fileops.py compare.py viewer.py environment.py panels.py requirements.txt) do (
     if not exist "%%F" (
         echo.
         echo Missing file: %%F
-        echo Keep run.bat in the SAME folder as: main.py, formats.py, analysis.py, cli.py, render_cli.py, comfy_client.py, ai_panel.py, matcap.py, gallery.py, library.py, fileops.py, compare.py, viewer.py, environment.py, panels.py, requirements.txt
+        echo Keep run.bat in the SAME folder as: main.py, formats.py, analysis.py, cli.py, render_cli.py, comfy_client.py, comfy_actions.py, uvgen.py, trellis_tex.py, texture_ai.py, ai_panel.py, matcap.py, gallery.py, library.py, fileops.py, compare.py, viewer.py, environment.py, panels.py, requirements.txt
         echo ^(download or clone the whole project, not just this script^)
         pause
         exit /b 1
@@ -37,6 +37,11 @@ if not exist ".venv\.gleek_installed" (
     echo Installing optional FBX/DAE/LWO support ^(safe to fail^)...
     python -m pip install assimp-py
     echo ok> ".venv\.gleek_installed"
+)
+
+if not exist ".venv\.gleek_xatlas" (
+    echo Installing optional automatic UV generation ^(xatlas, safe to fail^)...
+    python -m pip install xatlas && echo ok> ".venv\.gleek_xatlas"
 )
 
 python main.py %*

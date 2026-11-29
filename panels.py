@@ -194,6 +194,149 @@ class ExportDialog(QDialog):
         return self.mats.isEnabled() and self.mats.isChecked()
 
 
+class UVGenDialog(QDialog):
+    """Options for making UVs on parts that have none."""
+
+    def __init__(self, parent, parts: int, without: int, have_xatlas: bool, size: int = 2048, padding: int = 4,
+                 method: str = "auto", replace: bool = False, shared: bool = False):
+        super().__init__(parent)
+        self.setWindowTitle("Generate UVs")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        head = QLabel(f"{without} of {parts} part{'s' if parts != 1 else ''} "
+                      f"{'has' if without == 1 else 'have'} no UVs.")
+        root.addWidget(head)
+        form = QFormLayout()
+        self.method = QComboBox()
+        self.method.addItem("Automatic (xatlas if installed)" if have_xatlas else "Automatic (built-in box method)", "auto")
+        self.method.addItem("xatlas (better islands)" + ("" if have_xatlas else " – not installed"), "xatlas")
+        self.method.addItem("Built-in box method (fast)", "box")
+        self.method.setCurrentIndex(max(0, self.method.findData(method)))
+        form.addRow("Method", self.method)
+        self.size = QComboBox()
+        for s in (512, 1024, 2048, 4096, 8192):
+            self.size.addItem(f"{s} × {s}", s)
+        self.size.setCurrentIndex(max(0, self.size.findData(size)))
+        self.size.setToolTip("The texture size the layout is packed for. It only sets how wide the gaps between "
+                             "islands are; any texture size can be used later.")
+        form.addRow("Texture size", self.size)
+        self.pad = QSpinBox()
+        self.pad.setRange(0, 64)
+        self.pad.setValue(padding)
+        self.pad.setSuffix(" px")
+        self.pad.setToolTip("Gap between islands, so colour does not bleed across seams. 4 px suits 2048; use more for 4096+.")
+        form.addRow("Gap between islands", self.pad)
+        root.addLayout(form)
+        self.shared = QCheckBox("One shared texture for all parts (a single layout)")
+        self.shared.setChecked(shared and parts > 1)
+        self.shared.setEnabled(parts > 1)
+        self.shared.setToolTip("All parts are packed into one 0–1 layout, with the same texel density, so one picture "
+                               "can cover the whole model. Without it every part gets its own full layout and needs its own texture.")
+        root.addWidget(self.shared)
+        self.replace = QCheckBox("Also replace the UVs of parts that already have them")
+        self.replace.setChecked(replace)
+        root.addWidget(self.replace)
+        note = QLabel("Parts are changed in the viewer only and can be put back with “Revert generated UVs”. "
+                      "Export / convert writes the new UVs (OBJ, GLB or PLY) as a new file; your original file is "
+                      "never changed. Polygons become triangles and vertices are split along the new seams. Existing "
+                      "textures only look right on the UVs they were made for, so parts that have textures are best left alone.")
+        note.setObjectName("barLabel")
+        note.setWordWrap(True)
+        root.addWidget(note)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        go = QPushButton("Generate")
+        go.setDefault(True)
+        go.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(go)
+        root.addLayout(buttons)
+
+    def values(self) -> dict:
+        return {"method": self.method.currentData(), "size": int(self.size.currentData()),
+                "padding": int(self.pad.value()), "replace": self.replace.isChecked(),
+                "shared": self.shared.isChecked() and self.shared.isEnabled()}
+
+
+class BakeDialog(QDialog):
+    """Options for painting colours onto the UV layout as a texture."""
+
+    def __init__(self, parent, size: int = 2048, parts: int = 1, sources=(), source: str = "auto",
+                 atlas_parts: int = 0):
+        super().__init__(parent)
+        self.setWindowTitle("Bake colours to texture")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        self.parts = max(1, parts)
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        form = QFormLayout()
+        self.src = QComboBox()
+        for key, label in sources:
+            self.src.addItem(label, key)
+        self.src.setCurrentIndex(max(0, self.src.findData(source)))
+        form.addRow("Colour from", self.src)
+        self.size = QComboBox()
+        for s in (256, 512, 1024, 2048, 4096, 8192):
+            self.size.addItem(f"{s} × {s}", s)
+        self.size.setCurrentIndex(max(0, self.size.findData(size)))
+        self.size.currentIndexChanged.connect(self._mem)
+        form.addRow("Texture size", self.size)
+        root.addLayout(form)
+        self.atlas_parts = atlas_parts
+        self.share = QCheckBox(f"One shared picture for the {atlas_parts} parts that share a layout")
+        self.share.setChecked(True)
+        self.share.setVisible(atlas_parts >= 2)
+        self.share.toggled.connect(self._mem)
+        root.addWidget(self.share)
+        self.mem = QLabel("")
+        self.mem.setObjectName("barLabel")
+        self.mem.setWordWrap(True)
+        root.addWidget(self.mem)
+        note = QLabel("Paints each part's colours onto its UVs and puts the result on the model as its colour "
+                      "texture. Every part with UVs gets its own picture. Vertex colours are blended smoothly "
+                      "between vertices; face colours stay flat and sharp; part colour fills each part with its "
+                      "material colour (useful as a starting point for painting or AI editing, because the "
+                      "material colour alone cannot be edited). The picture is kept in the viewer: use Export / "
+                      "convert (OBJ or GLB) to write it to a file. “Revert baked textures” puts the previous look back.")
+        note.setObjectName("barLabel")
+        note.setWordWrap(True)
+        root.addWidget(note)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        go = QPushButton("Bake")
+        go.setDefault(True)
+        go.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(go)
+        root.addLayout(buttons)
+        self._mem()
+
+    def _mem(self, *_):
+        s = int(self.size.currentData())
+        n = self.parts - self.atlas_parts + 1 if (self.atlas_parts >= 2 and self.share.isChecked()) else self.parts
+        mb = n * s * s * 3 / 1048576.0
+        txt = f"{n} picture{'s' if n != 1 else ''} × {s} × {s}: about {mb:,.0f} MB"
+        if mb > 600:
+            txt += ". That is a lot for a graphics card; choose a smaller size."
+        self.mem.setText(txt)
+
+    def value(self) -> int:
+        return int(self.size.currentData())
+
+    def source(self) -> str:
+        return self.src.currentData()
+
+    def shared(self) -> bool:
+        return self.atlas_parts >= 2 and self.share.isChecked()
+
+
 SHOT_SCALES = [1, 2, 4]
 
 
@@ -422,6 +565,27 @@ class MaterialsPanel(QWidget):
         self.tex_total = QLabel("")
         self.tex_total.setWordWrap(True)
         tl.addWidget(self.tex_total)
+        self.tex_ai = QPushButton("Edit with AI…")
+        self.tex_ai.setToolTip("Send the selected texture to ComfyUI: edit it with a prompt, upscale it, or run one of "
+                               "your own saved workflows. Your texture file is never changed.")
+        self.tex_ai.setEnabled(False)
+        self.tex_ai.clicked.connect(self._edit_texture_ai)
+
+        def _tex_selected():
+            self.tex_ai.setEnabled(0 <= self.tex_list.currentRow() < len(self._textures))
+        self.tex_list.itemSelectionChanged.connect(_tex_selected)
+        tl.addWidget(self.tex_ai)
+        self.tex_up = QPushButton("Upscale textures…")
+        self.tex_up.setToolTip("Upscale several of this model's textures with an upscale model from ComfyUI. "
+                               "Results are saved as new files; your originals are never changed.")
+        self.tex_up.clicked.connect(self._upscale_textures)
+        tl.addWidget(self.tex_up)
+        self.tex_trellis = QPushButton("Texture with TRELLIS.2…")
+        self.tex_trellis.setToolTip("Paint a base colour map and a metallic / roughness map on a part that has UVs but no "
+                                    "texture (or a poor one), from a reference image, with TRELLIS.2 in ComfyUI. The UVs "
+                                    "are kept. Needs the ComfyUI-Trellis2 nodes.")
+        self.tex_trellis.clicked.connect(self._texture_trellis)
+        tl.addWidget(self.tex_trellis)
         thint = QLabel("Double-click a texture to preview it and look at its channels. Memory figures are "
                        "estimates for a graphics card: 3-channel images are stored as 4, and mipmaps add a "
                        "third. “Compressed” assumes a typical block format (BC7). Colour space is inferred "
@@ -441,6 +605,29 @@ class MaterialsPanel(QWidget):
                                "automatically, so models open quickly. It runs in the background and can be cancelled.")
         self.uv_run.clicked.connect(lambda: viewer.uv_run_or_cancel())
         ul.addWidget(self.uv_run)
+        grow = QHBoxLayout()
+        self.uv_gen = QPushButton("Generate UVs…")
+        self.uv_gen.setToolTip("Make UVs for parts that have none (STL, PLY, scans, CAD). The result can be checked "
+                               "with the UV tests and exported.")
+        self.uv_gen.clicked.connect(lambda: viewer.open_uvgen_dialog())
+        self.uv_gen_revert = QPushButton("Revert generated UVs")
+        self.uv_gen_revert.clicked.connect(lambda: viewer.uvgen_revert())
+        grow.addWidget(self.uv_gen)
+        grow.addWidget(self.uv_gen_revert)
+        ul.addLayout(grow)
+        brow = QHBoxLayout()
+        self.uv_bake = QPushButton("Bake colours to texture…")
+        self.uv_bake.setToolTip("Paint the vertex colours onto the UV layout as a texture (parts with UVs and colours).")
+        self.uv_bake.clicked.connect(lambda: viewer.open_bake_dialog())
+        self.uv_bake_revert = QPushButton("Revert baked textures")
+        self.uv_bake_revert.clicked.connect(lambda: viewer.bake_revert())
+        brow.addWidget(self.uv_bake)
+        brow.addWidget(self.uv_bake_revert)
+        ul.addLayout(brow)
+        self.uv_gen_note = QLabel("")
+        self.uv_gen_note.setObjectName("barLabel")
+        self.uv_gen_note.setWordWrap(True)
+        ul.addWidget(self.uv_gen_note)
         prow = QHBoxLayout()
         prow.addWidget(QLabel("Part"))
         self.uv_part_box = QComboBox()
@@ -671,6 +858,7 @@ class MaterialsPanel(QWidget):
         ll.addStretch(1)
         self.tabs.addTab(lw, "LOD")
         viewer.uv_changed.connect(self._uv_sync)
+        viewer.uv_changed.connect(self._parts_tex_sync)
         viewer.mesh_changed.connect(self._mesh_sync)
         viewer.analysis_progress.connect(self._analysis_progress)
         viewer.measure_changed.connect(self._measure_sync)
@@ -697,11 +885,22 @@ class MaterialsPanel(QWidget):
         self.view_box.setCurrentIndex(keys.index(v.mode) if v.mode in keys else 0)
         self.view_box.blockSignals(False)
 
+        self._parts_tex_sync()
+        self._uv_sync()
+        self._mesh_sync()
+        self._measure_sync()
+        self._lod_sync()
+
+    def _parts_tex_sync(self):
+        """Rebuild the parts list and the Textures tab (also after Generate UVs or a bake changes what a part shows)."""
+        v = self.viewer
+        row = self.parts.currentRow()
         self.parts.blockSignals(True)
         self.parts.clear()
         for i, a in enumerate(v.actors):
             name = getattr(a, "_name", "") or f"Part {i + 1}"
-            tag = "  ·  textured" if a.GetTexture() is not None else ""
+            tag = "  ·  textured" if (a.GetTexture() is not None or id(a) in getattr(v, "_uv_saved", {})
+                                       and v._uv_saved[id(a)].get("tex") is not None) else ""
             it = QListWidgetItem(f"{name}  ·  {_cells(a):,} faces{tag}")
             pix = QPixmap(14, 14)
             pix.fill(QColor.fromRgbF(*a.GetProperty().GetColor()))
@@ -709,10 +908,13 @@ class MaterialsPanel(QWidget):
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if a.GetVisibility() else Qt.Unchecked)
             self.parts.addItem(it)
+        if 0 <= row < self.parts.count():
+            self.parts.setCurrentRow(row)
         self.parts.blockSignals(False)
 
         self.tex_list.clear()
-        self._textures = collect_textures(v.actors)
+        held = {k: st["tex"] for k, st in getattr(v, "_uv_saved", {}).items() if st.get("tex") is not None}
+        self._textures = collect_textures(v.actors, held)
         tot_raw = tot_comp = 0
         seen = set()                                # an image counts toward memory once, however often it is used
         for e in self._textures:
@@ -745,10 +947,6 @@ class MaterialsPanel(QWidget):
                                    f"≈ {human_size(tot_raw)} in GPU memory  ·  ≈ {human_size(tot_comp)} compressed")
         else:
             self.tex_total.setText("")
-        self._uv_sync()
-        self._mesh_sync()
-        self._measure_sync()
-        self._lod_sync()
 
     def _uv_sync(self):
         v = self.viewer
@@ -773,6 +971,13 @@ class MaterialsPanel(QWidget):
                             "UV tests done" if ready else "Run UV tests")
         for w in (self.uv_heat_box, *self.uv_checks.values()):
             w.setEnabled(ready)
+        gen = v.uvgen_state()
+        self.uv_gen.setEnabled(bool(v.actors))
+        self.uv_gen.setText("Cancel UV generation" if gen["running"] else "Generate UVs…")
+        self.uv_gen_revert.setEnabled(gen["generated"] > 0 and not gen["running"])
+        self.uv_gen_note.setText(v.uvgen_status)
+        self.uv_bake.setEnabled(bool(v.actors))
+        self.uv_bake_revert.setEnabled(any(hasattr(a, "_bake_orig") for a in v.actors))
         c = v.uv_counts()
         for k, lab in self.uv_count_labels.items():
             if not c["has_uv"]:
@@ -809,7 +1014,7 @@ class MaterialsPanel(QWidget):
                                  "so models open quickly.")
         elif not c["has_uv"]:
             self.uv_note.setText("This model (or part) has no UV coordinates, so there is nothing to test. "
-                                 "STL, PLY and most CAD files carry no UVs.")
+                                 "STL, PLY and most CAD files carry no UVs. “Generate UVs…” can make some.")
         else:
             extra = f", {c['islands']:,} islands" if c["isl_ok"] else (
                 f". Island tests were skipped because the model has more than {UV_ISLAND_MAX_TRIS:,} triangles")
@@ -1025,6 +1230,33 @@ class MaterialsPanel(QWidget):
         self.refresh()
         for r in rows:
             self.parts.item(r).setSelected(True)
+
+    def _edit_texture_ai(self):
+        row = self.tex_list.currentRow()
+        if not (0 <= row < len(self._textures)):
+            return
+        from texture_ai import TextureAIDialog
+        dlg = TextureAIDialog(self, self.viewer, self._textures[row])
+        dlg.setAttribute(Qt.WA_DeleteOnClose)               # Qt owns it (parent = this panel); it stays open while you work
+        dlg.show()
+
+    def _texture_trellis(self):
+        if not self.viewer.actors:
+            self.viewer.message.emit("Open a model first")
+            return
+        from texture_ai import TrellisTextureDialog
+        dlg = TrellisTextureDialog(self, self.viewer)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.show()
+
+    def _upscale_textures(self):
+        if not self._textures:
+            self.viewer.message.emit("This model has no textures to upscale")
+            return
+        from texture_ai import BatchUpscaleDialog
+        dlg = BatchUpscaleDialog(self, self.viewer, list(self._textures))
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.show()
 
     def _open_texture(self, item):
         row = self.tex_list.row(item)

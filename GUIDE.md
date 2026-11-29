@@ -372,7 +372,27 @@ Open **Materials** and go to the **UV** tab, then press **Run UV tests**. The an
   - A colour bar in the layout pane shows the scale, and the tab and the layout footer give the share of triangles outside the thresholds.
   - Density compares triangles on the model as stored, so a part scaled differently by its node transform in the file can read differently from how it looks.
 - The texture on the model is replaced by the heatmap while a test or heatmap is on, and comes back when you switch them all off.
-- Models with no UV coordinates (STL, PLY, most CAD files) show "no UV data".
+- Models with no UV coordinates (STL, PLY, most CAD files) show "no UV data". Use **Generate UVs…** (below) to make some.
+
+**Generate UVs (parts that have none)**
+
+The **UV** tab has **Generate UVs…** (also in the **Main ▾** menu). It makes UVs for every part that has none, so the UV tests and heatmaps work, the AI texture tools have something to paint on, and Export / convert writes them.
+- **Method:** *Automatic* uses **xatlas** when it is installed (`pip install xatlas`), which grows islands from the surface shape and gives fewer, less stretched islands. `run.bat` installs it into its own environment on the next start; if you run Gleek3Deek another way, install it for that Python (`python -m pip install xatlas`). The packaged exe includes it only if xatlas was installed when it was built. Otherwise the **built-in box method** is used: each triangle goes to the box side it faces most, touching triangles on the same side become an island, and the islands are flattened and packed. It is fast and fine for hard-surface shapes (buildings, machines); rounded or organic shapes (a cow, a dragon) get more seams and some stretching. If xatlas fails on a mesh, the box method is used and a note says so.
+- **One shared texture for all parts** (for models with several parts, like a building made of many meshes): all parts are packed into a single 0 to 1 layout with the same texel density (judged by each part's real size in the scene), so one picture can cover the whole model. Islands never join across parts. Without it, each part gets its own full layout and needs its own texture. Parts that already have UVs are left out unless you tick *Also replace*.
+- **Texture size** and **Gap between islands** set how the islands are packed: one scale for all of them, so texel density is even, with the gap kept between islands so colour does not bleed across seams. Any texture size can be used afterwards.
+- **Also replace the UVs of parts that already have them** is off by default. Textures made for the old UVs will not fit the new ones.
+- The new UVs appear on the model at once and can be checked with **Run UV tests**; the stretch heatmap shows how well the unwrap did. **Revert generated UVs** puts the original geometry back.
+- What changes: polygons become triangles and vertices are split along the new seams (the triangle order is kept; colours, normals and per-face data carry over). Your file on disk is never changed; **Export / convert** writes the new UVs to a new OBJ, GLB or PLY file.
+- The result is an even, automatic layout meant for baking, texture painting and AI texture work. It is not an artist's layout: for hand-placed seams, pelting or UDIM tiles use a dedicated tool such as RizomUV or Blender.
+- New UVs carry no texture of their own. If the part has vertex colours, use **Bake colours to texture…** (next).
+
+**Bake colours to texture**
+
+**Bake colours to texture…** (UV tab, or the Main ▾ menu) paints each part's vertex (or face) colours onto its UV layout and puts the picture on the model as its colour texture. It works on any part that has both UVs and colours, whether the UVs were generated or came with the file, so a colour-per-vertex scan or sculpt can become an ordinary textured model.
+- **Colour from:** *Vertex colours* are blended smoothly between vertices (scans, sculpts). *Face colours* stay flat and sharp at polygon edges (low-poly and painted-by-polygon models). *Part colour* fills each part with its material colour, for models whose colour is a plain material (many glTF and CAD exports, for example the church): the result is a starting texture you can paint on or edit with AI. *Automatic* uses vertex colours, then face colours, then part colour.
+- Choose the texture size (256 to 8192). Every part with UVs gets its own picture, so the dialog shows the total memory; a model with many parts wants a small size. If the UVs were made with **One shared texture for all parts**, the dialog offers **One shared picture** for those parts: one image is painted for all of them (about 12 MB at 2048 instead of one image per part), and Edit with AI and Upscale textures then work on it as a single texture. Each island gets a gutter of its own colour so seams do not show.
+- The picture appears in the **Textures** tab and in the viewer; **Export / convert** to OBJ or GLB writes it to a file. **Revert baked textures** puts the previous look back.
+- A colour pattern finer than the mesh (a detailed painting on a coarse mesh) cannot be recovered: the bake can only show what the vertices carry.
 
 ## Texture audit and mesh diagnostics
 
@@ -481,6 +501,13 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 - **Warnings:** a texture is flagged when 10% or more of its triangles have a low texel density (more pixels would help), and a note appears when 25% or more are stretched in UV space. Upscaling adds pixels but cannot fix UV stretching; repair the UVs first.
 - **Normal maps** are renormalised after upscaling so their vectors stay unit length.
 - Results are saved as new files in an `<model>_upscaled` folder beside the model and never overwrite the originals. Tick **Also show them on the model in the view** to apply them; **Revert the view** restores the originals. The files stay saved.
+
+**Texture with TRELLIS.2… (Textures tab).** Paints a base colour map and a metallic / roughness map on a part that already has UVs, from a reference image.
+- Needs ComfyUI running **on this computer** with the [ComfyUI-Trellis2](https://github.com/visualbruno/ComfyUI-Trellis2) nodes and a TRELLIS.2 model (the loader downloads it on the first run, several GB). It uses the "Mesh Texturing" workflow of that node pack, and needs a GPU with enough memory (it was tested on 8 GB with the FP8 model).
+- Choose the part, a **reference image** (the same object seen from the front, ideally on a plain background), the model, the generation resolution, the texture size, the steps and a seed. **Generate** takes a few minutes; the first run is longer because the models load.
+- The mesh is sent to ComfyUI as a small file made from the part (turned Y-up if the view is Z-up), so ComfyUI has to read it from this computer. Only the two maps come back; **the UVs are kept exactly** (checked on a 700,000-triangle model), so the maps fit the part as it is.
+- **Apply to the model** puts the base colour on the part and, if ticked, the roughness / metallic map (the normal map and everything else stay). **Revert** restores the previous look. **Save maps…** writes both as new PNG files; your model file is never changed. To keep the result, use Export / convert.
+- A model with several parts is done one part at a time; each part needs its own reference image or the same one. A part that has no UVs needs **Generate UVs** first (UV tab).
 
 **If something goes wrong:** a missing model or node is reported in ComfyUI's own words. Large textures can fail with an out-of-memory error: tick **Edit in tiles**, lower the maximum input size or use a smaller upscale model.
 
@@ -602,7 +629,10 @@ Gleek3Deek/
 ├── render_cli.py             # render mode: control maps, reference sheets, screenshots and AI pictures from the command line
 ├── comfy_client.py           # talks to a ComfyUI server: uploads maps, builds or fills workflows, fetches the result (no windows)
 ├── comfy_actions.py          # saved actions, built-in upscale and edit workflows, upscale planning, UV masks and tiling maths (no windows)
-├── texture_ai.py             # Edit with AI and Upscale textures dialogs, applying and reverting textures
+├── selftest.py               # self-test of the viewer on real models (selftest.bat)
+├── uvgen.py                  # automatic UV generation: box projection, xatlas wrapper, island packing (no windows)
+├── trellis_tex.py            # texturing a model with TRELLIS.2 through ComfyUI: mesh file, workflow, run (no windows)
+├── texture_ai.py             # Edit with AI, Upscale textures and Texture with TRELLIS.2 dialogs, applying and reverting textures
 ├── ai_panel.py               # the AI panel: Generate, Result, Actions and Settings tabs, and the large picture pop-up
 ├── matcap.py                 # MatCap shaders, custom MatCap parameters, editor and preview
 ├── gallery.py                # thumbnail grid, thumbnails, file icons, background loading
@@ -633,7 +663,13 @@ Gleek3Deek/
 pip install -r requirements-dev.txt
 python -m pytest -q
 ```
-The tests cover the mesh checks, measurements, UV maths, texture audit, the command-line mode and reports, compressed-GLB conversion, Fake AO and panorama light, the tags/ratings library, OBJ/MTL texture handling, the control maps, render mode, the ComfyUI client (against a fake local server, including its progress connection), actions, upscale planning, UV masks, tiling, and an import check of every module (about 275 tests, a few seconds). They need only numpy and pytest: VTK and Qt are replaced by stand-ins when they are not installed, so they also run on a plain CI machine. `.github/workflows/tests.yml` runs them on every push.
+The tests cover the mesh checks, measurements, UV maths, texture audit, the command-line mode and reports, compressed-GLB conversion, Fake AO and panorama light, the tags/ratings library, OBJ/MTL texture handling, the control maps, render mode, the ComfyUI client (against a fake local server, including its progress connection), actions, upscale planning, UV masks, tiling, automatic UV generation, and an import check of every module (about 295 tests, a few seconds). They need only numpy and pytest: VTK and Qt are replaced by stand-ins when they are not installed, so they also run on a plain CI machine. `.github/workflows/tests.yml` runs them on every push.
+
+**Self-test on real models.** The unit tests cannot open the 3D view. `selftest.bat` can: it drives the real viewer without clicking, so it is the check to run after a change to the UV or texture tools.
+```
+selftest.bat "D:\Documents\Blender\Church_ClaudeAI.glb" "D:\Documents\Blender\Comfy_Axe.glb"
+```
+(or `python main.py selftest <models or folders>`; add `--regenerate` to also replace existing UVs, `--size 2048` for larger layouts). For each model it notes the parts, UVs and textures, runs Generate UVs (box and xatlas, one layout per part and one shared layout), checks the result (UVs inside 0 to 1, mirrored triangles, shared layout fits and does not overlap), bakes colours, takes viewport screenshots before and after, then reverts and checks the original geometry is back. The report is `selftest_out\selftest_report_<model>.txt` (and `.json`) with the pictures beside it. Your model files and viewer settings are never changed.
 
 ## About dialog
 

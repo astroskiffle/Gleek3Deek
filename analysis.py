@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 import numpy as np
 from vtkmodules.util import numpy_support
-from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR
-from vtkmodules.vtkCommonDataModel import vtkPolyData
+from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
+from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkDataSetAttributes, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkCleanPolyData, vtkPolyDataNormals, vtkQuadricDecimation, vtkTriangleFilter
 try:                                          # exporters: optional so the viewer never depends on them
     from vtkmodules.vtkIOGeometry import vtkOBJWriter, vtkSTLWriter
@@ -24,7 +24,8 @@ except Exception:  # pragma: no cover
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 
-from formats import _cells, _color_array, _face_count, _mapper_data, asset_ext, human_size, uv_v_down
+from formats import UV_VDOWN_FIELD, mark_uv_v_down, _cells, _color_array, _face_count, _mapper_data, asset_ext, human_size, uv_v_down
+import uvgen
 
 
 # ---------------------------------------------------------------------------
@@ -264,13 +265,15 @@ OTHER_TEXTURE_SLOTS = [("materialTex", "Occlusion / roughness / metallic"),
                        ("normalTex", "Normal map"), ("emissiveTex", "Emissive")]
 
 
-def collect_textures(actors: list) -> list:
+def collect_textures(actors: list, base_override: dict | None = None) -> list:
     """Distinct (texture, role) pairs and the parts that use them. Base colour is always looked
-    for; the other roles show up when the importer attached them to the material."""
+    for; the other roles show up when the importer attached them to the material.
+    base_override maps id(actor) to the base colour texture to use for it: the UV heatmap takes the texture off the
+    actor while it is showing, and keeps it aside, so the list must look there."""
     order = {"Base colour": 0, **{label: i + 1 for i, (_n, label) in enumerate(OTHER_TEXTURE_SLOTS)}}
     found = {}
     for idx, a in enumerate(actors):
-        cands = [("Base colour", a.GetTexture())]
+        cands = [("Base colour", (base_override or {}).get(id(a), a.GetTexture()))]
         prop = a.GetProperty()
         for name, label in OTHER_TEXTURE_SLOTS:
             try:
@@ -1470,6 +1473,238 @@ def uv_report(infos: list, th: dict | None = None) -> dict:
                 out["density_high"] += int(((r > th["dens_high"]) & m["valid"]).sum())
             out["stretched"] += int((m["stretch"] > th["stretch"]).sum())
     return out
+
+
+
+
+def uv_part_triangles(pd):
+    """(uv, tris) of a part for drawing on its texture: uv is V-up (0,0 at the bottom left, like the UV view) and tris
+    are triangles indexing it. None when the part has no UVs. Cheap: no tests are run."""
+    tc = pd.GetPointData().GetTCoords() if pd is not None else None
+    if tc is None or pd.GetNumberOfPolys() == 0:
+        return None
+    uv = numpy_support.vtk_to_numpy(tc).astype(np.float64)[:, :2]
+    if uv_v_down(pd):
+        uv[:, 1] = 1.0 - uv[:, 1]
+    polys = pd.GetPolys()
+    tris, _parent = fan_triangulate(numpy_support.vtk_to_numpy(polys.GetOffsetsArray()),
+                                    numpy_support.vtk_to_numpy(polys.GetConnectivityArray()))
+    return (uv, tris) if len(tris) else None
+
+
+def uvgen_part(pd, cancel=None, method: str = "auto", size: int = 2048, padding: int = 4, replace: bool = False):
+    """Make UVs for one part. Returns None when the part is left alone (no faces, or it has UVs and replace is off),
+    {"error": text} when it could not be done, or {"pd": new mesh, "res": uvgen result}. The new mesh is the old
+    one with triangles only and vertices split along the new seams; per-vertex arrays (colours, normals ...) are
+    carried over and per-face arrays follow their face. The input is never changed, so this suits a worker thread."""
+    if pd is None or pd.GetNumberOfPolys() == 0:
+        return None
+    if pd.GetPointData().GetTCoords() is not None and not replace:
+        return None
+    polys = pd.GetPolys()
+    tris, parent = fan_triangulate(numpy_support.vtk_to_numpy(polys.GetOffsetsArray()),
+                                   numpy_support.vtk_to_numpy(polys.GetConnectivityArray()))
+    if not len(tris):
+        return None
+    pts = numpy_support.vtk_to_numpy(pd.GetPoints().GetData()).astype(np.float64)
+    try:
+        res = uvgen.generate_uvs(pts, tris, method, size, padding, cancel)
+    except uvgen.UVGenError as e:
+        if str(e) == "cancelled":
+            raise Cancelled()
+        return {"error": str(e)}
+    return {"pd": _uv_polydata(pd, pts, parent, res), "res": res}
+
+
+def _uv_polydata(pd, pts, parent, res):
+    """The mesh `pd` rebuilt with the UVs of a uvgen result (triangles only, vertices split along the seams)."""
+    vmap, new_tris = res["vmap"], res["tris"]
+    out = vtkPolyData()
+    p = numpy_support.numpy_to_vtk(np.ascontiguousarray(pts[vmap].astype(np.float32)), deep=True)
+    vp = vtkPoints()
+    vp.SetData(p)
+    out.SetPoints(vp)
+    n = len(new_tris)
+    cells = vtkCellArray()
+    cells.SetData(numpy_support.numpy_to_vtkIdTypeArray(np.arange(0, 3 * (n + 1), 3, dtype=np.int64), deep=True),
+                  numpy_support.numpy_to_vtkIdTypeArray(new_tris.reshape(-1).astype(np.int64), deep=True))
+    out.SetPolys(cells)
+
+    def carry(src, dst, index):
+        old_tc = src.GetTCoords()
+        old_name = old_tc.GetName() if old_tc is not None else None
+        for i in range(src.GetNumberOfArrays()):
+            arr = src.GetArray(i)
+            if arr is None or (old_name is not None and arr.GetName() == old_name):
+                continue                                      # the old UVs are replaced
+            a = numpy_support.vtk_to_numpy(arr)[index]
+            v = numpy_support.numpy_to_vtk(np.ascontiguousarray(a), deep=True)
+            v.SetName(arr.GetName() or f"array{i}")
+            dst.AddArray(v)
+        for attr in range(vtkDataSetAttributes.NUM_ATTRIBUTES):
+            if attr == vtkDataSetAttributes.TCOORDS:
+                continue
+            a = src.GetAttribute(attr)
+            if a is not None and a.GetName():
+                dst.SetActiveAttribute(a.GetName(), attr)
+
+    carry(pd.GetPointData(), out.GetPointData(), vmap)
+    carry(pd.GetCellData(), out.GetCellData(), parent)
+    out.GetFieldData().ShallowCopy(pd.GetFieldData())
+    out.GetFieldData().RemoveArray(UV_VDOWN_FIELD)
+    uv = res["uv"].astype(np.float32)
+    if uv_v_down(pd):                                         # a glTF part keeps the glTF convention (V runs down) and
+        uv = uv.copy()                                        # its tag, so the viewer, the UV view and export treat the
+        uv[:, 1] = 1.0 - uv[:, 1]                             # new UVs exactly like the ones a glTF file brings
+        mark_uv_v_down(out)
+    tc = numpy_support.numpy_to_vtk(np.ascontiguousarray(uv), deep=True)
+    tc.SetName("TCoords")
+    out.GetPointData().SetTCoords(tc)
+    return out
+
+
+def _world_points(pts, flat):
+    """Points moved by a 4x4 matrix given as 16 numbers (row-major, VTK order)."""
+    m = np.asarray(flat, np.float64).reshape(4, 4)
+    return pts @ m[:3, :3].T + m[:3, 3]
+
+
+def uvgen_atlas(data, cancel=None, method: str = "auto", size: int = 2048, padding: int = 4, replace: bool = False):
+    """Make UVs for several parts that will share one texture. data is a list of (mesh, 16-number placement) or None.
+    Parts that already have UVs are left alone unless replace is on. Returns {"parts": [None | {"pd", "res"}],
+    "info": the shared summary} or {"error": text}."""
+    prepared, inputs = [], []
+    for item in data:
+        if item is None or item[0] is None or item[0].GetNumberOfPolys() == 0:
+            prepared.append(None)
+            inputs.append(None)
+            continue
+        pd, flat = item
+        if pd.GetPointData().GetTCoords() is not None and not replace:
+            prepared.append(None)
+            inputs.append(None)
+            continue
+        polys = pd.GetPolys()
+        tris, parent = fan_triangulate(numpy_support.vtk_to_numpy(polys.GetOffsetsArray()),
+                                       numpy_support.vtk_to_numpy(polys.GetConnectivityArray()))
+        if not len(tris):
+            prepared.append(None)
+            inputs.append(None)
+            continue
+        pts = numpy_support.vtk_to_numpy(pd.GetPoints().GetData()).astype(np.float64)
+        prepared.append((pd, pts, parent))
+        inputs.append((_world_points(pts, flat), tris))
+    try:
+        res = uvgen.generate_atlas(inputs, method, size, padding, cancel)
+    except uvgen.UVGenError as e:
+        if str(e) == "cancelled":
+            raise Cancelled()
+        return {"error": str(e)}
+    parts = []
+    for prep, r in zip(prepared, res["parts"]):
+        parts.append(None if prep is None or r is None
+                     else {"pd": _uv_polydata(prep[0], prep[1], prep[2], r), "res": r})
+    return {"parts": parts, "info": {k: res[k] for k in ("method", "note", "charts", "coverage", "size", "padding")}}
+
+
+def _colour_array_in(pd, mode: str):
+    """The colour array of a mesh from one place: mode "vertex" or "face"; (array, "point"|"cell") or (None, None)."""
+    data, kind = (pd.GetPointData(), "point") if mode == "vertex" else (pd.GetCellData(), "cell")
+    for a in [data.GetScalars()] + [data.GetArray(i) for i in range(data.GetNumberOfArrays())]:
+        if a is None or a.GetNumberOfComponents() not in (3, 4):
+            continue
+        name = (a.GetName() or "").lower()
+        if a.GetDataType() == VTK_UNSIGNED_CHAR or any(k in name for k in ("color", "colour", "rgb")):
+            return a, kind
+    return None, None
+
+
+BAKE_SOURCES = [("auto", "Automatic (vertex, then face, then part colour)"), ("vertex", "Vertex colours"),
+                ("face", "Face (polygon) colours"), ("part", "Part colour (the material colour)")]
+
+
+def _bake_inputs(data, source: str):
+    """What bake_colors needs for one part: (uv, tris, {"vcol" or "tcol": colours}, source used), or None when the part
+    has no UVs or the chosen colour source is missing. data is (mesh, (r, g, b) part colour 0..1)."""
+    pd, part_rgb = data if isinstance(data, tuple) else (data, None)
+    if pd is None or pd.GetNumberOfPolys() == 0 or pd.GetPointData().GetTCoords() is None:
+        return None
+    arr = kind = None
+    if source in ("auto", "vertex"):
+        arr, kind = _colour_array_in(pd, "vertex")
+    if arr is None and source in ("auto", "face"):
+        arr, kind = _colour_array_in(pd, "face")
+    if arr is None:
+        if part_rgb is None or source not in ("auto", "part"):
+            return None
+        kind = "part"
+    uv = numpy_support.vtk_to_numpy(pd.GetPointData().GetTCoords()).astype(np.float64)[:, :2]
+    if uv_v_down(pd):
+        uv[:, 1] = 1.0 - uv[:, 1]
+    polys = pd.GetPolys()
+    tris, parent = fan_triangulate(numpy_support.vtk_to_numpy(polys.GetOffsetsArray()),
+                                   numpy_support.vtk_to_numpy(polys.GetConnectivityArray()))
+    if not len(tris):
+        return None
+    if kind == "part":
+        return uv, tris, {"tcol": np.tile(np.asarray(part_rgb, np.float32)[:3] * 255.0, (len(tris), 1))}, "part"
+    col = numpy_support.vtk_to_numpy(arr).astype(np.float32)
+    if arr.GetDataType() != VTK_UNSIGNED_CHAR and float(col.max()) <= 1.0:
+        col = col * 255.0
+    if kind == "point":
+        return uv, tris, {"vcol": col}, "vertex"
+    first = pd.GetNumberOfVerts() + pd.GetNumberOfLines()
+    return uv, tris, {"tcol": col[first + parent]}, "face"
+
+
+def bake_part(data, cancel=None, size: int = 2048, source: str = "auto"):
+    """Paint one part's colours onto its UV layout. Returns None when the part cannot be baked, else
+    {"img": (size, size, 3) uint8 with row 0 at v=0, "filled": share of the picture the islands cover, "source"}.
+    If data is a LIST of parts, they are painted onto one shared picture (parts that share a UV layout)."""
+    if isinstance(data, list):
+        canvas, used = None, set()
+        for d in data:
+            b = _bake_inputs(d, source)
+            if b is None:
+                continue
+            uv, tris, kw, src = b
+            canvas = uvgen.bake_colors(uv, tris, size=size, cancel=cancel, canvas=canvas, finish=False, **kw)
+            used.add(src)
+        if canvas is None:
+            return None
+        img, filled = uvgen.finish_bake(*canvas)
+        return {"img": img, "filled": float(filled.mean()), "source": "/".join(sorted(used))}
+    b = _bake_inputs(data, source)
+    if b is None:
+        return None
+    uv, tris, kw, src = b
+    img, filled = uvgen.bake_colors(uv, tris, size=size, cancel=cancel, **kw)
+    return {"img": img, "filled": float(filled.mean()), "source": src}
+
+def texture_uv_stats(infos: list, parts: list, th: dict | None = None):
+    """How a texture is used on the model, from the UV analysis (uv_collect_part results, one per part, None = no UVs):
+    the share of its triangles whose texel density is below the 'too low' threshold (against the whole model's
+    median) and the share stretched past the stretch threshold. None when there is nothing to say."""
+    th = {**UV_HEAT_DEFAULTS, **(th or {})}
+    dens = [d["m"]["dens"][d["m"]["valid"]] for d in infos if d is not None]
+    wts = [d["m"]["area3"][d["m"]["valid"]] for d in infos if d is not None]
+    if not dens or not sum(len(x) for x in dens):
+        return None
+    ref = weighted_median(np.concatenate(dens), np.concatenate(wts))
+    tris = low = bad = 0
+    for i in parts:
+        if not (0 <= i < len(infos)) or infos[i] is None:
+            continue
+        m = infos[i]["m"]
+        ok = m["valid"]
+        tris += int(ok.sum())
+        if ref > 0:
+            low += int(((m["dens"] / ref < th["dens_low"]) & ok).sum())
+        bad += int(((m["stretch"] > th["stretch"]) & ok).sum())
+    if tris == 0:
+        return None
+    return {"tris": tris, "low_pct": 100.0 * low / tris, "stretched_pct": 100.0 * bad / tris, "density_ref": float(ref),
+            "stretch_limit": th["stretch"]}
 
 
 def to_plain(x):

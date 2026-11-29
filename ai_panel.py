@@ -16,10 +16,11 @@ import numpy as np
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QStandardPaths, QThread, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QImage, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+                               QPushButton, QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 import comfy_client as cc
+from texture_ai import ProgressRow
 
 SIZES = [512, 768, 1024]
 
@@ -52,6 +53,7 @@ def _form() -> QFormLayout:
 
 class _Worker(QThread):
     progress = Signal(str)
+    steps = Signal(int, int, float, float, object)
     done = Signal(bytes)
     failed = Signal(str)
 
@@ -66,7 +68,7 @@ class _Worker(QThread):
     def run(self):
         try:
             self.done.emit(cc.generate(self.base, self.images, self.opt, self.template, self.progress.emit,
-                                       lambda: self._cancel, self.set_size))
+                                       lambda: self._cancel, self.set_size, self.steps.emit))
         except cc.Cancelled:
             self.failed.emit("Cancelled")
         except cc.ComfyError as e:
@@ -252,6 +254,8 @@ class AIPanel(QWidget):
         self.msg = _hint("Sends a control map of the current view to ComfyUI and shows the picture it makes. "
                          "Move the camera, then press Generate again.")
         gl.addWidget(self.msg)
+        self.gen_prog = ProgressRow()
+        gl.addWidget(self.gen_prog)
         gl.addStretch(1)
         self.tabs.addTab(gw, "Generate")
 
@@ -280,7 +284,52 @@ class AIPanel(QWidget):
         rl.addLayout(brow)
         self.tabs.addTab(rw, "Result")
 
-        # ---- tab 3: Settings ----
+        # ---- tab 3: Actions (saved workflows) ----
+        aw = QWidget()
+        al = QVBoxLayout(aw)
+        al.addWidget(_hint("An action is a ComfyUI workflow you have saved here under a name. Run it on the picture in the "
+                           "view, or on a texture from the Materials panel (Textures tab > Edit with AI…). Add your own "
+                           "workflows to teach Gleek3Deek new tricks."))
+        self.act_list = QListWidget()
+        self.act_list.setMinimumHeight(110)
+        self.act_list.itemSelectionChanged.connect(self._act_selected)
+        al.addWidget(self.act_list, 1)
+        self.act_note = _hint("")
+        al.addWidget(self.act_note)
+        arow = QHBoxLayout()
+        self.act_add_btn = QPushButton("Add workflow…")
+        self.act_add_btn.clicked.connect(self._act_add)
+        self.act_edit_btn = QPushButton("Change…")
+        self.act_edit_btn.clicked.connect(self._act_edit)
+        self.act_del_btn = QPushButton("Remove")
+        self.act_del_btn.clicked.connect(self._act_remove)
+        for b in (self.act_add_btn, self.act_edit_btn, self.act_del_btn):
+            arow.addWidget(b)
+        al.addLayout(arow)
+        af = _form()
+        self.act_prompt = QPlainTextEdit()
+        self.act_prompt.setFixedHeight(60)
+        self.act_prompt.setPlaceholderText("Optional prompt for the action")
+        af.addRow("Prompt", self.act_prompt)
+        al.addLayout(af)
+        rrow = QHBoxLayout()
+        self.act_run_btn = QPushButton("Run on the view")
+        self.act_run_btn.setToolTip("Sends a screenshot of the 3D view through the selected action; the result opens in the Result tab")
+        self.act_run_btn.clicked.connect(self._act_run)
+        self.act_cancel_btn = QPushButton("Cancel")
+        self.act_cancel_btn.setEnabled(False)
+        self.act_cancel_btn.clicked.connect(self.cancel)
+        rrow.addWidget(self.act_run_btn, 1)
+        rrow.addWidget(self.act_cancel_btn)
+        al.addLayout(rrow)
+        self.act_msg = _hint("")
+        al.addWidget(self.act_msg)
+        self.act_prog = ProgressRow()
+        al.addWidget(self.act_prog)
+        self.tabs.addTab(aw, "Actions")
+        self._act_fill()
+
+        # ---- tab 4: Settings ----
         sw = QWidget()
         sl = QVBoxLayout(sw)
         f = _form()
@@ -430,6 +479,15 @@ class AIPanel(QWidget):
     def _busy(self, on):
         self.gen_btn.setEnabled(not on)
         self.cancel_btn.setEnabled(on)
+        self.act_run_btn.setEnabled(not on)
+        self.act_cancel_btn.setEnabled(on)
+        for row in (self.gen_prog, self.act_prog):
+            row.start() if on else row.finish()
+
+    def _watch(self, worker):
+        """Send the worker's step progress to both progress bars (Generate and Actions tabs)."""
+        worker.steps.connect(self.gen_prog.update_steps)
+        worker.steps.connect(self.act_prog.update_steps)
 
     def generate(self):
         if not self.viewer.actors:
@@ -494,6 +552,106 @@ class AIPanel(QWidget):
         self._busy(True)
         self.worker = _Worker(base, images, opt, template, self.set_size_cb.isChecked())
         self.worker.progress.connect(self.msg.setText)
+        self._watch(self.worker)
+        self.worker.done.connect(self._finished)
+        self.worker.failed.connect(self._failed)
+        self.worker.start()
+
+    # ----- actions ---------------------------------------------------------------------------------------------
+    def _act_fill(self, select: str = ""):
+        from texture_ai import action_store
+        self._acts = action_store().list()
+        self.act_list.clear()
+        for a in self._acts:
+            self.act_list.addItem(QListWidgetItem(a["name"] + ("" if a["builtin"] else "  (yours)")))
+        i = next((k for k, a in enumerate(self._acts) if a["name"] == select), 0)
+        self.act_list.setCurrentRow(i)
+        self._act_selected()
+
+    def _act_current(self):
+        r = self.act_list.currentRow()
+        return self._acts[r] if 0 <= r < len(self._acts) else None
+
+    def _act_selected(self):
+        a = self._act_current()
+        mine = bool(a) and not a["builtin"]
+        self.act_edit_btn.setEnabled(mine)
+        self.act_del_btn.setEnabled(mine)
+        running = self.worker is not None and self.worker.isRunning()
+        self.act_run_btn.setEnabled(a is not None and not running)
+        self.act_note.setText((a.get("note") or "Your workflow. The picture goes into its first Load Image node.") if a else "")
+
+    def _act_add(self):
+        from texture_ai import ActionEditDialog, action_store
+        dlg = ActionEditDialog(self)
+        if dlg.exec() and dlg.action():
+            try:
+                action_store().save(dlg.action())
+            except (cc.ComfyError, OSError) as e:
+                self.act_msg.setText(f"Could not save the action: {e}")
+                return
+            self._act_fill(dlg.action()["name"])
+
+    def _act_edit(self):
+        from texture_ai import ActionEditDialog, action_store
+        a = self._act_current()
+        if not a or a["builtin"]:
+            return
+        dlg = ActionEditDialog(self, a)
+        if dlg.exec() and dlg.action():
+            try:
+                action_store().save(dlg.action(), replace=a["name"])
+            except (cc.ComfyError, OSError) as e:
+                self.act_msg.setText(f"Could not save the action: {e}")
+                return
+            self._act_fill(dlg.action()["name"])
+
+    def _act_remove(self):
+        from texture_ai import action_store
+        a = self._act_current()
+        if not a or a["builtin"]:
+            return
+        if QMessageBox.question(self, "Remove action", f"Remove “{a['name']}”? Your workflow file is not touched; only the "
+                                "copy saved inside Gleek3Deek is deleted.") == QMessageBox.Yes:
+            action_store().delete(a["name"])
+            self._act_fill()
+
+    def _act_run(self):
+        from texture_ai import ActionWorker, png_bytes, to_send_png, qimage_to_rgb
+        a = self._act_current()
+        if a is None or not self.viewer.actors:
+            self.act_msg.setText("Open a model first." if a else "Choose an action.")
+            return
+        try:
+            base = cc.normalize_url(self.url.text())
+            info = self.info or cc.server_info(base)
+        except cc.ComfyError as e:
+            self.act_msg.setText(str(e))
+            return
+        win = self.window()
+        floating = win is not self.viewer.window() and win.isWindow()
+        if floating:
+            win.hide()
+        QApplication.processEvents()
+        try:
+            shot = self.viewer.grab_image()
+        finally:
+            if floating:
+                win.show()
+        if shot is None or shot.isNull():
+            self.act_msg.setText("The viewport could not be captured.")
+            return
+        png, (w, h) = to_send_png(qimage_to_rgb(shot), int(a["max_input"]))
+        up = str(self.settings.value("comfy_upscaler", "")) or cc.pick_default(info["upscalers"], "ultrasharp") \
+            or cc.pick_default(info["upscalers"], "4x") or (info["upscalers"][0] if info["upscalers"] else "")
+        opt = {"prompt": self.act_prompt.toPlainText().strip(), "negative": self.neg.text(), "seed": cc.random_seed(),
+               "width": w, "height": h, "checkpoint": self.ckpt.currentText(),
+               "denoise": float(self.settings.value("comfy_tex_denoise", 0.45) or 0.45), "upscale_model": up}
+        self.remember()
+        self._busy(True)
+        self.worker = ActionWorker(base, a, [("screenshot", png)], opt)
+        self.worker.progress.connect(self.act_msg.setText)
+        self._watch(self.worker)
         self.worker.done.connect(self._finished)
         self.worker.failed.connect(self._failed)
         self.worker.start()
@@ -502,6 +660,7 @@ class AIPanel(QWidget):
         if self.worker is not None:
             self.worker.cancel()
             self.msg.setText("Cancelling…")
+            self.act_msg.setText("Cancelling…")
 
     def _finished(self, png: bytes):
         self._busy(False)
@@ -515,11 +674,13 @@ class AIPanel(QWidget):
         self._show_result()
         self.result_info.setText(f"{img.width()}×{img.height()} px. Click the picture for a large view.")
         self.msg.setText("Done. See the Result tab; move the camera and press Generate again for another.")
+        self.act_msg.setText("Done. See the Result tab.")
         self.tabs.setCurrentIndex(1)
 
     def _failed(self, text: str):
         self._busy(False)
         self.msg.setText(text)
+        self.act_msg.setText(text)
 
     def _show_result(self):
         if not self.result:

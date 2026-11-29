@@ -16,8 +16,14 @@ The graph that is sent is either
 """
 from __future__ import annotations
 
+import base64
 import json
+import os
 import random
+import socket
+import ssl
+import struct
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -25,6 +31,7 @@ import urllib.request
 import uuid
 
 DEFAULT_URL = "http://127.0.0.1:8188"
+CLIENT_ID = "gleek3deek"
 
 # Gleek3Deek map -> the mode name of a "union" ControlNet (xinsir promax and similar)
 UNION_TYPES = {"depth": "depth", "normal": "normal", "canny": "canny/lineart/anime_lineart/mlsd",
@@ -94,20 +101,36 @@ def get_json(base: str, path: str, timeout: float = 10.0):
             raise ComfyError("That address answered, but it does not look like ComfyUI") from None
 
 
+def combo_options(spec) -> list:
+    """The choices of a combo input from /object_info. Older ComfyUI sends [[choice, ...], {...}]; newer versions send
+    ["COMBO", {"options": [choice, ...], ...}]. Anything else gives an empty list."""
+    try:
+        first = spec[0]
+        if isinstance(first, str):
+            opts = spec[1].get("options", []) if first == "COMBO" and len(spec) > 1 else []
+        else:
+            opts = first
+        return [str(x) for x in opts if isinstance(x, str)]
+    except (IndexError, TypeError, AttributeError, KeyError):
+        return []
+
+
 def server_info(base: str) -> dict:
-    """{"version", "gpu", "vram_gb", "checkpoints": [...], "controlnets": [...]} from a running server."""
+    """{"version", "gpu", "vram_gb", "checkpoints", "controlnets", "upscalers"} from a running server."""
     stats = get_json(base, "/system_stats")
     dev = (stats.get("devices") or [{}])[0]
 
     def combo(node, field):
         try:
-            return list(get_json(base, f"/object_info/{node}")[node]["input"]["required"][field][0])
-        except (KeyError, IndexError, TypeError):
+            spec = get_json(base, f"/object_info/{node}")[node]["input"]["required"][field]
+        except (KeyError, IndexError, TypeError, ComfyError):
             return []
+        return combo_options(spec)
     return {"version": (stats.get("system") or {}).get("comfyui_version", ""),
             "gpu": dev.get("name", ""), "vram_gb": round(float(dev.get("vram_total", 0)) / 1e9, 1),
             "checkpoints": combo("CheckpointLoaderSimple", "ckpt_name"),
-            "controlnets": combo("ControlNetLoader", "control_net_name")}
+            "controlnets": combo("ControlNetLoader", "control_net_name"),
+            "upscalers": combo("UpscaleModelLoader", "model_name")}
 
 
 def _multipart(fields: dict, file_field: str, file_name: str, data: bytes):
@@ -407,7 +430,7 @@ def random_seed() -> int:
 
 
 def queue_prompt(base: str, workflow: dict) -> str:
-    data = json.dumps({"prompt": workflow, "client_id": "gleek3deek"}).encode("utf-8")
+    data = json.dumps({"prompt": workflow, "client_id": CLIENT_ID}).encode("utf-8")
     req = urllib.request.Request(base + "/prompt", data=data, headers={"Content-Type": "application/json"}, method="POST")
     with _open(req, 30) as r:
         try:
@@ -424,8 +447,10 @@ def interrupt(base: str):
 
 
 def wait_for_result(base: str, prompt_id: str, progress=None, cancelled=None, timeout: float = 900.0,
-                    poll: float = 0.7) -> list:
-    """Block until the prompt has finished; returns [(filename, subfolder, type)] of its output images."""
+                    poll: float = 0.7, steps=None, watcher=None, by_node: bool = False):
+    """Block until the prompt has finished; returns [(filename, subfolder, type)] of its output images.
+    With by_node=True returns {node id: [(filename, subfolder, type), ...]} so a workflow with several outputs can
+    be told apart."""
     t0 = time.time()
     while True:
         if cancelled is not None and cancelled():
@@ -443,12 +468,16 @@ def wait_for_result(base: str, prompt_id: str, progress=None, cancelled=None, ti
                         d = m[1]
                         msg = f"{d.get('node_type', '')}: {d.get('exception_message', '')}".strip()
                 raise ComfyError("ComfyUI could not finish: " + (msg or "unknown error"))
-            imgs = [(i["filename"], i.get("subfolder", ""), i.get("type", "output"))
-                    for o in (h.get("outputs") or {}).values() for i in o.get("images", [])]
+            nodes = {nid: [(i["filename"], i.get("subfolder", ""), i.get("type", "output")) for i in o.get("images", [])]
+                     for nid, o in (h.get("outputs") or {}).items()}
+            imgs = [r for refs in nodes.values() for r in refs]
             if imgs or st.get("completed"):
                 if not imgs:
                     raise ComfyError("The workflow finished but made no image (it needs a Save Image node)")
-                return imgs
+                return {k: v for k, v in nodes.items() if v} if by_node else imgs
+        if steps is not None:
+            snap = watcher.snapshot() if watcher is not None else {"value": 0, "max": 0, "eta": None, "idle": 0.0}
+            steps(snap["value"], snap["max"], time.time() - t0, snap["idle"], snap["eta"])
         if progress is not None:
             try:
                 q = get_json(base, "/queue")
@@ -468,8 +497,152 @@ def fetch_image(base: str, ref: tuple) -> bytes:
         return r.read()
 
 
+class ProgressWatcher(threading.Thread):
+    """Listens to ComfyUI's websocket (/ws) for the per-step progress events that drive ComfyUI's own progress bar.
+    Standard library only. If the socket cannot be opened, `ok` stays False and the caller falls back to polling."""
+
+    def __init__(self, base: str, client_id: str = CLIENT_ID):
+        super().__init__(daemon=True)
+        self.base, self.client_id = base, client_id
+        self.prompt_id = None
+        self.ok = False
+        self._halt = threading.Event()
+        self._lock = threading.Lock()
+        self.value = self.max = 0
+        self.node = None
+        self.last_event = time.time()
+        self._run_t0 = self._run_v0 = None
+        self.sock = None
+
+    # -- websocket plumbing --
+    def _connect(self):
+        p = urllib.parse.urlparse(self.base)
+        port = p.port or (443 if p.scheme == "https" else 80)
+        sock = socket.create_connection((p.hostname, port), timeout=5)
+        if p.scheme == "https":
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=p.hostname)
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = (f"GET /ws?clientId={self.client_id} HTTP/1.1\r\nHost: {p.hostname}:{port}\r\nUpgrade: websocket\r\n"
+               f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+        sock.sendall(req.encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = sock.recv(1024)
+            if not chunk:
+                raise OSError("closed")
+            head += chunk
+            if len(head) > 16384:
+                raise OSError("bad handshake")
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise OSError("no websocket")
+        sock.settimeout(1.0)
+        self.sock = sock
+        return head.split(b"\r\n\r\n", 1)[1]
+
+    def _read(self, n, buf):
+        while len(buf) < n:
+            if self._halt.is_set():
+                raise OSError("stopped")
+            try:
+                chunk = self.sock.recv(65536)
+            except socket.timeout:
+                continue
+            if not chunk:
+                raise OSError("closed")
+            buf += chunk
+        return buf[:n], buf[n:]
+
+    def _pong(self, payload: bytes):
+        mask = os.urandom(4)
+        body = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes([0x8A, 0x80 | len(payload)]) + mask + body)
+
+    def run(self):
+        try:
+            buf = self._connect()
+            self.ok = True
+            text = b""
+            while not self._halt.is_set():
+                hdr, buf = self._read(2, buf)
+                op, ln = hdr[0] & 0x0F, hdr[1] & 0x7F
+                if ln == 126:
+                    raw, buf = self._read(2, buf)
+                    ln = struct.unpack(">H", raw)[0]
+                elif ln == 127:
+                    raw, buf = self._read(8, buf)
+                    ln = struct.unpack(">Q", raw)[0]
+                payload, buf = self._read(ln, buf)
+                if op == 8:
+                    break
+                if op == 9:
+                    self._pong(payload[:125])
+                elif op in (1, 0):
+                    text = payload if op == 1 else text + payload
+                    if hdr[0] & 0x80:
+                        self._message(text)
+                        text = b""
+        except (OSError, ValueError, struct.error):
+            pass
+        finally:
+            self.ok = False
+            try:
+                if self.sock:
+                    self.sock.close()
+            except OSError:
+                pass
+
+    def _message(self, raw: bytes):
+        try:
+            m = json.loads(raw.decode("utf-8"))
+            kind, d = m.get("type"), m.get("data") or {}
+        except (ValueError, AttributeError):
+            return
+        pid = d.get("prompt_id")
+        if self.prompt_id and pid and pid != self.prompt_id:
+            return
+        now = time.time()
+        with self._lock:
+            self.last_event = now
+            if kind == "progress":
+                v, mx = int(d.get("value", 0)), int(d.get("max", 0))
+                if d.get("node") != self.node or v < self.value or self._run_t0 is None:
+                    self._run_t0, self._run_v0 = now, v
+                self.value, self.max, self.node = v, mx, d.get("node")
+            elif kind == "executing":
+                self.node = d.get("node")
+                self.value = self.max = 0
+                self._run_t0 = None
+
+    def snapshot(self) -> dict:
+        """{'value','max','idle' (seconds since the last event; 0 if no socket),'eta' (seconds left in this sampler or None)}"""
+        with self._lock:
+            now = time.time()
+            eta = None
+            if self.max and self._run_t0 is not None and self.value > self._run_v0:
+                eta = (self.max - self.value) * (now - self._run_t0) / (self.value - self._run_v0)
+            return {"value": self.value, "max": self.max, "eta": eta, "idle": (now - self.last_event) if self.ok else 0.0}
+
+    def stop(self):
+        self._halt.set()
+
+
+def format_progress(value: int, mx: int, elapsed: float, idle: float = 0.0, eta=None) -> str:
+    """One line for the interface: step count, time so far, estimated time left, or a warning if nothing has happened."""
+    def t(sec):
+        sec = int(sec)
+        return f"{sec // 60}:{sec % 60:02d}" if sec >= 60 else f"{sec} s"
+    if idle >= 60:
+        return (f"Nothing heard from ComfyUI for {t(idle)} (running for {t(elapsed)}). It may be loading a big model, "
+                "or it may be stuck: look at ComfyUI's own window, or press Cancel.")
+    if mx > 0:
+        pct = int(100 * value / mx)
+        left = f" · about {t(eta)} left in this step" if eta is not None and value < mx else ""
+        return f"Sampling step {value}/{mx} ({pct}%) · {t(elapsed)} so far{left}"
+    return f"Working… {t(elapsed)} so far"
+
+
 def generate(base: str, images, opt: dict, template: dict | None = None, progress=None, cancelled=None,
-             set_size: bool = False) -> bytes:
+             set_size: bool = False, steps=None) -> bytes:
     """Upload the map(s), run the workflow, return the PNG bytes of the first result.
     images: PNG bytes of one map, or a list of (map_key, png_bytes) in the order they are to be used."""
     base = normalize_url(base)
@@ -498,8 +671,21 @@ def generate(base: str, images, opt: dict, template: dict | None = None, progres
         wf = build_workflow(opt, names[0])
     if notes:
         say("Your workflow: " + "; ".join(notes))
+    return run_graph(base, wf, say, cancelled, steps)
+
+
+def run_graph(base: str, wf: dict, progress=None, cancelled=None, steps=None) -> bytes:
+    """Queue a finished API-format graph, wait for it and return the PNG bytes of its first output image.
+    steps(value, max, elapsed, idle, eta) is called about every second with ComfyUI's sampler progress."""
+    say = progress or (lambda _t: None)
     say("Sending to ComfyUI…")
-    pid = queue_prompt(base, wf)
-    refs = wait_for_result(base, pid, say, cancelled)
+    watcher = ProgressWatcher(base)
+    watcher.start()
+    try:
+        pid = queue_prompt(base, wf)
+        watcher.prompt_id = pid
+        refs = wait_for_result(base, pid, say, cancelled, steps=steps, watcher=watcher if steps else None)
+    finally:
+        watcher.stop()
     say("Downloading the result…")
     return fetch_image(base, refs[0])
