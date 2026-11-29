@@ -3,3 +3,4 @@ assimp-py      # in-process FBX / DAE / LWO / 3DS / etc.
 DracoPy        # Draco-compressed GLB / glTF geometry
 meshoptimizer  # Meshopt-compressed GLB / glTF geometry
 cadquery       # STEP / STP fallback when your VTK build has no OpenCASCADE module
+xatlas         # automatic UV generation with better islands (Generate UVs…); without it a built-in method is used
