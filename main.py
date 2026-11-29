@@ -13,6 +13,7 @@ Gleek3Deek - ultra-light native 3D asset manager + viewer.
 from __future__ import annotations
 
 import html
+import json
 import os
 import shutil
 import sys
@@ -558,6 +559,7 @@ class MainWindow(QMainWindow):
         first = self._make_gallery()
         self.tree.files_dropped.connect(self._files_dropped)
         self.thumbs = ThumbnailManager()
+        self._apply_thumb_look()
         self.thumbs.ready.connect(self._thumb_ready)
 
         self.gallery_page = QWidget()
@@ -1035,6 +1037,20 @@ class MainWindow(QMainWindow):
         self.recent_menu = gm.addMenu("&Recent folders")
         self.recent_menu.aboutToShow.connect(self._build_recent_menu)
         self._refresh_favourites()
+        vm = mb.addMenu("&View")
+        self.act_thumb_studio = QAction("Studio lighting in thumbnails", vm, checkable=True)
+        self.act_thumb_studio.setChecked(self._thumb_studio_on())
+        self.act_thumb_studio.setToolTip("Draw thumbnails with the viewer's PBR lighting, so metal and gloss show reflections")
+        self.act_thumb_studio.triggered.connect(self._set_thumb_studio)
+        vm.addAction(self.act_thumb_studio)
+        self.act_thumb_transp = QAction("Transparency in thumbnails", vm, checkable=True)
+        self.act_thumb_transp.setChecked(self._thumb_transparent_on())
+        self.act_thumb_transp.setToolTip("Show a model's transparent materials (glass, foliage) as they are, instead of solid")
+        self.act_thumb_transp.triggered.connect(self._set_thumb_transparent)
+        vm.addAction(self.act_thumb_transp)
+        vm.addAction("Choose thumbnail panorama…", self._choose_thumb_pano)
+        vm.addAction("Use the viewer's panorama for thumbnails", lambda: self._set_thumb_pano(""))
+        vm.addAction("Refresh all thumbnails", self._refresh_all_thumbnails)
         pm = mb.addMenu("&Panels")
         self.act_drawer = QAction("Show/Hide Panel", pm, checkable=True)
         self.act_drawer.setShortcut(QKeySequence("Ctrl+B"))
@@ -1624,6 +1640,48 @@ class MainWindow(QMainWindow):
             g.clear_thumb(path)
         self.thumbs.refresh(path, force=True)
         self.statusBar().showMessage(f"Refreshing the thumbnail for {os.path.basename(path)}…", 6000)
+
+    # ----- thumbnail look: studio lighting (the viewer's PBR shader with a panorama) -----
+    def _thumb_studio_on(self) -> bool:
+        return self.settings.value("thumb_studio", True, type=bool)
+
+    def _thumb_transparent_on(self) -> bool:
+        return self.settings.value("thumb_transparent", True, type=bool)
+
+    def _set_thumb_transparent(self, on: bool):
+        self.settings.setValue("thumb_transparent", bool(on))
+        self._apply_thumb_look()
+        self._refresh_gallery()
+
+    def _thumb_pano_path(self) -> str:
+        """The panorama the thumbnails reflect: the one chosen for them, else the viewer's own, else none (built-in colours)."""
+        p = str(self.settings.value("thumb_pano", "") or "")
+        if not p:
+            try:
+                p = str(json.loads(str(self.settings.value("environment", "") or "{}")).get("path") or "")
+            except (ValueError, TypeError, AttributeError):
+                p = ""
+        return p if p and os.path.isfile(p) else ""
+
+    def _apply_thumb_look(self):
+        self.thumbs.configure(self._thumb_studio_on(), self._thumb_pano_path(), self._thumb_transparent_on())
+
+    def _set_thumb_studio(self, on: bool):
+        self.settings.setValue("thumb_studio", bool(on))
+        self._apply_thumb_look()
+        self._refresh_gallery()
+
+    def _set_thumb_pano(self, path: str):
+        self.settings.setValue("thumb_pano", path)
+        self._apply_thumb_look()
+        self._refresh_gallery()
+
+    def _choose_thumb_pano(self):
+        start = self._thumb_pano_path() or str(self.settings.value("last_dir", str(Path.home())))
+        path, _f = QFileDialog.getOpenFileName(self, "Panorama for thumbnails", start,
+                                               "Panoramas (*.hdr *.jpg *.jpeg *.png);;All files (*)")
+        if path:
+            self._set_thumb_pano(path)
 
     def _refresh_all_thumbnails(self):
         paths = self.gallery.file_paths()

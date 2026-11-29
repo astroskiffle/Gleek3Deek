@@ -1153,8 +1153,8 @@ def trellis_parts(viewer) -> list:
     return out
 
 
-def write_part_glb(viewer, idx: int, path: str) -> dict:
-    """Write one part (world-space points turned Y-up, its UVs, its triangles) to a .glb for ComfyUI."""
+def part_geometry(viewer, idx: int) -> tuple:
+    """(world-space points turned Y-up, UVs with V up, triangles) of one part."""
     import trellis_tex as tt
     from analysis import uv_part_triangles
     from formats import _mapper_data
@@ -1173,7 +1173,19 @@ def write_part_glb(viewer, idx: int, path: str) -> dict:
     m = a.GetMatrix()
     M = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
     pts = pts @ M[:3, :3].T + M[:3, 3]
-    return tt.write_glb(path, tt.to_y_up(pts, viewer.up_axis), uv, tris)
+    return tt.to_y_up(pts, viewer.up_axis), uv, tris
+
+
+def write_part_glb(viewer, idx: int, path: str) -> dict:
+    """Write one part to a .glb for ComfyUI."""
+    import trellis_tex as tt
+    return tt.write_glb(path, *part_geometry(viewer, idx))
+
+
+def write_parts_glb(viewer, idxs, path: str) -> dict:
+    """Write several parts that share one UV layout to a single .glb (one mesh), so TRELLIS.2 textures them together."""
+    import trellis_tex as tt
+    return tt.write_glb(path, *tt.merge_meshes([part_geometry(viewer, i) for i in idxs]))
 
 
 class TrellisWorker(QThread):
@@ -1209,8 +1221,11 @@ class TrellisWorker(QThread):
                 pass
 
 
+OVERLAP_LIMIT = 0.02                                          # parts sharing more of the UV space than this cannot share a texture
+
+
 class TrellisTextureDialog(QDialog):
-    """Paint a base colour map and a metallic / roughness map on one part that already has UVs, with TRELLIS.2 in ComfyUI.
+    """Paint a base colour map and a metallic / roughness map on one part (or all parts sharing one UV layout) that already have UVs, with TRELLIS.2 in ComfyUI.
     The UVs are kept, so the maps fit the model as it is. Apply changes what the viewer shows; Save writes the maps as new
     pictures; Revert goes back. Your model file is never changed."""
 
@@ -1220,6 +1235,7 @@ class TrellisTextureDialog(QDialog):
         self.settings = viewer.settings
         self.actors_at_open = list(viewer.actors)
         self.worker = None
+        self.run_targets = []                                # the parts the last run was made for
         self.result = None                                   # (base array, metallic/roughness array), top-down uint8
         self.applied = None
         self.setWindowTitle("Texture with TRELLIS.2")
@@ -1231,8 +1247,15 @@ class TrellisTextureDialog(QDialog):
                              "a few minutes."))
         f = _form()
         self.part = QComboBox()
-        for i, name in trellis_parts(viewer):
+        self.parts = trellis_parts(viewer)
+        self.overlap = 0.0
+        if len(self.parts) > 1:
+            self.overlap = self._overlap()
+            self.part.addItem(f"All {len(self.parts)} parts (one shared texture)", -1)
+        for i, name in self.parts:
             self.part.addItem(name, i)
+        if len(self.parts) > 1 and self.overlap > OVERLAP_LIMIT:
+            self.part.setCurrentIndex(1)                     # the parts reuse the same UV space: start with one part
         f.addRow("Part to texture", self.part)
         self.ref = QLineEdit(str(self.settings.value("trellis_ref", "")))
         row = QHBoxLayout()
@@ -1320,6 +1343,27 @@ class TrellisTextureDialog(QDialog):
         self.ref.editingFinished.connect(self._show_ref)
 
     # ---- setup
+    def _overlap(self) -> float:
+        """The share of the UV space that more than one part uses (0 = the parts share one layout without overlap)."""
+        import trellis_tex as tt
+        from analysis import uv_part_triangles
+        from formats import _mapper_data
+        try:
+            got = []
+            for i, _n in self.parts:
+                a = self.viewer.actors[i]
+                r = uv_part_triangles(getattr(a, "_lod_orig", None) or _mapper_data(a.GetMapper()))
+                if r is not None:
+                    got.append(r)
+            return tt.uv_overlap(got)
+        except Exception:
+            return 0.0
+
+    def _targets(self) -> list:
+        """The actor indexes the chosen entry stands for."""
+        d = self.part.currentData()
+        return [i for i, _n in self.parts] if d == -1 else [d]
+
     def _url(self) -> str:
         return str(self.settings.value("comfy_url", cc.DEFAULT_URL))
 
@@ -1349,7 +1393,11 @@ class TrellisTextureDialog(QDialog):
         self.model.addItems(names)
         want = str(self.settings.value("trellis_model", tt.DEFAULT_MODEL))
         self.model.setCurrentIndex(max(0, self.model.findText(want)))
-        self.msg.setText("Connected. Choose a part and a reference image, then Generate.")
+        if len(self.parts) > 1 and self.overlap > OVERLAP_LIMIT:
+            self.msg.setText(f"Connected. The parts reuse the same UV space ({self.overlap:.0%} overlap), so they cannot share "
+                             "one texture: texture them one at a time.")
+        else:
+            self.msg.setText("Connected. Choose a part (or all parts) and a reference image, then Generate.")
 
     def _browse(self):
         path, _f = QFileDialog.getOpenFileName(self, "Reference image", self.ref.text() or str(Path.home()),
@@ -1397,12 +1445,18 @@ class TrellisTextureDialog(QDialog):
             self.msg.setText("Choose a reference image (PNG or JPG) first.")
             return
         idx = self.part.currentData()
-        glb = os.path.join(tempfile.gettempdir(), f"gleek3deek_trellis_{os.getpid()}_{idx}.glb")
+        if idx == -1 and self.overlap > OVERLAP_LIMIT:
+            self.msg.setText(f"The parts overlap in UV space ({self.overlap:.0%} of the used area is shared), so one texture "
+                             "would paint them over each other. Texture them one at a time, or give them separate UV "
+                             "layouts with Generate UVs.")
+            return
+        glb = os.path.join(tempfile.gettempdir(), f"gleek3deek_trellis_{os.getpid()}_{'all' if idx == -1 else idx}.glb")
         try:
-            info = write_part_glb(self.viewer, idx, glb)
+            info = write_parts_glb(self.viewer, self._targets(), glb) if idx == -1 else write_part_glb(self.viewer, idx, glb)
         except Exception as e:
             self.msg.setText(f"Could not prepare the model: {e}")
             return
+        self.run_targets = self._targets()
         if self.rand_cb.isChecked():
             self.seed.setValue(cc.random_seed())
         opt = {"model": self.model.currentText().strip() or tt.DEFAULT_MODEL, "resolution": self.res.currentData(),
@@ -1450,22 +1504,26 @@ class TrellisTextureDialog(QDialog):
             return
         import trellis_tex as tt
         from analysis import OTHER_TEXTURE_SLOTS
-        idx = self.part.currentData()
-        a = self.viewer.actors[idx]
+        idxs = list(self.run_targets)
         self.viewer.uv_refresh()                              # drop the heatmap and old analysis before the maps go on
-        m = a.GetMapper()
-        saved = {"actor": a, "vis": m.GetScalarVisibility(), "color": a.GetProperty().GetColor(),
-                 "pbr": getattr(a, "_pbr", None), "pbr_map": getattr(a, "_pbr_map", None), "done": []}
+        saved = {"states": [], "done": []}
+        for i in idxs:
+            a = self.viewer.actors[i]
+            saved["states"].append({"actor": a, "vis": a.GetMapper().GetScalarVisibility(), "color": a.GetProperty().GetColor(),
+                                    "pbr": getattr(a, "_pbr", None), "pbr_map": getattr(a, "_pbr_map", None)})
         base_arr, mr_arr = self.result
-        saved["done"] += apply_texture(self.viewer, {"role": "Base colour", "parts": [idx]}, base_arr)
-        m.ScalarVisibilityOff()
-        a.GetProperty().SetColor(1, 1, 1)
-        if self.mr_cb.isChecked():
-            orm = tt.orm_from_metallic_roughness(mr_arr)
+        saved["done"] += apply_texture(self.viewer, {"role": "Base colour", "parts": idxs}, base_arr)
+        orm = tt.orm_from_metallic_roughness(mr_arr) if self.mr_cb.isChecked() else None
+        if orm is not None:
             label = OTHER_TEXTURE_SLOTS[0][1]
-            saved["done"] += apply_texture(self.viewer, {"role": label, "parts": [idx]}, orm)
-            a._pbr = (float(orm[:, :, 2].mean()) / 255.0, float(orm[:, :, 1].mean()) / 255.0)
-            a._pbr_map = (1.0, 1.0)
+            saved["done"] += apply_texture(self.viewer, {"role": label, "parts": idxs}, orm)
+        for i in idxs:
+            a = self.viewer.actors[i]
+            a.GetMapper().ScalarVisibilityOff()
+            a.GetProperty().SetColor(1, 1, 1)
+            if orm is not None:
+                a._pbr = (float(orm[:, :, 2].mean()) / 255.0, float(orm[:, :, 1].mean()) / 255.0)
+                a._pbr_map = (1.0, 1.0)
         self.applied = saved
         self._refresh_view()
         self.apply_btn.setEnabled(False)
@@ -1486,16 +1544,17 @@ class TrellisTextureDialog(QDialog):
         st = self.applied
         if st is None or not self._same_model():
             return
-        a = st["actor"]
         revert_texture(self.viewer, st["done"])
-        a.GetMapper().SetScalarVisibility(st["vis"])
-        a.GetProperty().SetColor(*st["color"])
-        for name, key in (("_pbr", "pbr"), ("_pbr_map", "pbr_map")):
-            if st[key] is None:
-                if hasattr(a, name):
-                    delattr(a, name)
-            else:
-                setattr(a, name, st[key])
+        for s in st["states"]:
+            a = s["actor"]
+            a.GetMapper().SetScalarVisibility(s["vis"])
+            a.GetProperty().SetColor(*s["color"])
+            for name, key in (("_pbr", "pbr"), ("_pbr_map", "pbr_map")):
+                if s[key] is None:
+                    if hasattr(a, name):
+                        delattr(a, name)
+                else:
+                    setattr(a, name, s[key])
         self.applied = None
         self._refresh_view()
         self.revert_btn.setEnabled(False)

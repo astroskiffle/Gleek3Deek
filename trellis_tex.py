@@ -78,6 +78,42 @@ def to_y_up(points: np.ndarray, up_axis: str) -> np.ndarray:
     return np.ascontiguousarray(p)
 
 
+def merge_meshes(parts) -> tuple:
+    """Join several (points, uv, triangles) parts into one mesh: (points, uv, triangles) with the indices moved along."""
+    pts, uvs, tris, base = [], [], [], 0
+    for p, uv, t in parts:
+        p = np.asarray(p, np.float64).reshape(-1, 3)
+        pts.append(p)
+        uvs.append(np.asarray(uv, np.float64).reshape(-1, 2))
+        tris.append(np.asarray(t, np.int64).reshape(-1, 3) + base)
+        base += len(p)
+    if not pts:
+        raise TrellisError("There is nothing to texture")
+    return np.concatenate(pts), np.concatenate(uvs), np.concatenate(tris)
+
+
+def uv_overlap(parts, grid: int = 512) -> float:
+    """How much of the UV space the parts share, 0..1. Each part marks the texture cells its triangles cover (corners,
+    edge middles and the centre are enough at this grid size); the result is the share of marked cells marked by more
+    than one part. Parts that share one texture should be near 0; parts that each use the whole 0..1 square are near 1."""
+    seen = np.zeros(grid * grid, np.int32)
+    for uv, t in parts:
+        uv = np.asarray(uv, np.float64).reshape(-1, 2)
+        t = np.asarray(t, np.int64).reshape(-1, 3)
+        if not len(t):
+            continue
+        c = uv[t]                                                    # (n, 3, 2)
+        pts = [c[:, 0], c[:, 1], c[:, 2], c.mean(1), (c[:, 0] + c[:, 1]) / 2, (c[:, 1] + c[:, 2]) / 2,
+               (c[:, 2] + c[:, 0]) / 2]
+        p = np.concatenate(pts)
+        ok = (p[:, 0] >= 0) & (p[:, 0] < 1) & (p[:, 1] >= 0) & (p[:, 1] < 1)
+        p = p[ok]
+        cells = np.unique((p[:, 1] * grid).astype(np.int64) * grid + (p[:, 0] * grid).astype(np.int64))
+        seen[cells] += 1
+    used = int((seen > 0).sum())
+    return float((seen > 1).sum()) / used if used else 0.0
+
+
 def _tiny_png() -> bytes:
     """A 2x2 white PNG, so the .glb carries a real texture slot (see write_glb)."""
     def chunk(tag, data):

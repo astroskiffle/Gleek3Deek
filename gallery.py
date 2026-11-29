@@ -24,7 +24,9 @@ from vtkmodules.vtkRenderingCore import (
     vtkPolyDataMapper, vtkRenderer, vtkRenderWindow, vtkWindowToImageFilter)
 import fileops
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
-from formats import ALL_EXTS, ASSIMP, CAD, EXT_COLORS, LoadError, NATIVE, asset_ext, human_size, load_scene
+from formats import (ALL_EXTS, ASSIMP, CAD, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
+                     human_size, load_scene)
+from thumb_env import ThumbEnv, look_signature
 
 
 # ---------------------------------------------------------------------------
@@ -204,11 +206,31 @@ class ThumbnailManager(QObject):
         self._tasks: dict = {}
         self._disabled = False
         self._rw = None
+        self.studio, self.pano_path = True, ""        # studio lighting in the thumbnails (see configure)
+        self.transparent = True                  # thumbnails show the material's own transparency
+        self._env = None                         # the shared ThumbEnv, built on the first thumbnail
+        self._studio_broken = False              # the GPU rejected the shader: plain thumbnails from now on
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._render_one)
 
     # ---- public
+    def configure(self, studio: bool, pano_path: str = "", transparent: bool = True):
+        """Studio lighting on or off, and the panorama it reflects. A changed look makes new cache keys, so the old
+        pictures stay on disk but are not used. Call refresh-all afterwards to redraw what is on screen."""
+        studio, pano_path, transparent = bool(studio), str(pano_path or ""), bool(transparent)
+        if (studio, pano_path, transparent) != (self.studio, self.pano_path, self.transparent):
+            self.studio, self.pano_path, self.transparent, self._studio_broken = studio, pano_path, transparent, False
+            self._release_env()
+
+    def _release_env(self):
+        if self._env is not None and self._rw is not None:
+            self._env.release(self._ren)
+        self._env = None
+
+    def _look(self) -> str:
+        return look_signature(self.studio and not self._studio_broken, self.pano_path) + ("|transp" if self.transparent else "")
+
     def request_batch(self, paths: list[str]):
         self.gen += 1                         # invalidates everything in flight
         self.pending.clear()
@@ -258,6 +280,7 @@ class ThumbnailManager(QObject):
         self.gen += 1
         self.pending.clear()
         self.render_q.clear()
+        self._env = None
         self._rw = None
 
     # ---- internals
@@ -272,7 +295,7 @@ class ThumbnailManager(QObject):
             return None
         if asset_ext(path) in CAD and st.st_size > MAX_THUMB_BYTES_CAD:
             return None
-        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{ORIENT.get(path)}|v2".encode()).hexdigest()[:24]
+        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{ORIENT.get(path)}|v3|{self._look()}".encode()).hexdigest()[:24]
         return self.cache_dir / f"{key}.png"
 
     def _pump(self):
@@ -346,15 +369,42 @@ class ThumbnailManager(QObject):
         self._ren, self._mapper = ren, vtkPolyDataMapper()
         self._rw = rw
 
+    def _studio_look(self, ren, actors, up: str) -> bool:
+        """Light the scene with the studio environment. False means the plain look is used."""
+        if not self.studio or self._studio_broken:
+            return False
+        try:
+            if self._env is None:
+                self._env = ThumbEnv(self.pano_path)
+            self._env.apply(ren, actors, up)
+            return True
+        except Exception:
+            self._studio_broken = True
+            self._release_env()
+            return False
+
     def _render(self, actors, up: str = "Y") -> QImage:
         self._ensure_window()
         ren, rw = self._ren, self._rw
         for a in actors:
             ren.AddActor(a)
+            tr = getattr(a, "_tr", None)
+            if tr is not None:                    # loaded solid; show the material's own transparency when asked
+                try:
+                    tr.apply(a, solid=not self.transparent)
+                except Exception:
+                    pass
         try:
             iso_camera(ren, up)
             ren.GetActiveCamera().Zoom(1.1)
+            studio = self._studio_look(ren, actors, up)
+            pos = _log_size()
             rw.Render()
+            if studio and _shader_error_since(pos):          # the GPU rejected the shader: plain from now on
+                self._studio_broken = True
+                self._env.release(ren, actors)
+                self._env = None
+                rw.Render()
             w2i = vtkWindowToImageFilter()
             w2i.SetInput(rw)
             w2i.SetInputBufferTypeToRGB()

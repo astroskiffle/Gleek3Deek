@@ -886,7 +886,7 @@ class Viewer(QWidget):
         self.up_axis = "Y"
         self.bg_idx = _setting_int(self.settings, "bg_idx", 0)
         self.axes_on = str(self.settings.value("axes_on", "true")).lower() in ("1", "true")
-        self.transparent = str(self.settings.value("transparency_on", "false")).lower() in ("1", "true")
+        self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
         self.orbit_speed_idx = min(_setting_int(self.settings, "orbit_speed", 1), len(ORBIT_SPEEDS) - 1)
         self._dragging = False
         self._axes_widget = None
@@ -2907,7 +2907,7 @@ class Viewer(QWidget):
         self.ai_panel()
         self.panel_requested.emit("ai")
 
-    # ----- transparency (solid by default) ---------------------------------
+    # ----- transparency (the material's own by default) ---------------------------------
     def _tr_actors(self):
         return [a for a in self.actors if getattr(a, "_tr", None) is not None]
 
@@ -2924,7 +2924,7 @@ class Viewer(QWidget):
             a._tr.apply(a, solid=not self.transparent)
 
     def toggle_transparency(self):
-        """T: switch between solid (default) and the material's own transparency."""
+        """T: switch between solid and the material's own transparency."""
         if not self.actors:
             return
         if not self._has_transparency():

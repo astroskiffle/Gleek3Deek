@@ -166,6 +166,8 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 - **Rename** works on one file at a time: it asks for the new name and keeps the extension. Invalid names and names that already exist are refused. For OBJ and glTF, rename only the model, not its `.mtl`, `.bin` or textures, because the model refers to those by name.
 - **Delete** moves the selected files to the Recycle Bin / Trash after asking. If that isn't possible you are asked before anything is deleted permanently. Companion files are **not** deleted, because other models may use them.
 - **The open folder updates itself** within a couple of seconds when files are added, removed, renamed or changed outside the app (copied in with Explorer, say). It waits until a big copy has stopped growing, then adds the new thumbnails, and keeps your search, selection and scroll position. It looks at the folder every second or two rather than holding it open, so you can still rename or delete it in Explorer.
+- **Studio lighting in thumbnails** (**View** menu, on by default): thumbnails are drawn with the viewer's PBR lighting and a panorama, so metal and glossy materials show reflections. **Choose thumbnail panorama…** picks the image they reflect; without one, the viewer's own panorama is used, and without that, soft built-in studio colours. Changing the setting or the panorama redraws every thumbnail once, then they are cached as before. If the graphics card rejects the shader, thumbnails fall back to the plain look by themselves.
+- **Transparency in thumbnails** (**View** menu, on by default): glass and other transparent materials show through in the thumbnail. The viewer keeps its own **Respect transparency** (`T`) setting, which now starts on.
 - **Thumbnails:** **Refresh thumbnail** (or `F5` with a file selected) throws away the saved picture and renders it again. Right-click empty space, or press `F5` with nothing selected, to refresh every thumbnail in the folder.
 
 **Large STEP files:** thumbnails for `.step` / `.stp` files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
@@ -507,7 +509,7 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 - Choose the part, a **reference image** (the same object seen from the front, ideally on a plain background), the model, the generation resolution, the texture size, the steps and a seed. **Generate** takes a few minutes; the first run is longer because the models load.
 - The mesh is sent to ComfyUI as a small file made from the part (turned Y-up if the view is Z-up), so ComfyUI has to read it from this computer. Only the two maps come back; **the UVs are kept exactly** (checked on a 700,000-triangle model), so the maps fit the part as it is.
 - **Apply to the model** puts the base colour on the part and, if ticked, the roughness / metallic map (the normal map and everything else stay). **Revert** restores the previous look. **Save maps…** writes both as new PNG files; your model file is never changed. To keep the result, use Export / convert.
-- A model with several parts is done one part at a time; each part needs its own reference image or the same one. A part that has no UVs needs **Generate UVs** first (UV tab).
+- **All parts (one shared texture):** when the model has several parts that use one UV layout, the first entry of the part list texturizes them all at once. The parts are joined into one mesh for the run, and Apply puts the same two maps on every part (Revert undoes all of them). It checks first that the parts' UV islands do not overlap; if more than a sliver of the UV space is shared (parts that each use the whole 0–1 square), it says so and you texture them one at a time instead. All parts together means a bigger mesh: it takes longer and needs more GPU memory. A part with no UVs is left out, and needs **Generate UVs** first (UV tab).
 
 **If something goes wrong:** a missing model or node is reported in ComfyUI's own words. Large textures can fail with an out-of-memory error: tick **Edit in tiles**, lower the maximum input size or use a smaller upscale model.
 
@@ -632,6 +634,7 @@ Gleek3Deek/
 ├── selftest.py               # self-test of the viewer on real models (selftest.bat)
 ├── uvgen.py                  # automatic UV generation: box projection, xatlas wrapper, island packing (no windows)
 ├── trellis_tex.py            # texturing a model with TRELLIS.2 through ComfyUI: mesh file, workflow, run (no windows)
+├── thumb_env.py              # studio lighting for the gallery thumbnails (the viewer's PBR shader and a panorama)
 ├── texture_ai.py             # Edit with AI, Upscale textures and Texture with TRELLIS.2 dialogs, applying and reverting textures
 ├── ai_panel.py               # the AI panel: Generate, Result, Actions and Settings tabs, and the large picture pop-up
 ├── matcap.py                 # MatCap shaders, custom MatCap parameters, editor and preview
