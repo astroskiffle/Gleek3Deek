@@ -5,8 +5,8 @@ import importlib
 import pytest
 
 
-@pytest.mark.parametrize("name", ["formats", "analysis", "environment", "matcap", "panels", "library", "fileops",
-                                  "gallery", "viewer", "main", "cli"])
+@pytest.mark.parametrize("name", ["formats", "analysis", "environment", "matcap", "panels", "library", "fileops", "compare",
+                                  "gallery", "viewer", "main", "cli", "comfy_actions", "uvgen", "trellis_tex", "texture_ai", "ai_panel", "selftest"])
 def test_module_imports(name):
     importlib.import_module(name)
 

@@ -242,3 +242,9 @@ def test_generate_with_a_plain_workflow_and_several_maps(server):
     sent = FakeComfy.seen["prompt"]["prompt"]
     assert sent["54"]["inputs"]["image"] == "up.png" and sent["63"]["inputs"]["text"] == "hello"
     assert "images.image1" in sent["17"]["inputs"]
+
+
+def test_combo_options_old_and_new_format():
+    assert cc.combo_options([["a.pth", "b.pth"], {"x": 1}]) == ["a.pth", "b.pth"]
+    assert cc.combo_options(["COMBO", {"options": ["4x.pth", "2x.pth"]}]) == ["4x.pth", "2x.pth"]
+    assert cc.combo_options(["COMBO"]) == [] and cc.combo_options(["INT", {}]) == [] and cc.combo_options(None) == []
