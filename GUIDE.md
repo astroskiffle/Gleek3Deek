@@ -627,7 +627,11 @@ The `.exe` is large (VTK and Qt are bundled). STEP support through CadQuery is n
 ```
 Gleek3Deek/
 ├── main.py                   # the main window: folder tree, gallery page, menus (start here: python main.py)
-├── viewer.py                 # the 3D viewer widget, its tools, and the About-box wording (ABOUT)
+├── viewer.py                 # the 3D viewer widget: signals, construction, loading, events, info panel, export
+├── viewer_*.py               # the rest of the viewer, one theme per file (mixins of Viewer): hud (menus), shading,
+│                             #   compare, split, camera, environment, ao, scene, uv, uvgen, measure, analysis,
+│                             #   maps (reference sheet, control maps), capture (screenshots); helpers and widgets
+├── app_info.py               # the application name and the About-box wording (ABOUT)
 ├── formats.py                # file loading: format list, importers, GLB fixes (no windows)
 ├── analysis.py               # texture audit, mesh checks, measurements, UV maths, LOD, export (no windows)
 ├── cli.py                    # command-line mode (read-only audit of a file or folder)
@@ -682,4 +686,4 @@ selftest.bat "D:\Documents\Blender\Church_ClaudeAI.glb" "D:\Documents\Blender\Co
 
 Press **F1**, or choose **Help → About**. It shows the app name, who made it, the legal notice, the MIT licence text and the open-source attributions. Close it with the ✕ button, the **Close** button, the window's own close button or **Esc**.
 
-All of its wording lives in one dictionary named `ABOUT`, just under `APP_NAME` at the top of `viewer.py`: your name and alias, copyright line, legal notice, licence text, the list of third-party projects, and an optional version string (blank means it is hidden). Edit those values and nothing else needs to change.
+All of its wording lives in one dictionary named `ABOUT`, just under `APP_NAME` at the top of `app_info.py`: your name and alias, copyright line, legal notice, licence text, the list of third-party projects, and an optional version string (blank means it is hidden). Edit those values and nothing else needs to change.

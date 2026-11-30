@@ -1,0 +1,185 @@
+"""The viewer's on-screen buttons and its menus (View, Look, Tools) that the main window lists in its menu bar."""
+
+from __future__ import annotations
+
+from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtWidgets import QMenu, QToolButton
+from environment import ENV_BUILTIN_PRESETS
+from viewer_helpers import BACKGROUNDS, ORBIT_SPEEDS, VIEW_LABELS
+
+
+class HudMixin:
+    """Methods of Viewer: The viewer's on-screen buttons and its menus (View, Look, Tools) that the main window lists in its menu bar"""
+
+    # ----- HUD construction -------------------------------------------------
+    def _btn(self, text, tip, fn, checkable=False) -> QToolButton:
+        b = QToolButton()
+        b.setText(text)
+        b.setToolTip(tip)
+        b.setCheckable(checkable)
+        if fn is not None:
+            b.clicked.connect(fn)
+        return b
+
+    def _build_menu_actions(self):
+        """Create every viewer action and submenu once. The main window lists them in its View, Look and Tools menus
+        (fill_view_menu, fill_look_menu, fill_tools_menu); the compare pane never lists them but still needs them to exist."""
+        self.m_background = QMenu("Background\tB", self)
+        for i, (name, _c1, _c2) in enumerate(BACKGROUNDS):
+            self.m_background.addAction(name, lambda _=False, i=i: self.set_background(i))
+        self.m_background.addSeparator()
+        self.m_background.addAction("Custom colour…", lambda _=False: self.pick_background())
+
+        self.act_axes = QAction("Axes gizmo\tA", self, checkable=True)
+        self.act_axes.setChecked(self.axes_on)
+        self.act_axes.toggled.connect(self.set_axes)
+        self.act_ortho = QAction("Orthographic\tC", self, checkable=True)
+        self.act_ortho.toggled.connect(self.set_ortho)
+        self.act_upz = QAction("Z-up model\tU", self, checkable=True)
+        self.act_upz.toggled.connect(lambda _=False: self.toggle_up_axis())
+        self.act_transp = QAction("Respect transparency\tT", self, checkable=True)
+        self.act_transp.setChecked(self.transparent)
+        self.act_transp.toggled.connect(self.set_transparency)
+
+        self.m_views = QMenu("Standard views", self)
+        for key, label in VIEW_LABELS:
+            self.m_views.addAction(label, lambda _=False, k=key: self.set_view(k))
+
+        self.m_speed = QMenu("Orbit speed", self)
+        group = QActionGroup(self.m_speed)
+        for i, (name, _dps) in enumerate(ORBIT_SPEEDS):
+            a = QAction(name, self.m_speed, checkable=True)
+            a.setChecked(i == self.orbit_speed_idx)
+            a.triggered.connect(lambda _=False, i=i: self.set_orbit_speed(i))
+            group.addAction(a)
+            self.m_speed.addAction(a)
+
+        self.act_env = QAction("Environment (sky, light, shadow)\tL", self, checkable=True)
+        self.act_env.setChecked(bool(self.env["enabled"]))
+        self.act_env.toggled.connect(self.set_environment_enabled)
+        self.m_presets = QMenu("Lighting preset\tCtrl+L", self)
+        for preset_name in ENV_BUILTIN_PRESETS:
+            self.m_presets.addAction(preset_name, lambda _=False, n=preset_name: self.apply_builtin_preset(n))
+        self.act_grid = QAction("Ground grid\tG", self, checkable=True)
+        self.act_grid.setChecked(self.grid_on)
+        self.act_grid.toggled.connect(self.set_grid)
+        self.act_edges = QAction("Edges over shaded\tShift+W", self, checkable=True)
+        self.act_edges.setChecked(self.edges_on)
+        self.act_edges.toggled.connect(self.set_edges)
+        self.act_turntable = QAction("Lock horizon (turntable)\tH", self, checkable=True)
+        self.act_turntable.setChecked(self.turntable)
+        self.act_turntable.toggled.connect(self.set_turntable)
+        self.act_uv = QAction("UV layout beside the model\tShift+U", self, checkable=True)
+        self.act_uv.toggled.connect(self.set_uv_view)
+        self.act_split = QAction("Split compare: MatCap | normal\tD", self, checkable=True)
+        self.act_split.toggled.connect(self.set_split)
+        self.m_split_style = sm = QMenu("Split style\tShift+D", self)
+        self._split_style_acts = {}
+        grp = QActionGroup(sm)
+        for key, label in (("vertical", "Vertical (left | right)"), ("horizontal", "Horizontal (top / bottom)"),
+                           ("diagonal", "Diagonal")):
+            act = QAction(label, sm, checkable=True)
+            act.setChecked(key == self.split_style)
+            act.triggered.connect(lambda _=False, k=key: self.set_split_style(k))
+            grp.addAction(act)
+            sm.addAction(act)
+            self._split_style_acts[key] = act
+        sm.addSeparator()
+        sm.addAction("Swap sides", lambda _=False: self.swap_split_sides())
+        sm.addAction("Reset divider to centre", lambda _=False: self.reset_split())
+        # how the surface is drawn: one tick, kept in step with the keys (see _sync_mode_actions)
+        self._mode_acts = {}
+        for key, label, fn in (("surface", "Shaded\tS", lambda: self.set_mode("surface", force=True)),
+                               ("albedo", "Albedo (no lighting)\tV", lambda: self.set_view_channel("albedo")),
+                               ("normals", "Normals (red = back faces)", lambda: self.set_view_channel("normals")),
+                               ("wire", "Wireframe\tW", lambda: self.set_mode("wire")),
+                               ("points", "Points\tP", lambda: self.set_mode("points"))):
+            act = QAction(label, self, checkable=True)
+            act.triggered.connect(lambda _=False, f=fn: f())
+            self._mode_acts[key] = act
+        self.act_matcap = QAction("Cycle MatCaps\tM", self)
+        self.act_matcap.triggered.connect(lambda _=False: self.cycle_matcap())
+        self._sync_mode_actions()
+        self.act_info = QAction("Model info\tI", self, checkable=True)
+        self.act_info.setChecked(self.info_on)
+        self.act_info.toggled.connect(self.set_info_visible)
+        self.act_compare = QAction("Compare side by side\tK", self)
+        self.act_compare.triggered.connect(lambda _=False: self.compare_requested.emit())
+        self.act_link = QAction("Link the two cameras when comparing\tShift+K", self, checkable=True)
+        self.act_link.setChecked(str(self.settings.value("compare_link", "true")).lower() in ("1", "true"))
+        self.act_gen_uvs = QAction("Generate UVs…", self)
+        self.act_gen_uvs.triggered.connect(lambda _=False: self.open_uvgen_dialog())
+        self.act_bake = QAction("Bake colours to texture…", self)
+        self.act_bake.triggered.connect(lambda _=False: self.open_bake_dialog())
+        self.act_ref_sheet = QAction("Reference sheet for AI 3D tools…\tShift+F12", self)
+        self.act_ref_sheet.triggered.connect(lambda _=False: self.open_reference_sheet_dialog())
+        self.act_ctrl_maps = QAction("Control maps for AI image tools…\tCtrl+F12", self)
+        self.act_ctrl_maps.triggered.connect(lambda _=False: self.open_control_maps_dialog())
+        self.act_ai_render = QAction("AI render with ComfyUI…\tCtrl+Shift+F12", self)
+        self.act_ai_render.triggered.connect(lambda _=False: self.open_ai_panel())
+        self.act_save_shot = QAction("Save screenshot…\tF12", self)
+        self.act_save_shot.triggered.connect(lambda _=False: self.save_screenshot())
+        self.act_copy_shot = QAction("Copy screenshot\tCtrl+C", self)
+        self.act_copy_shot.triggered.connect(lambda _=False: self.copy_screenshot())
+        self._gated = []                      # the View menu's items that only make sense with a model open
+
+    def fill_view_menu(self, menu):
+        """Camera, display and scene items of the View menu (the main window adds its thumbnail items after these)."""
+        first = len(menu.actions())
+        menu.aboutToShow.connect(self._sync_mode_actions)
+        a = self._mode_acts
+        for k in ("surface", "albedo", "normals"):
+            menu.addAction(a[k])
+        menu.addSeparator()
+        menu.addAction(a["wire"])
+        menu.addAction(a["points"])
+        menu.addSeparator()
+        menu.addAction(self.act_matcap)
+        menu.addSeparator()
+        menu.addMenu(self.m_background)
+        for a in (self.act_axes, self.act_ortho, self.act_upz):
+            menu.addAction(a)
+        menu.addMenu(self.m_views)
+        menu.addMenu(self.m_speed)
+        for a in (self.act_grid, self.act_turntable, self.act_info, self.act_uv):
+            menu.addAction(a)
+        self._gated = menu.actions()[first:]
+
+    def fill_look_menu(self, menu):
+        """How the model is drawn and lit."""
+        for a in (self.act_transp, self.act_edges):
+            menu.addAction(a)
+        menu.addSeparator()
+        menu.addAction(self.act_split)
+        menu.addMenu(self.m_split_style)
+        menu.addSeparator()
+        menu.addAction(self.act_env)
+        menu.addMenu(self.m_presets)
+
+    def fill_tools_menu(self, menu):
+        """Things done to the model, comparing, and the AI hand-offs."""
+        menu.addAction(self.act_gen_uvs)
+        menu.addAction(self.act_bake)
+        menu.addSeparator()
+        menu.addAction(self.act_compare)
+        menu.addAction(self.act_link)
+        menu.addSeparator()
+        for a in (self.act_ref_sheet, self.act_ctrl_maps, self.act_ai_render):
+            menu.addAction(a)
+
+    def _sync_mode_actions(self):
+        """Tick the View menu's entry for the mode in use (none while a MatCap is showing)."""
+        for key, act in self._mode_acts.items():
+            act.setChecked(key == self.mode)
+
+    def set_menus_enabled(self, on: bool):
+        """The View menu's viewer items are greyed out while the gallery is showing."""
+        for a in self._gated + [self.act_save_shot, self.act_copy_shot]:
+            a.setEnabled(bool(on))
+
+    # ----- layout -----------------------------------------------------------
+    def _place_hud(self):
+        self.hud.adjustSize()
+        self.hud.move(max(8, self.stage.width() - self.hud.width() - 12), 12)
+        self.hud.raise_()
+        self._place_info()

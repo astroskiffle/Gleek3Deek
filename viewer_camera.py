@@ -1,0 +1,201 @@
+"""Camera: standard views, projection, up axis, turntable, field of view, bookmarks and auto-orbit."""
+
+from __future__ import annotations
+
+import math
+import numpy as np
+from gallery import ORIENT
+from viewer_helpers import fov_distance, ORBIT_SPEEDS, turntable_rel
+
+
+class CameraMixin:
+    """Methods of Viewer: Camera: standard views, projection, up axis, turntable, field of view, bookmarks and auto-orbit"""
+
+    # ----- camera -----------------------------------------------------------
+    def _axes_vectors(self):
+        if self.up_axis == "Z":
+            u, f, r = (0, 0, 1), (0, -1, 0), (1, 0, 0)
+        else:
+            u, f, r = (0, 1, 0), (0, 0, 1), (1, 0, 0)
+        return np.array(u, float), np.array(f, float), np.array(r, float)
+
+    def set_view(self, name: str):
+        """Front/back/left/right/top/bottom/iso relative to the model's up axis."""
+        if not self.actors:
+            return
+        u, f, r = self._axes_vectors()
+        views = {"front": (f, u), "back": (-f, u), "right": (r, u), "left": (-r, u),
+                 "top": (u, -f), "bottom": (-u, f), "iso": (f + r + u, u)}
+        d, up = views.get(name, views["front"])
+        d = d / np.linalg.norm(d)
+        self._reset_camera()                             # recentre on the model
+        cam = self.renderer.GetActiveCamera()
+        fp = np.array(cam.GetFocalPoint())
+        dist = cam.GetDistance()
+        cam.SetPosition(*(fp + d * dist))
+        cam.SetViewUp(*up)
+        self._reset_camera()
+        cam.Zoom(1.05)
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+
+    def reset_camera(self):
+        self.set_view("front")
+
+    def set_ortho(self, on: bool):
+        cam = self.renderer.GetActiveCamera()
+        cam.SetParallelProjection(bool(on))
+        if on:
+            cam.SetParallelScale(cam.GetDistance() * math.tan(math.radians(cam.GetViewAngle() / 2)))
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+        self.message.emit("Orthographic view" if on else "Perspective view")
+
+    def toggle_up_axis(self):
+        """U: treat the model as Z-up (CAD/Blender) or Y-up; remembered per file."""
+        if not self.actors:
+            return
+        self.up_axis = "Y" if self.up_axis == "Z" else "Z"
+        self.act_upz.blockSignals(True)
+        self.act_upz.setChecked(self.up_axis == "Z")
+        self.act_upz.blockSignals(False)
+        if self.path:
+            ORIENT.set(self.path, self.up_axis)
+            self.orientation_changed.emit(self.path)
+        self.set_view("front")
+        self._env_refresh()
+        self._update_info()
+        self.message.emit(f"{self.up_axis}-up (remembered for this file)")
+
+    def _reset_camera(self):
+        """ResetCamera frames the model only: the big floor disc is left out of the framing (it still counts for the
+        clipping range, so it is not cut off)."""
+        f = self._floor if self._floor_added else None
+        if f is not None:
+            f.VisibilityOff()
+        try:
+            self.renderer.ResetCamera()
+        finally:
+            if f is not None:
+                f.VisibilityOn()
+
+    # ----- turntable (locked horizon) vs trackball rotation -----
+    def _level_horizon(self):
+        """Snap the camera's up direction to the model's up axis (unless looking straight along it)."""
+        cam = self.renderer.GetActiveCamera()
+        u = np.array(self._axes_vectors()[0])
+        d = np.array(cam.GetFocalPoint()) - np.array(cam.GetPosition())
+        n = float(np.linalg.norm(d))
+        if n > 1e-12 and abs(float(np.dot(d / n, u))) < 0.9995:
+            cam.SetViewUp(*u)
+            cam.OrthogonalizeViewUp()
+
+    def _turntable_rotate(self, dx: float, dy: float):
+        cam = self.renderer.GetActiveCamera()
+        u = np.array(self._axes_vectors()[0])
+        fp = np.array(cam.GetFocalPoint())
+        w, h = max(self.vtk_widget.width(), 1), max(self.vtk_widget.height(), 1)
+        rel = turntable_rel(np.array(cam.GetPosition()) - fp, u, np.array(cam.GetViewUp()),
+                            math.radians(-dx * 200.0 / w), math.radians(dy * 200.0 / h))
+        cam.SetPosition(*(fp + rel))
+        cam.SetViewUp(*u)
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+
+    def set_turntable(self, on: bool):
+        self.turntable = bool(on)
+        self.settings.setValue("turntable", "true" if on else "false")
+        if on:
+            self._level_horizon()
+            self.rw.Render()
+        self.message.emit("Horizon locked: turntable rotation" if on else "Free rotation: trackball")
+
+    def toggle_turntable(self):
+        self.act_turntable.toggle()
+
+    # ----- fit to view, field of view, saved views ----
+    def fit_view(self):
+        """F: re-centre and re-fit the model without changing the viewing direction."""
+        if not self.actors:
+            return
+        self._reset_camera()
+        self.renderer.GetActiveCamera().Zoom(1.05)
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+
+    def set_fov(self, deg: float):
+        """Change the field of view; the camera moves so the model stays the same size."""
+        deg = max(10.0, min(90.0, float(deg)))
+        cam = self.renderer.GetActiveCamera()
+        if not cam.GetParallelProjection():
+            fp = np.array(cam.GetFocalPoint())
+            offset = np.array(cam.GetPosition()) - fp
+            n = float(np.linalg.norm(offset))
+            if n > 1e-9:
+                new_dist = fov_distance(n, cam.GetViewAngle(), deg)
+                cam.SetViewAngle(deg)
+                cam.SetPosition(*(fp + offset / n * new_dist))
+            else:
+                cam.SetViewAngle(deg)
+        else:
+            cam.SetViewAngle(deg)
+        self.fov = deg
+        self.settings.setValue("fov", int(round(deg)))
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+
+    def save_bookmark(self, n: int):
+        if not self.actors:
+            return
+        cam = self.renderer.GetActiveCamera()
+        self._bookmarks[n] = {"pos": cam.GetPosition(), "fp": cam.GetFocalPoint(), "up": cam.GetViewUp(),
+                              "angle": cam.GetViewAngle(), "par": cam.GetParallelProjection(),
+                              "scale": cam.GetParallelScale()}
+        self.message.emit(f"Saved camera view {n}  (Alt+{n} to return)")
+
+    def go_bookmark(self, n: int):
+        b = self._bookmarks.get(n)
+        if b is None:
+            self.message.emit(f"No camera view {n} saved yet  (Ctrl+Shift+{n} saves one)")
+            return
+        cam = self.renderer.GetActiveCamera()
+        cam.SetPosition(*b["pos"])
+        cam.SetFocalPoint(*b["fp"])
+        cam.SetViewUp(*b["up"])
+        cam.SetViewAngle(b["angle"])
+        cam.SetParallelProjection(bool(b["par"]))
+        cam.SetParallelScale(b["scale"])
+        self.fov = b["angle"]
+        self.act_ortho.blockSignals(True)
+        self.act_ortho.setChecked(bool(b["par"]))
+        self.act_ortho.blockSignals(False)
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+
+    # ----- auto-orbit -------------------------------------------------------
+    def toggle_orbit(self):
+        self.orbit_btn.toggle()
+
+    def set_orbit(self, on: bool):
+        if on:
+            self._orbit_timer.start(20)
+        else:
+            self._orbit_timer.stop()
+
+    def set_orbit_speed(self, idx: int):
+        self.orbit_speed_idx = idx
+        self.settings.setValue("orbit_speed", idx)
+
+    def _orbit_tick(self):
+        if self._dragging or not self.actors or not self.isVisible():
+            return
+        theta = math.radians(ORBIT_SPEEDS[self.orbit_speed_idx][1] * 0.02)
+        u, _f, _r = self._axes_vectors()
+        cam = self.renderer.GetActiveCamera()
+        fp = np.array(cam.GetFocalPoint())
+        rel = np.array(cam.GetPosition()) - fp
+        rel = (rel * math.cos(theta) + np.cross(u, rel) * math.sin(theta)
+               + u * np.dot(u, rel) * (1 - math.cos(theta)))     # turntable about the up axis
+        cam.SetPosition(*(fp + rel))
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()

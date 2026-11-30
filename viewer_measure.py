@@ -1,0 +1,271 @@
+"""Measurements: size and volume, the point-to-point tool and the cross-section."""
+
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts
+from formats import _mapper_data
+from vtkmodules.vtkCommonDataModel import vtkPlane
+from vtkmodules.vtkCommonTransforms import vtkTransform
+from vtkmodules.vtkFiltersCore import vtkCutter
+from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
+from vtkmodules.vtkFiltersSources import vtkLineSource, vtkSphereSource
+from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper
+from viewer_helpers import vtkBillboardTextActor3D
+
+
+class MeasureMixin:
+    """Methods of Viewer: Measurements: size and volume, the point-to-point tool and the cross-section"""
+
+    # ----- measurements: size / volume, point-to-point tool, cross-section ------------------
+    def _world_parts(self) -> list:
+        """[(world-space points, triangles)] for the visible parts."""
+        return world_parts(self.actors)
+
+    def measure_calculate(self):
+        if not self.actors:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self._measure_result = measure_model(self._world_parts()) or None
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.measure_changed.emit()
+
+    def set_units(self, src: str, disp: str):
+        keys = [k for k, _l, _f in UNITS]
+        if src in keys:
+            self.unit_src = src
+            self.settings.setValue("measure_src", src)
+        if disp in keys:
+            self.unit_disp = disp
+            self.settings.setValue("measure_disp", disp)
+        self._measure_rebuild()
+        self.measure_changed.emit()
+
+    def _annot_visible(self, on: bool):
+        for pr in self._meas_props:
+            pr.SetVisibility(bool(on))
+        for _a, _tr, cut in self._sec_items:
+            cut.SetVisibility(bool(on) and bool(_a.GetVisibility()))
+
+    # point-to-point tool
+    def set_measure_mode(self, on: bool):
+        self.measure_on = bool(on)
+        if not self.measure_on:
+            self._measure_clear()
+        else:
+            self.message.emit("Measure: click 2 or 3 points on the model (distance, then the angle at the middle point). "
+                              "Drag still orbits. Shift+R to stop.")
+        self.measure_changed.emit()
+
+    def toggle_measure_mode(self):
+        if not self.actors:
+            self.message.emit("Open a model first")
+            return
+        self.set_measure_mode(not self.measure_on)
+
+    def _measure_pick(self, x: float, y: float):
+        vis = [a for a in self.actors if a.GetVisibility()]
+        if not vis:
+            return
+        try:
+            pk = vtkCellPicker()
+            pk.SetTolerance(0.0005)
+            pk.PickFromListOn()
+            for a in vis:
+                pk.AddPickList(a)
+            dpr = self.vtk_widget.devicePixelRatioF()
+            _w, h = self._view_px()
+            ok = pk.Pick(x * dpr, h - y * dpr, 0, self.renderer)
+            if not ok or pk.GetCellId() < 0:
+                self.message.emit("No surface there: click on the model")
+                return
+            pos = np.array(pk.GetPickPosition(), float)
+        except Exception:
+            self.message.emit("That point could not be picked")
+            return
+        if len(self._meas_pts) >= 3:
+            self._measure_clear(render=False)
+        self._meas_pts.append(pos)
+        self._measure_rebuild()
+        self.measure_changed.emit()
+
+    def measure_readout(self):
+        """Raw numbers (model units) for the picked points, or None."""
+        pts = self._meas_pts
+        if not pts:
+            return None
+        out = {"n": len(pts)}
+        if len(pts) >= 2:
+            d = pts[1] - pts[0]
+            out.update(ab=float(np.linalg.norm(d)), delta=d)
+        if len(pts) == 3:
+            out.update(bc=float(np.linalg.norm(pts[2] - pts[1])), angle=angle_at(pts[0], pts[1], pts[2]))
+        return out
+
+    def _measure_clear(self, render: bool = True):
+        for pr in self._meas_props:
+            self.renderer.RemoveViewProp(pr)
+        self._meas_props = []
+        self._meas_pts = []
+        if render and self.actors:
+            self.rw.Render()
+            self.measure_changed.emit()
+
+    def measure_clear_points(self):
+        self._measure_clear()
+
+    def _measure_rebuild(self):
+        for pr in self._meas_props:
+            self.renderer.RemoveViewProp(pr)
+        self._meas_props = []
+        pts = self._meas_pts
+        if not pts or not self.actors:
+            if self.actors:
+                self.rw.Render()
+            return
+        lo, hi = self._model_bounds()
+        rad = max(float(np.linalg.norm(np.asarray(hi) - np.asarray(lo))) * 0.007, 1e-9)
+        cols = [(1.0, 0.55, 0.1), (0.1, 0.85, 0.95), (0.95, 0.3, 0.8)]
+        for i, q in enumerate(pts):
+            sp = vtkSphereSource()
+            sp.SetCenter(*q)
+            sp.SetRadius(rad)
+            sp.SetThetaResolution(18)
+            sp.SetPhiResolution(18)
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(sp.GetOutputPort())
+            a = vtkActor()
+            a.SetMapper(m)
+            a.GetProperty().SetColor(*cols[i])
+            a.GetProperty().LightingOff()
+            a.PickableOff()
+            self.renderer.AddActor(a)
+            self._meas_props.append(a)
+        k = unit_scale(self.unit_src, self.unit_disp)
+        for i in range(len(pts) - 1):
+            ls = vtkLineSource()
+            ls.SetPoint1(*pts[i])
+            ls.SetPoint2(*pts[i + 1])
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(ls.GetOutputPort())
+            a = vtkActor()
+            a.SetMapper(m)
+            a.GetProperty().SetColor(1.0, 0.85, 0.1)
+            a.GetProperty().SetLineWidth(2.5)
+            a.GetProperty().LightingOff()
+            a.PickableOff()
+            self.renderer.AddActor(a)
+            self._meas_props.append(a)
+            if vtkBillboardTextActor3D is not None:
+                try:
+                    t = vtkBillboardTextActor3D()
+                    t.SetInput(f"{fmt_num(float(np.linalg.norm(pts[i + 1] - pts[i])) * k)} {self.unit_disp}")
+                    t.SetPosition(*((pts[i] + pts[i + 1]) / 2.0))
+                    tp = t.GetTextProperty()
+                    tp.SetFontSize(18)
+                    tp.SetBold(True)
+                    tp.SetColor(1.0, 0.95, 0.4)
+                    tp.SetBackgroundColor(0.0, 0.0, 0.0)
+                    tp.SetBackgroundOpacity(0.55)
+                    t.PickableOff()
+                    self.renderer.AddActor(t)
+                    self._meas_props.append(t)
+                except Exception:
+                    pass
+        r = self.measure_readout()
+        if r and "ab" in r:
+            txt = f"Distance {fmt_num(r['ab'] * k)} {self.unit_disp}"
+            if "angle" in r:
+                txt += f"  ·  angle {r['angle']:.1f}°"
+            self.message.emit(txt)
+        self.rw.Render()
+
+    # cross-section: a clipping plane on every part plus a bright outline where the plane cuts
+    def _section_clear(self):
+        for a, _tr, cut in self._sec_items:
+            self.renderer.RemoveActor(cut)
+            try:
+                a.GetMapper().RemoveAllClippingPlanes()
+            except Exception:
+                pass
+        self._sec_items = []
+        self._sec_plane = None
+
+    def _section_apply(self):
+        """Build (or tear down) the clipping and outline for the current settings."""
+        self._section_clear()
+        if not (self.section_on and self.actors):
+            if self.actors:
+                self.rw.Render()
+            return
+        self._sec_plane = vtkPlane()
+        for a in self.actors:
+            try:
+                pd = _mapper_data(a.GetMapper())
+                a.GetMapper().AddClippingPlane(self._sec_plane)
+                tr = vtkTransform()
+                tf = vtkTransformPolyDataFilter()
+                tf.SetInputData(pd)
+                tf.SetTransform(tr)
+                cu = vtkCutter()
+                cu.SetCutFunction(self._sec_plane)
+                cu.SetInputConnection(tf.GetOutputPort())
+                m = vtkPolyDataMapper()
+                m.SetInputConnection(cu.GetOutputPort())
+                m.ScalarVisibilityOff()
+                cut = vtkActor()
+                cut.SetMapper(m)
+                cut.GetProperty().SetColor(1.0, 0.8, 0.1)
+                cut.GetProperty().SetLineWidth(3.0)
+                cut.GetProperty().LightingOff()
+                cut.PickableOff()
+                self.renderer.AddActor(cut)
+                self._sec_items.append((a, tr, cut))
+            except Exception:
+                continue
+        self._section_update()
+
+    def _section_update(self):
+        if self._sec_plane is None or not self.actors:
+            return
+        lo, hi = self._model_bounds()
+        ax = self.section_axis
+        o = (np.asarray(lo, float) + np.asarray(hi, float)) / 2.0
+        o[ax] = lo[ax] + (hi[ax] - lo[ax]) * self.section_pos
+        n = np.zeros(3)
+        n[ax] = -1.0 if self.section_flip else 1.0
+        self._sec_plane.SetOrigin(*o)
+        self._sec_plane.SetNormal(*n)
+        for a, tr, _cut in self._sec_items:
+            try:
+                a.ComputeMatrix()
+                tr.SetMatrix(a.GetMatrix())
+            except Exception:
+                pass
+        self._section_sync_vis()
+        self.rw.Render()
+
+    def _section_sync_vis(self):
+        for a, _tr, cut in self._sec_items:
+            cut.SetVisibility(bool(a.GetVisibility()))
+
+    def set_section(self, on: bool):
+        self.section_on = bool(on)
+        self._section_apply()
+        self.measure_changed.emit()
+
+    def set_section_axis(self, ax: int):
+        self.section_axis = max(0, min(2, int(ax)))
+        self._section_update()
+
+    def set_section_pos(self, frac: float):
+        self.section_pos = min(1.0, max(0.0, float(frac)))
+        self._section_update()
+
+    def set_section_flip(self, on: bool):
+        self.section_flip = bool(on)
+        self._section_update()

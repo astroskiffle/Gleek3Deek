@@ -9,7 +9,7 @@ onedir = os.environ.get("GLEEK_ONEDIR") == "1"
 
 datas, binaries, hiddenimports = [], [], []
 hiddenimports += collect_submodules("vtkmodules")        # VTK loads its modules lazily
-hiddenimports += ["cli", "render_cli", "selftest", "comfy_client", "comfy_actions", "uvgen", "trellis_tex", "thumb_env", "procedural_pano", "texture_ai", "ai_panel", "formats", "analysis", "matcap", "gallery", "environment", "panels", "library", "fileops", "compare", "viewer"]          # cli is only imported when a command-line option is used
+hiddenimports += ["cli", "render_cli", "selftest", "comfy_client", "comfy_actions", "uvgen", "trellis_tex", "thumb_env", "procedural_pano", "texture_ai", "ai_panel", "formats", "analysis", "matcap", "gallery", "environment", "panels", "library", "fileops", "compare", "viewer", "app_info", "viewer_helpers", "viewer_widgets", "viewer_hud", "viewer_shading", "viewer_compare", "viewer_split", "viewer_camera", "viewer_environment", "viewer_ao", "viewer_scene", "viewer_uv", "viewer_uvgen", "viewer_measure", "viewer_analysis", "viewer_maps", "viewer_capture"]          # cli is only imported when a command-line option is used
 for pkg in ("assimp_py", "DracoPy", "meshoptimizer"):                               # optional; skipped if not installed
     try:
         d, b, h = collect_all(pkg)

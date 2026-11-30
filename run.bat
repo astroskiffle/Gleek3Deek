@@ -2,11 +2,11 @@
 setlocal
 cd /d "%~dp0"
 
-for %%F in (main.py formats.py analysis.py cli.py render_cli.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py thumb_env.py library.py fileops.py compare.py viewer.py environment.py panels.py requirements.txt) do (
+for %%F in (main.py formats.py analysis.py cli.py render_cli.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py thumb_env.py procedural_pano.py library.py fileops.py compare.py viewer.py app_info.py viewer_helpers.py viewer_widgets.py viewer_hud.py viewer_shading.py viewer_compare.py viewer_split.py viewer_camera.py viewer_environment.py viewer_ao.py viewer_scene.py viewer_uv.py viewer_uvgen.py viewer_measure.py viewer_analysis.py viewer_maps.py viewer_capture.py environment.py panels.py requirements.txt) do (
     if not exist "%%F" (
         echo.
         echo Missing file: %%F
-        echo Keep run.bat in the SAME folder as: main.py, formats.py, analysis.py, cli.py, render_cli.py, comfy_client.py, comfy_actions.py, uvgen.py, trellis_tex.py, texture_ai.py, ai_panel.py, matcap.py, gallery.py, thumb_env.py, library.py, fileops.py, compare.py, viewer.py, environment.py, panels.py, requirements.txt
+        echo Keep run.bat in the SAME folder as: main.py, formats.py, analysis.py, cli.py, render_cli.py, comfy_client.py, comfy_actions.py, uvgen.py, trellis_tex.py, texture_ai.py, ai_panel.py, matcap.py, gallery.py, thumb_env.py, procedural_pano.py, library.py, fileops.py, compare.py, viewer.py, app_info.py, viewer_helpers.py, viewer_widgets.py, viewer_hud.py, viewer_shading.py, viewer_compare.py, viewer_split.py, viewer_camera.py, viewer_environment.py, viewer_ao.py, viewer_scene.py, viewer_uv.py, viewer_uvgen.py, viewer_measure.py, viewer_analysis.py, viewer_maps.py, viewer_capture.py, environment.py, panels.py, requirements.txt
         echo ^(download or clone the whole project, not just this script^)
         pause
         exit /b 1

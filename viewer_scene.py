@@ -1,0 +1,341 @@
+"""Scene helpers: moving the model to the ground, grid, edges, part visibility and highlight, background and axes gizmo."""
+
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QColorDialog
+from panels import MaterialsPanel, ScenePanel
+from vtkmodules.vtkCommonMath import vtkMatrix4x4
+from vtkmodules.vtkFiltersCore import vtkAppendPolyData
+from vtkmodules.vtkFiltersSources import vtkOutlineSource, vtkPlaneSource
+from vtkmodules.vtkInteractionWidgets import vtkOrientationMarkerWidget
+from vtkmodules.vtkRenderingAnnotation import vtkAxesActor
+from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+from viewer_helpers import BACKGROUNDS, CUSTOM_BG, ground_grid_geometry
+
+
+class SceneMixin:
+    """Methods of Viewer: Scene helpers: moving the model to the ground, grid, edges, part visibility and highlight, background and axes gizmo"""
+
+    # -- placement
+    # ----- scene helpers: moving the model, ground grid, edges -----
+    def _model_bounds(self):
+        vis = [a for a in self.actors if a.GetVisibility()] or self.actors     # hidden parts don't count
+        bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
+        return bb[:, :, 0].min(0), bb[:, :, 1].max(0)
+
+    @staticmethod
+    def _user_matrix_list(a):
+        m = a.GetUserMatrix()
+        return None if m is None else [m.GetElement(i, j) for i in range(4) for j in range(4)]
+
+    def _translate_world(self, delta):
+        """Shift every part by `delta` in world space (composed after any placement the file has)."""
+        t = vtkMatrix4x4()
+        for i in range(3):
+            t.SetElement(i, 3, float(delta[i]))
+        for a in self.actors:
+            old = a.GetUserMatrix()
+            new = vtkMatrix4x4()
+            vtkMatrix4x4.Multiply4x4(t, old if old is not None else vtkMatrix4x4(), new)
+            a.SetUserMatrix(new)
+        self._after_move()
+
+    def _after_move(self):
+        if self._ao_live():
+            self._ao_refresh_arrays()
+        self._sync_ground()
+        self._sync_floor()
+        self._sync_shadow()
+        self._reset_camera()
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()
+
+    def move_to_ground(self):
+        if not self.actors:
+            return
+        lo, _hi = self._model_bounds()
+        vax = 2 if self.up_axis == "Z" else 1
+        d = [0.0, 0.0, 0.0]
+        d[vax] = -lo[vax]
+        self._translate_world(d)
+        self.message.emit("Moved to the ground (lowest point at height 0)")
+
+    def move_to_origin(self):
+        if not self.actors:
+            return
+        lo, hi = self._model_bounds()
+        self._translate_world(-(lo + hi) / 2.0)
+        self.message.emit("Moved to the origin (centre of the model at 0, 0, 0)")
+
+    def reset_position(self):
+        if not self.actors:
+            return
+        for a in self.actors:
+            flat = getattr(a, "_orig_um", None)
+            m = vtkMatrix4x4()
+            if flat is not None:
+                for i in range(4):
+                    for j in range(4):
+                        m.SetElement(i, j, flat[i * 4 + j])
+            a.SetUserMatrix(m)
+        self._after_move()
+        self.message.emit("Position reset to the file's own placement")
+
+    # -- ground grid
+    def _remove_ground(self):
+        if self._grid_added:
+            self.renderer.RemoveActor(self._grid)
+            self._grid_added = False
+
+    def _sync_ground(self):
+        if not (self.grid_on and self.actors):
+            self._remove_ground()
+            return
+        lo, hi = self._model_bounds()
+        o, p1, p2, n, _cell = ground_grid_geometry(lo, hi, self.up_axis)
+        if self._grid is None:
+            self._grid_src = vtkPlaneSource()
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(self._grid_src.GetOutputPort())
+            self._grid = vtkActor()
+            self._grid.SetMapper(m)
+            prop = self._grid.GetProperty()
+            prop.SetRepresentationToWireframe()
+            prop.LightingOff()
+            prop.SetColor(0.62, 0.68, 0.78)
+            prop.SetOpacity(0.35)
+            prop.SetLineWidth(1.0)
+            self._grid.UseBoundsOff()
+            self._grid.SetPickable(False)
+        self._grid.GetProperty().SetRepresentationToWireframe()   # stays a grid whatever else happens
+        self._grid_src.SetOrigin(*o)
+        self._grid_src.SetPoint1(*p1)
+        self._grid_src.SetPoint2(*p2)
+        self._grid_src.SetXResolution(n)
+        self._grid_src.SetYResolution(n)
+        self._grid_src.Update()
+        if not self._grid_added:
+            self.renderer.AddActor(self._grid)
+            self._grid_added = True
+
+    def set_grid(self, on: bool):
+        self.grid_on = bool(on)
+        self.settings.setValue("grid_on", "true" if on else "false")
+        self._sync_ground()
+        self.rw.Render()
+
+    def toggle_grid(self):
+        self.act_grid.toggle()
+
+    # -- edges over shaded
+    def _apply_edges(self, mode=None):
+        m = mode or self.mode
+        # In a split compare the edges belong on the normal-shaded half (the MatCap half covers them).
+        on = self.edges_on and (m == "surface" or (m == "matcap" and self.split_on))
+        for a in self.actors:
+            p = a.GetProperty()
+            if on:
+                p.EdgeVisibilityOn()
+                p.SetEdgeColor(0.08, 0.10, 0.14)
+            else:
+                p.EdgeVisibilityOff()
+
+    def set_edges(self, on: bool):
+        had_ao = self._ao_wanted()
+        self.edges_on = bool(on)
+        self.settings.setValue("edges_on", "true" if on else "false")
+        self._apply_edges()
+        if self.actors and self.mode == "surface" and had_ao != self._ao_wanted():
+            self.set_mode("surface")              # Fake AO is paused while the wireframe overlay is on
+            if on:
+                self.message.emit("Wireframe overlay on (Fake AO is paused while it is on)")
+            return
+        self.rw.Render()
+
+    def toggle_edges(self):
+        self.act_edges.toggle()
+
+    def scene_panel(self):
+        if self._scene_panel is None:
+            self._scene_panel = ScenePanel(None, self)
+        return self._scene_panel
+
+    def open_scene_panel(self):
+        self.scene_panel().sync()
+        self.panel_requested.emit("scene")
+
+    def set_part_visible(self, idx: int, on: bool):
+        if 0 <= idx < len(self.actors):
+            self.actors[idx].SetVisibility(bool(on))
+            self._after_visibility()
+
+    def set_parts_visible(self, idxs, on: bool):
+        for i in idxs:
+            if 0 <= i < len(self.actors):
+                self.actors[i].SetVisibility(bool(on))
+        self._after_visibility()
+
+    def isolate_part(self, idx: int):
+        self.isolate_parts([idx])
+
+    def isolate_parts(self, idxs):
+        keep = set(idxs)
+        for i, a in enumerate(self.actors):
+            a.SetVisibility(i in keep)
+        self._after_visibility()
+
+    def show_all_parts(self):
+        for a in self.actors:
+            a.SetVisibility(True)
+        self._after_visibility()
+
+    def invert_parts(self):
+        for a in self.actors:
+            a.SetVisibility(not a.GetVisibility())
+        self._after_visibility()
+
+    def _after_visibility(self):
+        self._section_sync_vis()
+        self._sync_ground()
+        self._sync_floor()
+        self._sync_shadow()
+        self._update_info()
+        self.rw.Render()
+
+    def _remove_outline(self):
+        if self._outline_added:
+            self.renderer.RemoveActor(self._outline)
+            self._outline_added = False
+
+    def highlight_part(self, idx):
+        """Outline one part with a bounding box (None clears it)."""
+        self.highlight_parts([] if idx is None else [idx])
+
+    def highlight_parts(self, idxs):
+        """Outline each of the given parts with its own bounding box (an empty list clears the outlines)."""
+        idxs = [i for i in (idxs or []) if 0 <= i < len(self.actors)]
+        if not idxs:
+            if self._outline_added:
+                self._remove_outline()
+                self.rw.Render()
+            return
+        if self._outline is None:
+            self._outline_src = vtkAppendPolyData()
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(self._outline_src.GetOutputPort())
+            self._outline = vtkActor()
+            self._outline.SetMapper(m)
+            prop = self._outline.GetProperty()
+            prop.SetColor(0.42, 0.66, 0.91)
+            prop.SetLineWidth(2.0)
+            prop.LightingOff()
+            self._outline.UseBoundsOff()
+            self._outline.SetPickable(False)
+        self._outline_src.RemoveAllInputs()
+        for i in idxs:
+            box = vtkOutlineSource()
+            box.SetBounds(*self.actors[i].GetBounds())
+            box.Update()
+            self._outline_src.AddInputData(box.GetOutput())
+        self._outline_src.Update()
+        if not self._outline_added:
+            self.renderer.AddActor(self._outline)
+            self._outline_added = True
+        self.rw.Render()
+
+    def materials_panel(self):
+        if self._materials_panel is None:
+            self._materials_panel = MaterialsPanel(None, self)
+        return self._materials_panel
+
+    def open_materials_panel(self):
+        self.materials_panel().refresh()
+        self.panel_requested.emit("materials")
+
+    def ai_panel(self):
+        if getattr(self, "_ai_panel", None) is None:
+            from ai_panel import AIPanel
+            self._ai_panel = AIPanel(None, self)
+        return self._ai_panel
+
+    def open_ai_panel(self):
+        self.ai_panel()
+        self.panel_requested.emit("ai")
+
+    # ----- background + axes gizmo -----------------------------------------
+    def set_background(self, idx: int, announce: bool = True):
+        if announce and self._bg_from_env:
+            self.env["gradient_bg"] = False              # the user chose a background: stop overriding it
+            self._bg_from_env = False
+            self._save_env()
+            if self._env_panel is not None:
+                self._env_panel.set_env(self.env)
+        if idx >= CUSTOM_BG:
+            c = QColor(str(self.settings.value("bg_custom", "#202428")))
+            col = (c.redF(), c.greenF(), c.blueF())
+            name, c1, c2 = "Custom", col, col
+            idx = CUSTOM_BG
+        else:
+            idx = max(0, idx)
+            name, c1, c2 = BACKGROUNDS[idx]
+        self.bg_idx = idx
+        self.settings.setValue("bg_idx", idx)
+        self.renderer.SetBackground(*c1)
+        self.renderer.SetBackground2(*c2)
+        self.renderer.SetGradientBackground(tuple(c1) != tuple(c2))
+        self._style_axes()
+        self.rw.Render()
+        if announce:
+            self.message.emit(f"Background: {name}")
+
+    def cycle_background(self):
+        self.set_background(0 if self.bg_idx >= len(BACKGROUNDS) - 1 else self.bg_idx + 1)
+
+    def pick_background(self):
+        initial = QColor(str(self.settings.value("bg_custom", "#202428")))
+        c = QColorDialog.getColor(initial, self, "Background colour")
+        if c.isValid():
+            self.settings.setValue("bg_custom", c.name())
+            self.set_background(CUSTOM_BG)
+
+    def _style_axes(self):
+        if self._axes_actor is None:
+            return
+        c1 = self.renderer.GetBackground()
+        c2 = self.renderer.GetBackground2()
+        lum = sum(c1) / 6 + sum(c2) / 6
+        text = (0.08, 0.08, 0.1) if lum > 0.55 else (0.92, 0.94, 0.97)
+        for cap in (self._axes_actor.GetXAxisCaptionActor2D(),
+                    self._axes_actor.GetYAxisCaptionActor2D(),
+                    self._axes_actor.GetZAxisCaptionActor2D()):
+            tp = cap.GetCaptionTextProperty()
+            tp.SetColor(*text)
+            tp.ShadowOff()
+
+    def _sync_axes(self):
+        want = self.axes_on and bool(self.actors)
+        if want and self._axes_widget is None:
+            try:
+                self._axes_actor = vtkAxesActor()
+                w = vtkOrientationMarkerWidget()
+                w.SetOrientationMarker(self._axes_actor)
+                w.SetInteractor(self.iren)
+                w.SetViewport(0.0, 0.0, 0.16, 0.26)
+                w.SetEnabled(1)
+                w.InteractiveOff()
+                self._axes_widget = w
+                self._style_axes()
+            except Exception:
+                self._axes_widget = None
+                self.axes_on = False
+                return
+        if self._axes_widget is not None:
+            self._axes_widget.SetEnabled(1 if want else 0)
+
+    def set_axes(self, on: bool):
+        self.axes_on = bool(on)
+        self.settings.setValue("axes_on", "true" if on else "false")
+        self._sync_axes()
+        self.rw.Render()

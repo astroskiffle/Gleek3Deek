@@ -1,0 +1,362 @@
+"""UV diagnostics: the layout view, the heatmap on the model and the UV tests."""
+
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtCore import Qt, QThreadPool
+from analysis import (_HEAT_STOPS, _STRETCH_STOPS, texture_channel_rgb, texture_to_array, uv_collect_part,
+    UV_COLOR_OK, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, UV_TESTS, weighted_median)
+from formats import _mapper_data
+from panels import _rgb_to_qimage
+from vtkmodules.util import numpy_support
+from vtkmodules.vtkCommonDataModel import vtkPolyData
+from viewer_widgets import AnalysisTask
+
+
+class UvMixin:
+    """Methods of Viewer: UV diagnostics: the layout view, the heatmap on the model and the UV tests"""
+
+    # ----- UV diagnostics: layout beside the model + heatmap on the model ----------------
+    def _uv_collect(self) -> list:
+        data = []
+        for a in self.actors:
+            try:
+                data.append(uv_collect_part(_mapper_data(a.GetMapper())))
+            except Exception:
+                data.append(None)
+        return data
+
+    def _uv_selected(self) -> list:
+        if 0 <= self.uv_part < len(self._uv_data):
+            return [self.uv_part]
+        return [i for i, d in enumerate(self._uv_data) if d is not None]
+
+    def uv_counts(self) -> dict:
+        """Totals for the chosen part(s): triangles, how many fail each test, and whether UVs exist."""
+        out = {"has_uv": False, "tris": 0, "islands": 0, "isl_ok": True,
+               **{k: 0 for k, *_r in UV_TESTS}, **{"inv_" + k: 0 for k in UV_ISLAND_TESTS}}
+        for i in self._uv_selected():
+            d = self._uv_data[i]
+            if d is None:
+                continue
+            out["has_uv"] = True
+            out["tris"] += len(d["tris"])
+            for k, *_r in UV_TESTS:
+                out[k] += int(d["flags"][k].sum())
+            if d.get("isl") is None:
+                out["isl_ok"] = False                   # too large (or failed): island tests were not run
+            else:
+                out["islands"] += d["isl"]["n"]
+                for k in UV_ISLAND_TESTS:
+                    out["inv_" + k] += d["isl"]["involved"][k]
+        return out
+
+    def uv_refresh(self):
+        """A model opened: forget the old analysis. Nothing is calculated until the user asks (uv_ensure)."""
+        self._uv_stop()
+        self._uv_restore_heatmap()
+        self._uv_data = []
+        self._uv_ready = False
+        self._uv_update_layout()
+        if self.actors:
+            self.rw.Render()
+        self.uv_changed.emit()
+
+    def _task_inputs(self) -> list:
+        """Read-only copies of every part's geometry for a worker (the live data is never handed over)."""
+        out = []
+        for a in self.actors:
+            ds = _mapper_data(a.GetMapper())
+            if ds is not None and isinstance(ds, vtkPolyData):
+                c = vtkPolyData()
+                c.ShallowCopy(ds)                   # shared arrays, read-only
+                out.append(c)
+            else:
+                out.append(None)
+        return out
+
+    def uv_ensure(self):
+        """Start the UV analysis for the open model (once). It runs in the background: the window stays usable and
+        the Run button turns into Cancel until it finishes."""
+        if self._uv_ready or not self.actors or self._uv_task is not None:
+            return
+        self._uv_restore_heatmap()
+        self._uv_token += 1
+        task = AnalysisTask(self._uv_token, uv_collect_part, self._task_inputs(), "Analysing UVs")
+        task.signals.progress.connect(self._uv_progress)
+        task.signals.done.connect(self._uv_done)
+        task.signals.failed.connect(self._uv_failed)
+        self._uv_task = task
+        self.uv_status = "Analysing UVs …"
+        self.uv_changed.emit()
+        QThreadPool.globalInstance().start(task)
+
+    def uv_run_or_cancel(self):
+        if self._uv_task is not None:
+            self._uv_task.cancelled = True
+            self.uv_status = "Cancelling …"
+            self.uv_changed.emit()
+        else:
+            self.uv_ensure()
+
+    def _uv_stop(self):
+        """Drop a running UV analysis without waiting for it (a model was opened or the geometry changed)."""
+        if self._uv_task is not None:
+            self._uv_task.cancelled = True
+        self._uv_task = None
+        self._uv_token += 1
+        self.uv_status = ""
+
+    def _uv_progress(self, text: str):
+        if self._uv_task is not None and not self._uv_task.cancelled:
+            self.uv_status = text
+            self.analysis_progress.emit("uv", text)
+
+    def _mesh_progress(self, text: str):
+        if self._mesh_task is not None and not self._mesh_task.cancelled:
+            self.mesh_status = text
+            self.analysis_progress.emit("mesh", text)
+
+    def _uv_failed(self, token: int, msg: str):
+        if token != self._uv_token:
+            return                                   # another model was opened meanwhile
+        self._uv_task = None
+        self.uv_status = "" if msg == "cancelled" else "The UV analysis failed: " + msg
+        self.uv_changed.emit()
+
+    def _uv_done(self, token: int, data: list):
+        if token != self._uv_token:
+            return
+        self._uv_task = None
+        self.uv_status = ""
+        self._uv_data = data
+        dens, w = [], []
+        for d in self._uv_data:
+            if d is not None:
+                ok = d["m"]["valid"]
+                dens.append(d["m"]["dens"][ok])
+                w.append(d["m"]["area3"][ok])
+        self._uv_ref = weighted_median(np.concatenate(dens), np.concatenate(w)) if dens else 0.0
+        self._uv_ready = True
+        self._uv_recolor()
+
+    def _uv_heat_active(self) -> bool:
+        return bool(self.uv_tests) or bool(self.mesh_tests) or self.uv_heat != "off"
+
+    def _uv_heat_colors(self, i: int):
+        """Per-triangle colours of the chosen heatmap for part i (None when the heatmap is off)."""
+        d = self._uv_data[i] if i < len(self._uv_data) else None
+        if d is None or self.uv_heat == "off":
+            return None
+        m = d["m"]
+        if self.uv_heat == "density":
+            return uv_heat_density(m["dens"], m["valid"], self._uv_ref, self.uv_th["dens_low"], self.uv_th["dens_high"])
+        return uv_heat_stretch(m["stretch"], self.uv_th["stretch"])
+
+    def uv_heat_stats(self) -> dict:
+        """Share of triangles (of the chosen parts) outside the thresholds, for the tab."""
+        n = lo = hi = bad = 0
+        for i in self._uv_selected():
+            d = self._uv_data[i]
+            if d is None:
+                continue
+            m = d["m"]
+            n += len(m["dens"])
+            if self.uv_heat == "density" and self._uv_ref > 0:
+                r = m["dens"] / self._uv_ref
+                lo += int(((r < self.uv_th["dens_low"]) & m["valid"]).sum())
+                hi += int(((r > self.uv_th["dens_high"]) & m["valid"]).sum())
+            elif self.uv_heat == "stretch":
+                bad += int((m["stretch"] > self.uv_th["stretch"]).sum())
+        return {"n": n, "low": lo, "high": hi, "bad": bad}
+
+    def _uv_update_layout(self):
+        if not self.uv_on:
+            return
+        idx = self._uv_selected()
+        names = [getattr(self.actors[i], "_name", "") or f"Part {i + 1}" for i in idx]
+        idx = [i for i in idx if self._uv_data[i] is not None]        # a part without UVs has nothing to draw
+        parts = [{"uv": self._uv_data[i]["uv"], "tris": self._uv_data[i]["tris"],
+                  "flags": self._uv_data[i]["flags"], "heat": self._uv_heat_colors(i)} for i in idx]
+        if not names:                                                  # picked a part before the UV tests were run
+            names = [getattr(self.actors[self.uv_part], "_name", "") or f"Part {self.uv_part + 1}"] \
+                if 0 <= self.uv_part < len(self.actors) else []
+        title = names[0] if (len(names) == 1 or 0 <= self.uv_part < len(self.actors)) and names else f"All parts ({len(names)})"
+        c = self.uv_counts()
+        if not self.actors:
+            summary = "Open a model to see its UV layout."
+        elif not self._uv_ready:
+            summary = "Press “Run UV tests” in the UV tab of the Materials panel to analyse the UVs."
+        elif not c["has_uv"]:
+            summary = ("This part has no UV coordinates." if self.uv_part >= 0
+                       else "This model has no UV coordinates.")
+        else:
+            bits = [f"{c['tris']:,} triangles"]
+            bits += [f"{c[k]:,} {label.lower()}" for k, label, _t, _c in UV_TESTS if k in self.uv_tests]
+            st = self.uv_heat_stats()
+            if self.uv_heat == "density" and st["n"]:
+                bits.append(f"{100.0 * st['low'] / st['n']:.1f}% low, {100.0 * st['high'] / st['n']:.1f}% high density")
+            elif self.uv_heat == "stretch" and st["n"]:
+                bits.append(f"{100.0 * st['bad'] / st['n']:.1f}% stretched past {self.uv_th['stretch']:g}")
+            summary = "  ·  ".join(bits)
+        backdrop = None
+        if self.uv_backdrop_on:
+            for i in idx:
+                backdrop = self._uv_texture_image(self.actors[i])
+                if backdrop is not None:
+                    break
+        legend = None
+        if self.uv_heat == "density":
+            lo, hi = self.uv_th["dens_low"], self.uv_th["dens_high"]
+            legend = {"title": "Texel density (relative to the median)", "stops": _HEAT_STOPS,
+                      "labels": [(0.0, f"≤ ×{lo:g}"), (0.5, "×1"), (1.0, f"≥ ×{hi:g}")]}
+        elif self.uv_heat == "stretch":
+            w = self.uv_th["stretch"]
+            legend = {"title": "Stretch (1 = undistorted)", "stops": _STRETCH_STOPS,
+                      "labels": [(0.0, "1"), (0.5, f"{(1 + w) / 2:g}"), (1.0, f"≥ {w:g}")]}
+        self.uv_view.set_data(parts, sorted(self.uv_tests, key=[k for k, *_r in UV_TESTS].index),
+                              backdrop, title, summary, legend)
+
+    def _uv_texture_image(self, actor):
+        tex = actor.GetTexture()
+        if tex is None:
+            return None
+        key = id(tex)
+        if key not in self._uv_tex_cache:
+            arr = texture_to_array(tex, 1024)
+            self._uv_tex_cache[key] = None if arr is None else _rgb_to_qimage(texture_channel_rgb(arr))
+        return self._uv_tex_cache[key]
+
+    def _uv_apply_heatmap(self):
+        for i, a in enumerate(self.actors):
+            d = self._uv_data[i] if i < len(self._uv_data) else None
+            md = None
+            if self.mesh_tests and self._mesh_data and i < len(self._mesh_data):
+                md = self._mesh_data[i]
+            src = d if d is not None else md
+            if src is None or id(a) in self._uv_saved:
+                continue
+            try:
+                m = a.GetMapper()
+                pd = _mapper_data(m)
+                flags = dict(d["flags"]) if d is not None else {}
+                if md is not None:
+                    flags.update(md["flags"])
+                active = (list(self.uv_tests) if d is not None else []) + (list(self.mesh_tests) if md is not None else [])
+                colors, _bad = uv_poly_colors(src["npoly"], src["parent"], flags, active,
+                                              base=self._uv_heat_colors(i))
+                full = np.tile(np.array(UV_COLOR_OK, np.uint8), (pd.GetNumberOfCells(), 1))
+                full[src["first"]:src["first"] + src["npoly"]] = colors
+                arr = numpy_support.numpy_to_vtk(np.ascontiguousarray(full), deep=True)
+                arr.SetName("gk_uvdiag")
+                cd = pd.GetCellData()
+                self._uv_saved[id(a)] = {"actor": a, "m": m, "pd": pd, "old": cd.GetScalars(),
+                                         "vis": m.GetScalarVisibility(), "smode": m.GetScalarMode(),
+                                         "cmode": m.GetColorMode(), "tex": a.GetTexture(),
+                                         "light": a.GetProperty().GetLighting(),
+                                         "interp": a.GetProperty().GetInterpolation()}
+                prop = a.GetProperty()
+                prop.LightingOff()                  # show the heat colours as they are, not dimmed by shading and reflections
+                if prop.GetInterpolation() > 1:     # PBR: its shader adds reflections and darkens the colours
+                    prop.SetInterpolationToGouraud()
+                cd.SetScalars(arr)
+                m.SetScalarModeToUseCellData()
+                m.SetColorModeToDirectScalars()
+                m.ScalarVisibilityOn()
+                a.SetTexture(None)                  # the heatmap replaces the texture while it is on
+            except Exception:
+                self._uv_saved.pop(id(a), None)
+        if self._uv_saved:
+            self._install_env()                       # the heatmap bypasses the environment shader
+
+    def _uv_restore_heatmap(self):
+        had = bool(self._uv_saved)
+        for st in list(self._uv_saved.values()):
+            try:
+                cd = st["pd"].GetCellData()
+                cd.RemoveArray("gk_uvdiag")
+                if st["old"] is not None:
+                    cd.SetScalars(st["old"])
+                m = st["m"]
+                m.SetScalarVisibility(st["vis"])
+                m.SetScalarMode(st["smode"])
+                m.SetColorMode(st["cmode"])
+                prop = st["actor"].GetProperty()
+                prop.SetLighting(st.get("light", True))
+                if "interp" in st:
+                    prop.SetInterpolation(st["interp"])
+                if st["tex"] is not None:
+                    st["actor"].SetTexture(st["tex"])
+            except Exception:
+                pass
+        self._uv_saved = {}
+        if had:
+            try:
+                self._install_env()
+            except Exception:
+                pass
+
+    def set_uv_view(self, on: bool):
+        self.uv_on = bool(on)
+        self.uv_view.setVisible(self.uv_on)
+        if self.act_uv.isChecked() != self.uv_on:
+            self.act_uv.blockSignals(True)
+            self.act_uv.setChecked(self.uv_on)
+            self.act_uv.blockSignals(False)
+        if self.uv_on:
+            tot = max(sum(self.view_split.sizes()), 2)
+            self.view_split.setSizes([int(tot * 0.58), int(tot * 0.42)])
+            self._uv_update_layout()
+        self.uv_changed.emit()
+
+    def toggle_uv_view(self):
+        self.act_uv.toggle()
+
+    def _uv_recolor(self):
+        """Colours changed (a test or heatmap setting): redo the model colours and the layout."""
+        self._uv_restore_heatmap()
+        if self._uv_heat_active():
+            self._uv_apply_heatmap()
+        self._uv_update_layout()
+        if self.actors:
+            self.rw.Render()
+        self.uv_changed.emit()
+        self.mesh_changed.emit()
+
+    def _uv_need_view(self):
+        if self.mode != "surface":
+            self.set_mode("surface")                # the heatmap shows in the shaded view
+        if not self.uv_on:
+            self.set_uv_view(True)
+
+    def set_uv_test(self, key: str, on: bool):
+        if on:
+            self.uv_tests.add(key)
+            self._uv_need_view()
+        else:
+            self.uv_tests.discard(key)
+        self._uv_recolor()
+
+    def set_uv_heat(self, mode: str):
+        self.uv_heat = mode if mode in ("off", "density", "stretch") else "off"
+        if self.uv_heat != "off":
+            self._uv_need_view()
+        self._uv_recolor()
+
+    def set_uv_threshold(self, key: str, value: float):
+        if key in self.uv_th:
+            self.uv_th[key] = float(value)
+            if self.uv_heat != "off":
+                self._uv_recolor()
+
+    def set_uv_part(self, idx: int):
+        self.uv_part = int(idx)
+        self._uv_update_layout()
+        self.uv_changed.emit()
+
+    def set_uv_backdrop(self, on: bool):
+        self.uv_backdrop_on = bool(on)
+        self._uv_update_layout()
+
+    def set_uv_below(self, below: bool):
+        self.view_split.setOrientation(Qt.Vertical if below else Qt.Horizontal)

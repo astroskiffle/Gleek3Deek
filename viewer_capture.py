@@ -1,0 +1,111 @@
+"""Screenshots: grabbing the render window as an image, saving and copying it."""
+
+from __future__ import annotations
+
+import numpy as np
+import os
+from PySide6.QtCore import QStandardPaths
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication, QFileDialog
+from pathlib import Path
+from vtkmodules.util import numpy_support
+from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+from viewer_helpers import matte_rgba
+
+
+class CaptureMixin:
+    """Methods of Viewer: Screenshots: grabbing the render window as an image, saving and copying it"""
+
+    # ----- screenshots ------------------------------------------------------
+    def _grab_pass(self, background, scale: int):
+        """One capture of the render window. background=None keeps what the viewer shows;
+        a colour tuple temporarily replaces it with a flat colour (no sky, no gradient)."""
+        if background is not None:
+            self.renderer.SetBackground(*background)
+            self.renderer.SetBackground2(*background)
+            self.renderer.SetGradientBackground(False)
+            if self._sky_added:
+                self.renderer.RemoveActor(self._skybox)
+        self.rw.Render()
+        for s in [x for x in dict.fromkeys([scale, 2, 1]) if x <= scale]:
+            try:
+                w2i = vtkWindowToImageFilter()
+                w2i.SetInput(self.rw)
+                w2i.SetScale(s)
+                w2i.SetInputBufferTypeToRGB()
+                w2i.ReadFrontBufferOff()
+                w2i.Update()
+                vimg = w2i.GetOutput()
+                w, h, _ = vimg.GetDimensions()
+                if w == 0 or h == 0:
+                    continue
+                arr = numpy_support.vtk_to_numpy(vimg.GetPointData().GetScalars())
+                return np.ascontiguousarray(arr.reshape(h, w, 3)[::-1]), s
+            except Exception:
+                continue
+        return None, scale
+
+    def grab_image(self):
+        if not self.actors:
+            return None
+        scale = int(self.shot_scale)
+        axes_were_on = self._axes_widget is not None and self.axes_on
+        if axes_were_on:
+            self._axes_widget.SetEnabled(0)               # clean shot without the gizmo
+        # Enlarged captures are rendered in tiles, which would shift the split's screen positions,
+        # so those shots show the plain MatCap. At 1x the split is captured as you see it.
+        split_paused = scale > 1 and self._split_visible()
+        if split_paused:
+            self.split_on = False
+            self.set_mode("matcap", force=True)
+            self.message.emit("Screenshot taken without the split (use screenshot scale 1x to include it)")
+        try:
+            if self.shot_transparent:
+                black, s = self._grab_pass((0.0, 0.0, 0.0), scale)
+                white, _ = self._grab_pass((1.0, 1.0, 1.0), s) if black is not None else (None, s)
+                if black is None or white is None or black.shape != white.shape:
+                    return None
+                rgba = matte_rgba(black, white)
+                h, w, _ = rgba.shape
+                return QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+            arr, _s = self._grab_pass(None, scale)
+            if arr is None:
+                return None
+            h, w, _ = arr.shape
+            return QImage(arr.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+        finally:
+            if split_paused:
+                self.split_on = True
+                self.set_mode("matcap", force=True)
+            if self._sky_added:
+                self.renderer.AddActor(self._skybox)
+            if self._bg_from_env:
+                self._sync_background()
+            else:
+                self.set_background(self.bg_idx, announce=False)
+            if axes_were_on:
+                self._axes_widget.SetEnabled(1)
+            self.rw.Render()
+
+    def save_screenshot(self):
+        img = self.grab_image()
+        if img is None:
+            self.message.emit("Nothing to capture yet")
+            return
+        pics = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation) or str(Path.home())
+        stem = Path(self.path).stem if self.path else "screenshot"
+        fn, _ = QFileDialog.getSaveFileName(self, "Save screenshot",
+                                            os.path.join(pics, f"{stem}.png"), "PNG image (*.png)")
+        if fn:
+            if not fn.lower().endswith(".png"):
+                fn += ".png"
+            ok = img.save(fn, "PNG")
+            self.message.emit(f"Saved {fn}" if ok else "Could not save the screenshot")
+
+    def copy_screenshot(self):
+        img = self.grab_image()
+        if img is None:
+            self.message.emit("Nothing to capture yet")
+            return
+        QApplication.clipboard().setImage(img)
+        self.message.emit("Screenshot copied to clipboard")
