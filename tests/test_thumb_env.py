@@ -68,3 +68,47 @@ def test_thumbnail_look_changes_cache_key():
     assert m._look() != a and not m.transparent
     m.configure(False, "", False)
     assert m._look() == "plain"
+
+
+def test_bundled_panorama_lookup(tmp_path, monkeypatch):
+    (tmp_path / "Panorama").mkdir()
+    monkeypatch.setattr(te.sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert te.bundled_panorama() == ""                       # nothing there yet
+    f = tmp_path / "Panorama" / te.PANORAMA_NAME
+    f.write_bytes(b"x")
+    assert te.bundled_panorama() == str(f)
+
+
+def test_photo_studio_preset_is_listed_and_cleans():
+    import environment as env
+    ov = env.ENV_BUILTIN_PRESETS["Photo Studio"]
+    assert ov["pano_bundled"]
+    e = env.clean_env({**env.ENV_DEFAULTS, **ov, "path": ""})
+    assert e["pbr"] and e["lighting"] and "pano_bundled" not in e
+
+
+def test_procedural_panoramas_for_every_preset():
+    import environment as env
+    import procedural_pano as pp
+    names = [n for n, ov in env.ENV_BUILTIN_PRESETS.items() if ov.get("pano_proc")]
+    assert set(names) == set(pp.MAKERS)
+    for n in names:
+        a = env.read_panorama(pp.PROC_PREFIX + n)
+        assert a.shape == (pp.HEIGHT, pp.WIDTH, 3) and a.dtype == np.float32
+        assert np.isfinite(a).all() and a.min() >= 0.0 and a.max() > 0.5
+        assert env.pano_available(pp.PROC_PREFIX + n)
+    assert not env.pano_available("studio:Nope") and not env.pano_available("")
+    sun = env.read_panorama("studio:Midday Sun")
+    assert sun.max() > 10.0                                   # a real HDR sun, far above 1.0
+    p = env.prepare_panorama(sun)
+    assert p["sh"] is not None and p["refl"] is not None
+
+
+def test_studio_soft_uses_its_own_exposure():
+    import environment as env
+    soft = env.read_panorama("studio:Studio Soft")
+    assert env.tonemap_exposure(soft) == 0.8                  # not keyed to the bright softboxes
+    other = env.read_panorama("studio:Overcast")
+    assert env.tonemap_exposure(other) != 0.8 and getattr(other, "exposure", None) is None
+    p = env.prepare_panorama(soft)
+    assert p["sh"] is not None and 0.2 < float(p["disp"].mean()) < 0.9
