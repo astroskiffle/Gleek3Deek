@@ -56,6 +56,17 @@ This paints a whole part from a reference photo. It needs extra setup:
 
 Start with the built-in workflow first, and add this later.
 
+## 8. Going further: your own workflows (Flux and other models)
+
+The Built-in workflow is just a starting point. Gleek3Deek can run **any ComfyUI workflow you make or download**, so you can use newer, more capable models such as Flux.3 Klein for sharper results at higher resolutions.
+
+1. Build or open a workflow in ComfyUI and check it works there.
+2. Save it with **Save (API Format)** (the normal save will be rejected).
+3. In the AI panel, **Generate** tab, choose **Load workflow...** and pick the file.
+4. Tick the maps to send. They fill the workflow's Load Image nodes in order, your prompt replaces its positive prompt, and the seed is set for you. Everything else stays as saved.
+
+A working example is included: `examples/Gleek3Deek_Flux3_image_edit.json` (Flux.3 Klein image edit). It needs the [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) node pack and the model files named inside it (GGUF model, text encoder, VAE), which ComfyUI will report as missing until you download them. Saved workflows can also be added to the **Actions** tab for reuse.
+
 ## If something goes wrong
 
 - **Connect fails:** ComfyUI is not running yet, or the address/port is wrong (see step 4).

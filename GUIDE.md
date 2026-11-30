@@ -479,6 +479,7 @@ The **AI** panel sends a map of the current view to a [ComfyUI](https://github.c
 - The seed is set on the workflow's samplers.
 - Everything else, including the size, is left as saved.
 - This suits image-edit models, for example Flux Klein, which can turn a normal map or a screenshot into a finished photo.
+- **Example:** `examples/Gleek3Deek_Flux3_image_edit.json` is a ready-made workflow for the Flux.3 Klein image-edit model (one Load Image, a prompt, 25 steps, about 1 megapixel). Load it with **Load workflow…**, tick one map or a screenshot, type a prompt and press Generate. It needs the [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) nodes and the model files it names (the GGUF model, the Qwen3-VL text encoder and the Flux.2 VAE), which you download yourself. Use it as a pattern for your own.
 - Workflows marked with placeholders (`{{prompt}}`, `{{image}}`, `{{seed}}`, `{{width}}`, `{{height}}`, `{{strength}}`, `{{checkpoint}}`, `{{controlnet}}`) are filled in from those instead.
 
 **Progress:** while a job runs, a bar under the Generate and Actions tabs shows the sampler step (for example 12/30), the elapsed time and an estimate of the time left, as ComfyUI's own KSampler bar does. If ComfyUI reports nothing for a minute the bar warns that the job may be stalled or still loading a model. **Cancel** stops the job.
