@@ -87,26 +87,31 @@ ENV_SLIDERS = [
 ENV_BUILTIN_PRESETS = {
     "Studio Soft": {"sky": [0.82, 0.84, 0.88], "equator": [0.62, 0.63, 0.66], "ground": [0.26, 0.26, 0.28],
                     "sun_color": [1.0, 0.97, 0.92], "sun_az": 35.0, "sun_el": 45.0, "sun_int": 0.65,
-                    "highlight": 0.25, "shadow_opacity": 0.45, "gradient_bg": True},
+                    "highlight": 0.25, "shadow_opacity": 0.45, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
     "Overcast": {"sky": [0.74, 0.77, 0.80], "equator": [0.64, 0.66, 0.68], "ground": [0.38, 0.38, 0.38],
                  "sun_color": [0.95, 0.96, 1.0], "sun_az": 0.0, "sun_el": 75.0, "sun_int": 0.15,
-                 "highlight": 0.05, "shadow_opacity": 0.22, "gradient_bg": True},
+                 "highlight": 0.05, "shadow_opacity": 0.22, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
     "Midday Sun": {"sky": [0.45, 0.62, 0.90], "equator": [0.78, 0.82, 0.86], "ground": [0.36, 0.32, 0.27],
                    "sun_color": [1.0, 0.96, 0.88], "sun_az": 30.0, "sun_el": 62.0, "sun_int": 1.0,
-                   "highlight": 0.35, "shadow_opacity": 0.6, "gradient_bg": True,
+                   "highlight": 0.35, "shadow_opacity": 0.6, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True,
                    "tonemap": "reinhard", "exposure": 0.5},
     "Golden Hour": {"sky": [0.38, 0.48, 0.75], "equator": [0.95, 0.62, 0.38], "ground": [0.30, 0.20, 0.14],
                     "sun_color": [1.0, 0.72, 0.42], "sun_az": -60.0, "sun_el": 12.0, "sun_int": 1.0,
-                    "highlight": 0.35, "shadow_opacity": 0.5, "gradient_bg": True},
+                    "highlight": 0.35, "shadow_opacity": 0.5, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
     "Blue Hour": {"sky": [0.10, 0.14, 0.30], "equator": [0.30, 0.34, 0.52], "ground": [0.08, 0.08, 0.12],
                   "sun_color": [0.62, 0.72, 1.0], "sun_az": 140.0, "sun_el": 25.0, "sun_int": 0.45,
-                  "highlight": 0.2, "shadow_opacity": 0.4, "exposure": 0.3, "gradient_bg": True},
+                  "highlight": 0.2, "shadow_opacity": 0.4, "exposure": 0.3, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
     "Dramatic Rim": {"sky": [0.12, 0.13, 0.16], "equator": [0.10, 0.10, 0.13], "ground": [0.05, 0.05, 0.06],
                      "sun_color": [1.0, 0.95, 0.9], "sun_az": 80.0, "sun_el": 25.0, "sun_int": 1.2,
-                     "highlight": 0.5, "shadow_opacity": 0.6, "gradient_bg": True},
+                     "highlight": 0.5, "shadow_opacity": 0.6, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
     "Neutral Grey": {"sky": [0.56, 0.56, 0.56], "equator": [0.50, 0.50, 0.50], "ground": [0.40, 0.40, 0.40],
                      "sun_color": [1.0, 1.0, 1.0], "sun_az": 20.0, "sun_el": 40.0, "sun_int": 0.55,
-                     "highlight": 0.2, "shadow_opacity": 0.35, "gradient_bg": True},
+                     "highlight": 0.2, "shadow_opacity": 0.35, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
+    # the photo-studio panorama that ships with the app; the viewer loads it and fits the lighting to it
+    "Photo Studio": {"sky": [0.82, 0.84, 0.88], "equator": [0.62, 0.63, 0.66], "ground": [0.26, 0.26, 0.28],
+                     "sun_color": [1.0, 0.97, 0.92], "sun_az": 35.0, "sun_el": 45.0, "sun_int": 0.65,
+                     "highlight": 0.25, "shadow_opacity": 0.45, "gradient_bg": True,
+                     "lighting": True, "pbr": True, "pano_bundled": True},
 }
 
 
@@ -168,7 +173,7 @@ def preset_to_env(d, base_dir: str = ""):
     if isinstance(pano, str) and pano:
         base = os.path.basename(pano.replace("\\", "/"))
         for cand in (pano, os.path.join(base_dir, base) if base_dir else ""):
-            if cand and os.path.isfile(cand):
+            if cand and pano_available(cand):
                 env["path"] = cand
                 break
         else:
@@ -221,8 +226,17 @@ def _block_mean(arr: np.ndarray, k: int) -> np.ndarray:
     return arr[:h, :w].reshape(h // k, k, w // k, k, arr.shape[2]).mean((1, 3))
 
 
+def pano_available(path: str) -> bool:
+    """A file that exists, or one of the built-in procedural panoramas ("studio:<name>")."""
+    from procedural_pano import is_procedural
+    return bool(path) and (is_procedural(path) or os.path.isfile(path))
+
+
 def read_panorama(path: str) -> np.ndarray:
     """Equirectangular panorama -> float32 HxWx3 (row 0 = top), at most PANO_MAX_W wide."""
+    from procedural_pano import PROC_PREFIX, is_procedural, procedural_panorama
+    if is_procedural(path):                                    # a built-in preset's panorama, drawn in code
+        return procedural_panorama(path[len(PROC_PREFIX):])
     ext = Path(path).suffix.lower()
     if ext == ".exr":
         raise ValueError("EXR isn't supported. Save the panorama as .hdr (Radiance) or PNG/JPG.")
@@ -253,7 +267,10 @@ _LUMA = np.array([0.2126, 0.7152, 0.0722])
 
 
 def tonemap_exposure(lin: np.ndarray):
-    """None for ordinary 0-1 images; an exposure factor for HDR data."""
+    """None for ordinary 0-1 images; an exposure factor for HDR data (or the one a built-in panorama asks for)."""
+    fixed = getattr(lin, "exposure", None)
+    if fixed is not None:
+        return float(fixed)
     if float(lin.max()) <= 1.0001:
         return None
     p90 = float(np.percentile((lin @ _LUMA)[::4, ::4], 90))
