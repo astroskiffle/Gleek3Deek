@@ -2301,6 +2301,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "render":
         from render_cli import run as render_run          # image output without the interface
         sys.exit(render_run(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "gpucheck":
+        from gpucheck import run as gpucheck_run         # draws a test scene on your graphics card, compares with references
+        sys.exit(gpucheck_run(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         from selftest import run as selftest_run         # checks the viewer on real models, writes a report
         sys.exit(selftest_run(sys.argv[2:]))

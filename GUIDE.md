@@ -516,6 +516,16 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 
 **If something goes wrong:** a missing model or node is reported in ComfyUI's own words. Large textures can fail with an out-of-memory error: tick **Edit in tiles**, lower the maximum input size or use a smaller upscale model.
 
+## GPU check (before a release)
+
+`gpucheck.bat` draws a fixed test scene (a gold metal sphere, a rough red cube and a glass cylinder on a checkered floor, built in code, no model files) with your graphics card and compares each picture with a saved reference. It catches a rendering change that the automatic tests cannot see.
+
+- **First run:** `gpucheck.bat --update` saves the current pictures as the references in the `gpu_reference` folder. Look at them in `gpucheck_out` first to be sure they look right.
+- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
+- **A failure** writes `<case>_diff.png` to `gpucheck_out`: the reference, the new picture and the difference, side by side. If the change is wanted, renew that reference with `gpucheck.bat --update --only <case>`.
+- **Options:** `--list` shows the cases, `--only a,b` runs some of them, `--ref DIR` and `--out DIR` choose the folders.
+- **Good to know:** the references belong to your graphics card and driver, so keep them on your machine and renew them after a driver update. Small differences are tolerated. It is a manual check; GitHub's test runners have no graphics card. Gallery thumbnails are not covered yet.
+
 ## Command-line mode
 
 Run an audit from a console, without opening the window. Give a model file or a folder; any option starting with `-` selects this mode (`python main.py ...` and `python cli.py ...` do the same thing).
