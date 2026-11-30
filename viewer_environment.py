@@ -366,6 +366,12 @@ class EnvironmentMixin:
         self.apply_environment_preset(clean_env({**ENV_DEFAULTS, **keep, **ov, "path": ""}), "", name)
         if ov.get("pano_proc"):                     # every preset has a panorama drawn in code (procedural_pano.py)
             self.load_panorama(PROC_PREFIX + name)  # fits the lighting to it
+            if ov.get("keep_sun"):                  # ...but this preset's sun is as the preset says, not as fitted to the brightest spot
+                self.env.update(sun_az=float(ov["sun_az"]), sun_el=float(ov["sun_el"]), sun_int=float(ov["sun_int"]))
+                self._save_env()
+                if self._env_panel is not None:
+                    self._env_panel.set_env(self.env, self._pano_path)
+                self._env_refresh()
             self.message.emit(f"Lighting preset: {name}")
 
     def cycle_lighting_preset(self):
