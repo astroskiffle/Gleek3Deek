@@ -32,13 +32,17 @@ def _smooth(x):
     return x * x * (3.0 - 2.0 * x)
 
 
-def _box(az, el, az0, el0, half_w, half_h, soft=0.35):
+def _box(az, el, az0, el0, half_w, half_h, soft=0.35, rounded=0.0):
     """0..1 mask of a soft-edged rectangle centred on (az0, el0), sized in degrees (half width and half height). Width
     is stretched by 1/cos(elevation) so it stays rectangular away from the horizon."""
     stretch = 1.0 / max(math.cos(math.radians(min(abs(el0), 80.0))), 0.2)
     dx = np.abs(_wrap(az - az0)) / (half_w * stretch)
     dy = np.abs(el - el0) / half_h
-    return _smooth((1.0 - np.maximum(dx, dy)) / soft)
+    if rounded:                                                   # a rounded rectangle (p-norm) instead of a sharp one
+        r = (dx ** rounded + dy ** rounded) ** (1.0 / rounded)
+    else:
+        r = np.maximum(dx, dy)
+    return _smooth((1.0 - r) / soft)
 
 
 def _disc(az, el, az0, el0, radius_deg, glow_deg):
@@ -118,14 +122,58 @@ def _neutral_grey(az, el):
     return img
 
 
-MAKERS = {"Studio Soft": _studio_soft, "Overcast": _overcast, "Midday Sun": _midday_sun, "Golden Hour": _golden_hour,
+def _d2x(d):
+    """Linear light that the viewer's tone map shows as the display value d (at exposure 1): the inverse of
+    (x / (1 + x)) ** (1 / 2.2). Lets this panorama be described by how it looks (grey levels) and still hold HDR lights."""
+    p = np.clip(np.asarray(d, np.float32), 0.0, 0.999) ** 2.2
+    return p / (1.0 - p)
+
+
+def _ramp(x, knots):
+    xs, ys = zip(*knots)
+    return np.interp(x, xs, ys).astype(np.float32)
+
+
+def _photo_studio(az, el):
+    """A photo studio: a bright ceiling, a pale grey backdrop, dark side walls, a grey floor, two softboxes and an umbrella.
+    Described by grey levels measured from a photographed studio panorama (the highlights are HDR here)."""
+    # the walls: a base grey by direction, darker toward the top except on the pale backdrop
+    base = _ramp(az, [(-180, .26), (-142, .26), (-138, .56), (-90, .55), (-50, .50), (-35, .45), (-10, .30), (0, .27),
+                      (20, .15), (45, .11), (75, .10), (100, .16), (130, .20), (170, .26), (180, .26)])
+    backdrop = _smooth((az + 140.0) / 4.0) * _smooth((-46.0 - az) / 8.0)               # 1 on the pale backdrop
+    room = _smooth((az + 50.0) / 25.0) * _smooth((125.0 - az) / 25.0)                  # the dark corner of the studio
+    wall = base * (1.0 - (1.0 - backdrop) * (0.25 + 0.35 * room) * np.clip(el / 50.0, 0.0, 1.0))
+    # the floor: light, with a dark band at its far edge except in front of the backdrop
+    floor_dark = _ramp(el, [(-90, .605), (-50, .60), (-35, .57), (-25, .50), (-22, .35), (-15, .27), (0, .27)])
+    floor_pale = _ramp(el, [(-90, .605), (-35, .57), (-10, .53), (0, .53)])
+    floor = floor_dark * (1.0 - backdrop) + floor_pale * backdrop
+    gap = _smooth((az - 157.0) / 3.0) * _smooth((175.0 - az) / 3.0)                    # dark band between umbrella and edge
+    wall = wall * (1.0 - 0.6 * gap)
+    w = _smooth((el + 2.0) / 4.0)
+    d = floor * (1.0 - w) + wall * w
+    # the ceiling: bright, with a scalloped lower edge
+    edge = 58.0 + 12.0 * np.exp(-((az - 110.0) / 55.0) ** 2) - 6.0 * np.exp(-((az + 90.0) / 45.0) ** 2)
+    ceil = _ramp(el - edge, [(-5, .80), (0, .80), (5, .93), (12, .98), (30, 1.0), (90, 1.0)])   # a tight gradient
+    cw = _smooth((el - edge) / 1.5 + 0.5)                                                     # and a sharp edge to the walls
+    d = d * (1.0 - cw) + ceil.astype(np.float32) * cw
+    # a dark light stand in front of the umbrella
+    d = d * (1.0 - _box(az, el, 92, 6, 9, 14, 0.5) * 0.7)
+    img = _d2x(d)[..., None] * np.ones(3, np.float32)
+    warm = np.array([1.0, 1.0, 0.96], np.float32)
+    img = img * (1.0 + (warm - 1.0) * cw[..., None])
+    for az0, el0, hw, hh in ((-163.8, 19, 24.2, 15), (-14.7, 21, 23, 15.6), (131.0, 23, 29, 28)):
+        _add(img, _box(az, el, az0, el0, hw, hh, 0.45, rounded=3.0), warm, 20.0)    # softboxes and the umbrella
+    return img
+
+
+MAKERS = {"Photo Studio": _photo_studio, "Studio Soft": _studio_soft, "Overcast": _overcast, "Midday Sun": _midday_sun, "Golden Hour": _golden_hour,
           "Blue Hour": _blue_hour, "Dramatic Rim": _dramatic_rim, "Neutral Grey": _neutral_grey}
 
 
 # The viewer normally sets a panorama's exposure so its 90th-percentile pixel lands at mid grey. Studio Soft has big bright
 # softboxes covering more than a tenth of the picture, so that rule would key the exposure to the boxes and crush the
 # ambient light (a dark result). Here the exposure is chosen by hand, so the light level matches the other presets.
-EXPOSURE = {"Studio Soft": 0.8}
+EXPOSURE = {"Studio Soft": 0.8, "Photo Studio": 1.0}      # Photo Studio is described in display grey levels, so exposure 1
 
 
 class PanoArray(np.ndarray):

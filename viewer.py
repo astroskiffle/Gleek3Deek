@@ -2215,17 +2215,9 @@ class Viewer(QWidget):
         self._preset_idx = list(ENV_BUILTIN_PRESETS).index(name)
         keep = {k: self.env.get(k, ENV_DEFAULTS[k]) for k in ("fake_ao", "ao_strength")}
         self.apply_environment_preset(clean_env({**ENV_DEFAULTS, **keep, **ov, "path": ""}), "", name)
-        pano = ""
-        if ov.get("pano_bundled"):                  # the preset that comes with a photographed panorama
-            from thumb_env import bundled_panorama
-            pano = bundled_panorama()
-        elif ov.get("pano_proc"):                   # the other presets: a panorama drawn in code (procedural_pano.py)
-            pano = PROC_PREFIX + name
-        if pano:
-            self.load_panorama(pano)                # fits the lighting to it
+        if ov.get("pano_proc"):                     # every preset has a panorama drawn in code (procedural_pano.py)
+            self.load_panorama(PROC_PREFIX + name)  # fits the lighting to it
             self.message.emit(f"Lighting preset: {name}")
-        elif ov.get("pano_bundled"):
-            self.message.emit(f"Lighting preset: {name} (its panorama file was not found, so only the colours are used)")
 
     def cycle_lighting_preset(self):
         names = list(ENV_BUILTIN_PRESETS)

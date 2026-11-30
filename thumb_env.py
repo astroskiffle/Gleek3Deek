@@ -11,12 +11,18 @@ import os
 
 from vtkmodules.vtkRenderingCore import vtkLight, vtkTexture
 
+from procedural_pano import PROC_PREFIX, is_procedural
 from environment import (ENV_BUILTIN_PRESETS, ENV_DEFAULTS, clean_env, env_shader_code, frame_to_world,
                          numpy_to_vtk_image, pano_frame_matrix, prepare_panorama, read_panorama, sun_dir_frame)
 from formats import _mapper_data, takes_reflection_map
 
 REFL_NAME = "gkRefl"
 LIGHTING_SLOT = "//VTK::Light::Impl"
+
+
+def default_panorama() -> str:
+    """The panorama the thumbnails reflect unless another is chosen: the built-in Photo Studio one, drawn in code."""
+    return PROC_PREFIX + "Photo Studio"
 
 
 def studio_env(pano_path: str = "") -> dict:
@@ -44,6 +50,8 @@ def look_signature(enabled: bool, pano_path: str) -> str:
     """Part of the thumbnail cache key: a different look gets new pictures, the same look reuses the old ones."""
     if not enabled:
         return "plain"
+    if is_procedural(pano_path):
+        return f"studio|{pano_path}|1"                     # change the number when that panorama's drawing changes
     if pano_path:
         try:
             st = os.stat(pano_path)

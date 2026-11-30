@@ -107,11 +107,11 @@ ENV_BUILTIN_PRESETS = {
     "Neutral Grey": {"sky": [0.56, 0.56, 0.56], "equator": [0.50, 0.50, 0.50], "ground": [0.40, 0.40, 0.40],
                      "sun_color": [1.0, 1.0, 1.0], "sun_az": 20.0, "sun_el": 40.0, "sun_int": 0.55,
                      "highlight": 0.2, "shadow_opacity": 0.35, "gradient_bg": True, "skybox": False, "lighting": True, "pbr": True, "pano_proc": True},
-    # the photo-studio panorama that ships with the app; the viewer loads it and fits the lighting to it
+    # a photo studio (softboxes and an umbrella in a dark room); its panorama is drawn in code like the others
     "Photo Studio": {"sky": [0.82, 0.84, 0.88], "equator": [0.62, 0.63, 0.66], "ground": [0.26, 0.26, 0.28],
                      "sun_color": [1.0, 0.97, 0.92], "sun_az": 35.0, "sun_el": 45.0, "sun_int": 0.65,
                      "highlight": 0.25, "shadow_opacity": 0.45, "gradient_bg": True,
-                     "lighting": True, "pbr": True, "pano_bundled": True},
+                     "lighting": True, "pbr": True, "pano_proc": True},
 }
 
 

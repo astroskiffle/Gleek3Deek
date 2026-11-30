@@ -43,7 +43,8 @@ from panels import BatchRenameDialog, TagsDialog, TransferDialog
 from library import (
     COLORS, Library, parse_query, push_recent, query_is_empty, resolve_library_path, split_tags)
 from gallery import Gallery, LoadTask, drop_plan, ORIENT, SORTS, ThumbnailManager, _setting_int, scan_assets
-from thumb_env import bundled_panorama
+from procedural_pano import is_procedural
+from thumb_env import default_panorama
 
 from viewer import ABOUT, APP_NAME, Viewer
 
@@ -1663,10 +1664,9 @@ class MainWindow(QMainWindow):
         self._refresh_gallery()
 
     def _thumb_pano_path(self) -> str:
-        """The panorama the thumbnails reflect: the one chosen for them, else the studio panorama that ships with the app,
-        else none (built-in colours)."""
+        """The panorama the thumbnails reflect: the one chosen for them, else the built-in Photo Studio one."""
         p = str(self.settings.value("thumb_pano", "") or "")
-        return p if p and os.path.isfile(p) else bundled_panorama()
+        return p if p and (os.path.isfile(p) or is_procedural(p)) else default_panorama()
 
     def _apply_thumb_look(self):
         self.thumbs.configure(self._thumb_studio_on(), self._thumb_pano_path(), self._thumb_transparent_on())
