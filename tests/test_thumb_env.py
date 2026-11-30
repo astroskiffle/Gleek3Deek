@@ -70,21 +70,20 @@ def test_thumbnail_look_changes_cache_key():
     assert m._look() == "plain"
 
 
-def test_bundled_panorama_lookup(tmp_path, monkeypatch):
-    (tmp_path / "Panorama").mkdir()
-    monkeypatch.setattr(te.sys, "_MEIPASS", str(tmp_path), raising=False)
-    assert te.bundled_panorama() == ""                       # nothing there yet
-    f = tmp_path / "Panorama" / te.PANORAMA_NAME
-    f.write_bytes(b"x")
-    assert te.bundled_panorama() == str(f)
+def test_default_thumbnail_panorama_is_procedural():
+    import procedural_pano as pp
+    assert pp.is_procedural(te.default_panorama())
+    assert te.look_signature(True, te.default_panorama()).startswith("studio|studio:Photo Studio")
+    env = te.ThumbEnv(te.default_panorama())
+    assert env.pano is not None and env.error == "" and env.env["pano_light"] == 1.0
 
 
 def test_photo_studio_preset_is_listed_and_cleans():
     import environment as env
     ov = env.ENV_BUILTIN_PRESETS["Photo Studio"]
-    assert ov["pano_bundled"]
+    assert ov["pano_proc"]
     e = env.clean_env({**env.ENV_DEFAULTS, **ov, "path": ""})
-    assert e["pbr"] and e["lighting"] and "pano_bundled" not in e
+    assert e["pbr"] and e["lighting"] and "pano_proc" not in e
 
 
 def test_procedural_panoramas_for_every_preset():
