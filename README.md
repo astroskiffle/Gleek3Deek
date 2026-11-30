@@ -35,6 +35,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 
 ![Gleek3Deek uv](images/test_uv.jpg)
 
+- **Generate UVs**: make UVs for models that have none (STL, PLY, scans), with the built-in box method or xatlas if installed, check them with the UV tests, bake vertex colours into a texture, and export to a new file.
 - **Texture audit and mesh diagnostics:** oversized or non-power-of-two textures, holes, non-manifold edges, flipped faces and more.
 - **Measurements and cross-section** for checking real-world scale.
 - **LOD preview** to see how a model looks at a fraction of its faces.
@@ -47,6 +48,8 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **AI render via ComfyUI**: send a depth, normal, Canny, line or part-ID map of the current view to your own ComfyUI server (SDXL Turbo, ControlNet and so on) and get a picture back, from the AI panel (Ctrl+Shift+F12) or the command line. Nothing is bundled and nothing leaves your network.
 
 ![Gleek3Deek comfyui](images/comfyui_car2.jpg)
+
+- **AI texture editing**: edit a texture with a prompt, or upscale many at once, using your ComfyUI server. Saved actions, UV-island masking, tiled edits for big textures, upscale limits and UV-stretch warnings, a progress bar, and Revert. See the [guide](GUIDE.md#ai-actions-and-texture-editing).
 
 ### Works with what you have
 glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD, 3MF, STEP, `.blend` (with Blender installed) and dozens more through Assimp. See [Supported formats](GUIDE.md#supported-formats).
