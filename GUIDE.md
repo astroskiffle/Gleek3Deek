@@ -87,6 +87,8 @@ python main.py
 
 **Viewer**
 
+Everything the viewer does is in the menu bar as well as on keys: **View** (how the surface is drawn: shaded, albedo, normals, wireframe, points, MatCaps; then camera, background, axes, grid, model info, UV layout, thumbnail settings), **Look** (transparency, edges, split compare, environment and lighting presets) and **Tools** (Generate UVs, Bake colours, compare side by side, the AI hand-offs). While you are in the gallery the viewer's items are greyed out.
+
 | Action | Input |
 |---|---|
 | Orbit / Zoom / Pan | Left / Right / Middle mouse drag (scroll also zooms). Orbit is a turntable by default; press `H` for free rotation |
@@ -97,21 +99,21 @@ python main.py
 | Perspective / orthographic | `C` |
 | Standard views | `1` Front, `2` Back, `3` Right, `4` Left, `5` Top, `6` Bottom, `7` Isometric |
 | Z-up model fix | `U` (remembered per file; also fixes its thumbnail) |
-| Transparency on/off | `T` (models load solid; this restores a material's own transparency, for models that have any) |
+| Transparency on/off | `T` (on by default: a material's own transparency is shown, for models that have any) |
 | Save screenshot | `F12` (2x resolution PNG, without the gizmo) |
 | Copy screenshot | `Ctrl+C` |
 | Wireframe / points / shaded | `W` / `P` / `S` (`W` and `P` again return to shaded) |
 | Cycle MatCaps | `M` (Frosted Glass, Goosh, RealSkin, Glossy, then normal shading) |
 | MatCap editor | `E` (or **Panels → MatCap**) |
 | Environment on/off | `L` |
-| Model info panel | `I` (or **Main ▾ → Model info**; remembered) |
+| Model info panel | `I` (or **View → Model info**; remembered) |
 | Scene settings panel | `Shift+G` (or **Panels → Scene**) |
 | Hide/show the whole side panel | `Ctrl+B` (or the arrow on the right edge) |
 | Cycle material view: shaded, albedo, normals | `V` |
-| Reference sheet for AI 3D tools (Meshy, Tripo, Rodin, Luma) | `Shift+F12` (or **Main ▾ → Reference sheet…**) |
-| Control maps for AI image tools (depth, normal, Canny, lines, part IDs) | `Ctrl+F12` (or **Main ▾ → Control maps for AI image tools…**) |
+| Reference sheet for AI 3D tools (Meshy, Tripo, Rodin, Luma) | `Shift+F12` (or **Tools → Reference sheet…**) |
+| Control maps for AI image tools (depth, normal, Canny, lines, part IDs) | `Ctrl+F12` (or **Tools → Control maps for AI image tools…**) |
 | AI render with ComfyUI (opens the AI panel) | `Ctrl+Shift+F12` (or **Panels → AI**) |
-| UV layout beside the model | `Shift+U` (or **Main ▾ → UV layout beside the model**) |
+| UV layout beside the model | `Shift+U` (or **View → UV layout beside the model**) |
 | Measure between points (Measure tab) | `Shift+R` |
 | Split compare (MatCap on one side, normal shading on the other) | `D` (hide/show, keeps its position) |
 | Split style: vertical, horizontal, diagonal | `Shift+D` |
@@ -127,7 +129,7 @@ python main.py
 | About | `F1` (or **Help → About**) |
 | Open folder | `Ctrl+O` (**File → Open folder…**) |
 | Environment settings | `Shift+L` (or **Panels → Environment**) |
-| Cycle built-in lighting presets | `Ctrl+L` (or **Main ▾ → Lighting preset**) |
+| Cycle built-in lighting presets | `Ctrl+L` (or **Look → Lighting preset**) |
 | Rotate the lighting and sky | `Shift` + right-drag in the viewer (with the environment on) |
 | Reset camera | `R` |
 | Close viewer | `Esc` or the ✕ button |
@@ -166,7 +168,7 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 - **Rename** works on one file at a time: it asks for the new name and keeps the extension. Invalid names and names that already exist are refused. For OBJ and glTF, rename only the model, not its `.mtl`, `.bin` or textures, because the model refers to those by name.
 - **Delete** moves the selected files to the Recycle Bin / Trash after asking. If that isn't possible you are asked before anything is deleted permanently. Companion files are **not** deleted, because other models may use them.
 - **The open folder updates itself** within a couple of seconds when files are added, removed, renamed or changed outside the app (copied in with Explorer, say). It waits until a big copy has stopped growing, then adds the new thumbnails, and keeps your search, selection and scroll position. It looks at the folder every second or two rather than holding it open, so you can still rename or delete it in Explorer.
-- **Studio lighting in thumbnails** (**View** menu, on by default): thumbnails are drawn with the viewer's PBR lighting and a panorama, so metal and glossy materials show reflections. **Choose thumbnail panorama…** picks the image they reflect; without one, the viewer's own panorama is used, and without that, soft built-in studio colours. Changing the setting or the panorama redraws every thumbnail once, then they are cached as before. If the graphics card rejects the shader, thumbnails fall back to the plain look by themselves.
+- **Studio lighting in thumbnails** (**View** menu, on by default): thumbnails are drawn with the viewer's PBR lighting and a panorama, so metal and glossy materials show reflections. They reflect the studio panorama that comes with Gleek3Deek (`Panorama/Photo-studio-with-umbrella.jpg`, public domain, by mrbluesummers; see `Panorama/README.txt`). **Choose thumbnail panorama…** picks another image; **Use the built-in studio panorama** goes back. Changing the setting or the panorama redraws every thumbnail once, then they are cached as before. If the graphics card rejects the shader, thumbnails fall back to the plain look by themselves.
 - **Transparency in thumbnails** (**View** menu, on by default): glass and other transparent materials show through in the thumbnail. The viewer keeps its own **Respect transparency** (`T`) setting, which now starts on.
 - **Thumbnails:** **Refresh thumbnail** (or `F5` with a file selected) throws away the saved picture and renders it again. Right-click empty space, or press `F5` with nothing selected, to refresh every thumbnail in the folder.
 
@@ -209,7 +211,7 @@ The five side panels (**Materials**, **MatCap**, **Environment**, **Scene** and 
 
 ## Material views, textures and parts
 
-Press **V** to cycle the view through **Shaded**, **Albedo** and **Normals**, or pick one from **Main ▾ → Material view**. `Shift+M` opens the **Materials & parts** panel, which has the same view choice plus two tabs.
+Press **V** to cycle the view through **Shaded**, **Albedo** and **Normals**, or pick one from the top of the **View** menu, which also has **Wireframe**, **Points** and **Cycle MatCaps** and ticks the one in use. `Shift+M` opens the **Materials & parts** panel, which has the same view choice plus two tabs.
 
 **Views**
 - **Albedo (no lighting):** the model's colours and textures exactly as stored, with no light, shadow or shading. This is the quickest way to judge a texture that looks dark under normal lighting.
@@ -252,7 +254,7 @@ What it does:
 
 Load a panorama with **Load panorama…** (an equirectangular 2:1 image: `.hdr`, PNG, JPG, TIFF, BMP or WebP). The colours and sun are fitted to it automatically: the three bands are averaged from the image and the sun is the brightest spot. **Fit lighting to panorama** repeats that after you have made changes. Without a panorama you can still use the lighting and shadow with your own three colours.
 
-**Built-in lighting presets:** you don't need a panorama to get a good look. The **Light preset** box in the Environment panel (or **Main ▾ → Lighting preset**, or `Ctrl+L` to cycle) offers Studio Soft, Overcast, Midday Sun, Golden Hour, Blue Hour, Dramatic Rim and Neutral Grey. Each sets the three ambient colours, the sun and the shadow, and tints the background with a matching sky gradient.
+**Built-in lighting presets:** you don't need a panorama to get a good look. The **Light preset** box in the Environment panel (or **Look → Lighting preset**, or `Ctrl+L` to cycle) offers Studio Soft, Overcast, Midday Sun, Golden Hour, Blue Hour, Dramatic Rim and Neutral Grey. Each sets the three ambient colours, the sun and the shadow, tints the background with a matching sky gradient, and turns PBR on. Each also comes with its own panorama drawn in code (softboxes and strips for Studio Soft and Dramatic Rim, a real HDR sun for Midday Sun and Golden Hour, an even dome for Overcast), so metal and glossy surfaces reflect shapes of light and not just flat colour. The panorama is not shown as the background; **Clear panorama** goes back to the three colours. **Photo Studio** is different: it loads the studio panorama that comes with Gleek3Deek (`Panorama/Photo-studio-with-umbrella.jpg`), fits the lighting to it and turns PBR on, so metal and glossy materials show its softboxes in their reflections.
 
 **Panorama light:** with a panorama loaded, the **Panorama light** slider blends the ambient light from the three colours toward the light of the whole panorama. When the panorama loads, nine numbers describing its diffuse light are worked out once (spherical harmonics); the shader then lights every surface by which part of the sky it faces, so a warm sunset on one side tints that side of the model, and the ground colour comes from the actual floor of the image. 0 keeps the three colours (the default); 1 uses the panorama fully. It follows Rotate environment and the Y-up/Z-up setting. It is soft, directional diffuse light only: no reflections and no shadows from the panorama. It needs a loaded panorama and is ignored if lighting falls back to following the camera. It works together with Fake AO, which then darkens the result in creases.
 
@@ -324,7 +326,7 @@ Press **D** with a model open. The viewport is split by a line: the MatCap on on
 
 - **Drag the line or its round handle** to move the split. Dragging anywhere else orbits, pans and zooms as usual.
 - **Double-click** the line to snap it back to the centre.
-- **`D`** hides or shows the split without losing its position. **`Shift+D`** cycles vertical, horizontal and diagonal. **Main ▾ → Split style** also has *Swap sides* and *Reset divider to centre*.
+- **`D`** hides or shows the split without losing its position. **`Shift+D`** cycles vertical, horizontal and diagonal. **Look → Split style** also has *Swap sides* and *Reset divider to centre*.
 - **Edges over shaded** (`Shift+W`) is drawn on the normal-shaded half of the split.
 - The split shows while a MatCap is active (`M`). Cycling back to normal shading hides it and it returns with the next MatCap.
 - The MatCap shader is re-baked with the new position shortly after you move the line, so with image MatCaps the shading can trail the line slightly while you drag.
@@ -337,14 +339,14 @@ Two models next to each other, each in its own view. This is separate from *Spli
 - **Start:** select exactly two files in the gallery and press `Ctrl+K` (or right-click → *Compare side by side*). To compare models from **different folders or drives**, turn on dual pane (`F3`), open each folder in a pane, select one file in each and press `Ctrl+K` (or right-click → *Compare with the selected file in the other pane*); the file in the left pane is shown on the left. With a model already open, press `K` and the next model in the folder appears on the right (use the right view's `‹` `›` to pick another).
 - **Change what is on either side:** the `‹` `›` buttons of each view step through the folder (the model on the other side is skipped). Double-click or `←` `→` change the left model as usual.
 - **Same look on both sides:** the right view copies the left one's shading (Wire, Points, Shaded, MatCap), environment and lighting, background, grid, edges, transparency and lens. Change them on the left; the right follows within a fraction of a second.
-- **Linked cameras:** orbiting, zooming or panning either view moves the other by the same relative amount. Each camera is described relative to its own model (its size, centre and up direction), so a small model and a big one, or a Y-up and a Z-up one, still line up. Turn it off with `Shift+K` (or *Main ▾ → Link the two cameras*) to move them separately; the choice is remembered. Opening another model resets both views to the front view.
+- **Linked cameras:** orbiting, zooming or panning either view moves the other by the same relative amount. Each camera is described relative to its own model (its size, centre and up direction), so a small model and a big one, or a Y-up and a Z-up one, still line up. Turn it off with `Shift+K` (or *Tools → Link the two cameras*) to move them separately; the choice is remembered. Opening another model resets both views to the front view.
 - **Model info** shows for each model, so triangle counts and texture sizes can be read side by side.
 - **Stop:** press `K` again, or the `✕` on the right-hand view. `Esc` closes the viewer, comparison included.
 - The right-hand view has only the step and close buttons; use the left view's controls and keys for everything else. Measure, UV, section and the analysis panels work on the left model only.
 
 ## Model info panel
 
-Press **I** (or **Main ▾ → Model info**) to show a small card under the top toolbar. It lists:
+Press **I** (or **View → Model info**) to show a small card under the top toolbar. It lists:
 
 - **Format and file size**
 - **Parts:** how many separate objects the file contains
@@ -378,7 +380,7 @@ Open **Materials** and go to the **UV** tab, then press **Run UV tests**. The an
 
 **Generate UVs (parts that have none)**
 
-The **UV** tab has **Generate UVs…** (also in the **Main ▾** menu). It makes UVs for every part that has none, so the UV tests and heatmaps work, the AI texture tools have something to paint on, and Export / convert writes them.
+The **UV** tab has **Generate UVs…** (also in the **Tools** menu). It makes UVs for every part that has none, so the UV tests and heatmaps work, the AI texture tools have something to paint on, and Export / convert writes them.
 - **Method:** *Automatic* uses **xatlas** when it is installed (`pip install xatlas`), which grows islands from the surface shape and gives fewer, less stretched islands. `run.bat` installs it into its own environment on the next start; if you run Gleek3Deek another way, install it for that Python (`python -m pip install xatlas`). The packaged exe includes it only if xatlas was installed when it was built. Otherwise the **built-in box method** is used: each triangle goes to the box side it faces most, touching triangles on the same side become an island, and the islands are flattened and packed. It is fast and fine for hard-surface shapes (buildings, machines); rounded or organic shapes (a cow, a dragon) get more seams and some stretching. If xatlas fails on a mesh, the box method is used and a note says so.
 - **One shared texture for all parts** (for models with several parts, like a building made of many meshes): all parts are packed into a single 0 to 1 layout with the same texel density (judged by each part's real size in the scene), so one picture can cover the whole model. Islands never join across parts. Without it, each part gets its own full layout and needs its own texture. Parts that already have UVs are left out unless you tick *Also replace*.
 - **Texture size** and **Gap between islands** set how the islands are packed: one scale for all of them, so texel density is even, with the gap kept between islands so colour does not bleed across seams. Any texture size can be used afterwards.
@@ -390,7 +392,7 @@ The **UV** tab has **Generate UVs…** (also in the **Main ▾** menu). It makes
 
 **Bake colours to texture**
 
-**Bake colours to texture…** (UV tab, or the Main ▾ menu) paints each part's vertex (or face) colours onto its UV layout and puts the picture on the model as its colour texture. It works on any part that has both UVs and colours, whether the UVs were generated or came with the file, so a colour-per-vertex scan or sculpt can become an ordinary textured model.
+**Bake colours to texture…** (UV tab, or the Tools menu) paints each part's vertex (or face) colours onto its UV layout and puts the picture on the model as its colour texture. It works on any part that has both UVs and colours, whether the UVs were generated or came with the file, so a colour-per-vertex scan or sculpt can become an ordinary textured model.
 - **Colour from:** *Vertex colours* are blended smoothly between vertices (scans, sculpts). *Face colours* stay flat and sharp at polygon edges (low-poly and painted-by-polygon models). *Part colour* fills each part with its material colour, for models whose colour is a plain material (many glTF and CAD exports, for example the church): the result is a starting texture you can paint on or edit with AI. *Automatic* uses vertex colours, then face colours, then part colour.
 - Choose the texture size (256 to 8192). Every part with UVs gets its own picture, so the dialog shows the total memory; a model with many parts wants a small size. If the UVs were made with **One shared texture for all parts**, the dialog offers **One shared picture** for those parts: one image is painted for all of them (about 12 MB at 2048 instead of one image per part), and Edit with AI and Upscale textures then work on it as a single texture. Each island gets a gutter of its own colour so seams do not show.
 - The picture appears in the **Textures** tab and in the viewer; **Export / convert** to OBJ or GLB writes it to a file. **Revert baked textures** puts the previous look back.
@@ -424,7 +426,7 @@ The **UV** tab has **Generate UVs…** (also in the **Main ▾** menu). It makes
 
 ## Export / convert and mesh simplification
 
-Open a model, then press **Ctrl+E** (or use **File → Export / convert…** or **Main ▾ → Export / convert…**).
+Open a model, then press **Ctrl+E** (or use **File → Export / convert…**).
 
 - **Formats:** STL (binary or ASCII), OBJ, and PLY (binary or ASCII). This also works as a converter: open a GLB, FBX or any other supported file and export it as STL, OBJ or PLY.
 - **Simplify mesh:** tick the box and choose what percentage of the triangles to keep. The dialog shows the resulting triangle count. Simplification uses quadric decimation, which removes the faces that change the shape least.
@@ -436,7 +438,7 @@ Very strong simplification (under about 10%) can visibly change the shape, and o
 
 ## Reference sheets for AI 3D tools
 
-Press **Shift+F12** (or **Main ▾ → Reference sheet for AI 3D tools…**) to render the model from several angles onto one image, ready to upload to Meshy, Tripo, Rodin, Luma and similar 2D-to-3D tools.
+Press **Shift+F12** (or **Tools → Reference sheet for AI 3D tools…**) to render the model from several angles onto one image, ready to upload to Meshy, Tripo, Rodin, Luma and similar 2D-to-3D tools.
 
 - **Layouts:** *4-view orthographic* (Front, Back, Left, Right; the best default) or *4-view 3/4 hybrid* (Front, 3/4 Front, Side, Back; helps with layered or overlapping geometry).
 - **Background:** pure white or neutral mid grey. **Size:** 512 to 2048 px per view (the sheet is four views wide). Optionally write the view names under each view (off is best for AI tools) and save every view as its own PNG too.
@@ -446,12 +448,12 @@ Press **Shift+F12** (or **Main ▾ → Reference sheet for AI 3D tools…**) to 
 
 ## Control maps for AI image tools
 
-Press **Ctrl+F12** (or **Main ▾ → Control maps for AI image tools…**) to save images that image generators such as Stable Diffusion with ControlNet, Flux or ComfyUI use to follow a shape. They are calculated from the 3D model, not guessed by an AI, so they are exact. Your camera angle, zoom, field of view and perspective or orthographic setting are used exactly as set in the viewer, so set up the view first.
+Press **Ctrl+F12** (or **Tools → Control maps for AI image tools…**) to save images that image generators such as Stable Diffusion with ControlNet, Flux or ComfyUI use to follow a shape. They are calculated from the 3D model, not guessed by an AI, so they are exact. Your camera angle, zoom, field of view and perspective or orthographic setting are used exactly as set in the viewer, so set up the view first.
 
 - **Maps:** *Depth* (near is white, far is black, with a grey floor so the model never vanishes into the background), *Normal* (the direction every surface faces, on the usual blue-purple background), *Canny edges* (outlines from depth, normals and the silhouette), *Line map* (clean hard-surface lines: creases and open borders found in 3D, drawn with hidden lines removed, plus the outline) and *Part IDs* (every visible part in its own flat colour on black, for segmentation or regional prompts). Tick any combination.
 - **Part IDs:** colours are exact (no shading, textures or blended edges), and a `<name>_parts.json` is saved beside the image listing each part's number, name and colour.
 - **Canny lines / Line map detail:** low, medium or high. For Canny, low gives fewer lines. For the line map, low keeps only sharp creases and high adds soft creases too.
-- **Keep cut-outs:** skips see-through texture pixels (leaves, fences, decals) so they leave gaps in the depth and normal maps instead of solid shapes.
+- **Keep cut-outs and hide see-through parts:** skips see-through texture pixels (leaves, fences, decals) so they leave gaps in the depth and normal maps instead of solid shapes. While **Respect transparency** is on, it also leaves out parts whose material is more than half transparent (window glass, say) from every map, including their edge lines and the part IDs, so the maps show what is behind them. With **Respect transparency** off everything is solid, as before. The AI Generate tab's maps follow the same rule.
 - **Output size:** the same as a screenshot, or a long side of your choice. The shape is kept, only the size changes.
 - **Saving:** choose a folder and a base name; each map is saved as `<name>_depth.png`, `<name>_normal.png` and so on.
 
@@ -634,6 +636,7 @@ Gleek3Deek/
 ├── selftest.py               # self-test of the viewer on real models (selftest.bat)
 ├── uvgen.py                  # automatic UV generation: box projection, xatlas wrapper, island packing (no windows)
 ├── trellis_tex.py            # texturing a model with TRELLIS.2 through ComfyUI: mesh file, workflow, run (no windows)
+├── procedural_pano.py        # the panoramas drawn in code for the built-in lighting presets
 ├── thumb_env.py              # studio lighting for the gallery thumbnails (the viewer's PBR shader and a panorama)
 ├── texture_ai.py             # Edit with AI, Upscale textures and Texture with TRELLIS.2 dialogs, applying and reverting textures
 ├── ai_panel.py               # the AI panel: Generate, Result, Actions and Settings tabs, and the large picture pop-up
@@ -676,6 +679,6 @@ selftest.bat "D:\Documents\Blender\Church_ClaudeAI.glb" "D:\Documents\Blender\Co
 
 ## About dialog
 
-Press **F1**, or choose **Help → About** (also in **Main ▾** while a model is open). It shows the app name, who made it, the legal notice, the MIT licence text and the open-source attributions. Close it with the ✕ button, the **Close** button, the window's own close button or **Esc**.
+Press **F1**, or choose **Help → About**. It shows the app name, who made it, the legal notice, the MIT licence text and the open-source attributions. Close it with the ✕ button, the **Close** button, the window's own close button or **Esc**.
 
 All of its wording lives in one dictionary named `ABOUT`, just under `APP_NAME` at the top of `viewer.py`: your name and alias, copyright line, legal notice, licence text, the list of third-party projects, and an optional version string (blank means it is hidden). Edit those values and nothing else needs to change.
