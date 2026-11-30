@@ -13,7 +13,6 @@ Gleek3Deek - ultra-light native 3D asset manager + viewer.
 from __future__ import annotations
 
 import html
-import json
 import os
 import shutil
 import sys
@@ -44,6 +43,7 @@ from panels import BatchRenameDialog, TagsDialog, TransferDialog
 from library import (
     COLORS, Library, parse_query, push_recent, query_is_empty, resolve_library_path, split_tags)
 from gallery import Gallery, LoadTask, drop_plan, ORIENT, SORTS, ThumbnailManager, _setting_int, scan_assets
+from thumb_env import bundled_panorama
 
 from viewer import ABOUT, APP_NAME, Viewer
 
@@ -1016,6 +1016,8 @@ class MainWindow(QMainWindow):
         self.act_export.setShortcut(QKeySequence("Ctrl+E"))
         self.act_export.triggered.connect(self.viewer.open_export_dialog)
         self.act_export.setEnabled(False)
+        fm.addAction(self.viewer.act_save_shot)
+        fm.addAction(self.viewer.act_copy_shot)
         fm.addSeparator()
         quit_act = fm.addAction("Quit")
         quit_act.setShortcut(QKeySequence("Ctrl+Q"))
@@ -1038,19 +1040,26 @@ class MainWindow(QMainWindow):
         self.recent_menu.aboutToShow.connect(self._build_recent_menu)
         self._refresh_favourites()
         vm = mb.addMenu("&View")
-        self.act_thumb_studio = QAction("Studio lighting in thumbnails", vm, checkable=True)
+        self.viewer.fill_view_menu(vm)
+        vm.addSeparator()
+        tm_ = vm.addMenu("&Thumbnails")                       # gallery settings: always available
+        self.act_thumb_studio = QAction("Studio lighting in thumbnails", tm_, checkable=True)
         self.act_thumb_studio.setChecked(self._thumb_studio_on())
         self.act_thumb_studio.setToolTip("Draw thumbnails with the viewer's PBR lighting, so metal and gloss show reflections")
         self.act_thumb_studio.triggered.connect(self._set_thumb_studio)
-        vm.addAction(self.act_thumb_studio)
-        self.act_thumb_transp = QAction("Transparency in thumbnails", vm, checkable=True)
+        tm_.addAction(self.act_thumb_studio)
+        self.act_thumb_transp = QAction("Transparency in thumbnails", tm_, checkable=True)
         self.act_thumb_transp.setChecked(self._thumb_transparent_on())
         self.act_thumb_transp.setToolTip("Show a model's transparent materials (glass, foliage) as they are, instead of solid")
         self.act_thumb_transp.triggered.connect(self._set_thumb_transparent)
-        vm.addAction(self.act_thumb_transp)
-        vm.addAction("Choose thumbnail panorama…", self._choose_thumb_pano)
-        vm.addAction("Use the viewer's panorama for thumbnails", lambda: self._set_thumb_pano(""))
-        vm.addAction("Refresh all thumbnails", self._refresh_all_thumbnails)
+        tm_.addAction(self.act_thumb_transp)
+        tm_.addAction("Choose thumbnail panorama…", self._choose_thumb_pano)
+        tm_.addAction("Use the built-in studio panorama for thumbnails", lambda: self._set_thumb_pano(""))
+        tm_.addAction("Refresh all thumbnails", self._refresh_all_thumbnails)
+        self.look_menu = mb.addMenu("&Look")
+        self.viewer.fill_look_menu(self.look_menu)
+        self.tools_menu = mb.addMenu("&Tools")
+        self.viewer.fill_tools_menu(self.tools_menu)
         pm = mb.addMenu("&Panels")
         self.act_drawer = QAction("Show/Hide Panel", pm, checkable=True)
         self.act_drawer.setShortcut(QKeySequence("Ctrl+B"))
@@ -1654,14 +1663,10 @@ class MainWindow(QMainWindow):
         self._refresh_gallery()
 
     def _thumb_pano_path(self) -> str:
-        """The panorama the thumbnails reflect: the one chosen for them, else the viewer's own, else none (built-in colours)."""
+        """The panorama the thumbnails reflect: the one chosen for them, else the studio panorama that ships with the app,
+        else none (built-in colours)."""
         p = str(self.settings.value("thumb_pano", "") or "")
-        if not p:
-            try:
-                p = str(json.loads(str(self.settings.value("environment", "") or "{}")).get("path") or "")
-            except (ValueError, TypeError, AttributeError):
-                p = ""
-        return p if p and os.path.isfile(p) else ""
+        return p if p and os.path.isfile(p) else bundled_panorama()
 
     def _apply_thumb_look(self):
         self.thumbs.configure(self._thumb_studio_on(), self._thumb_pano_path(), self._thumb_transparent_on())
@@ -1866,6 +1871,9 @@ class MainWindow(QMainWindow):
     def _sync_shortcuts(self):
         on = self.stack.currentWidget() is self.viewer
         self.act_export.setEnabled(on)
+        self.viewer.set_menus_enabled(on)                    # the viewer's menu items are greyed out in the gallery
+        self.look_menu.menuAction().setEnabled(on)
+        self.tools_menu.menuAction().setEnabled(on)
         for sc in self._viewer_shortcuts:
             sc.setEnabled(on)
         self._apply_drawer(self._drawer_animate_ok)      # closes in the gallery, reopens in the viewer

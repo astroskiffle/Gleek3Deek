@@ -65,10 +65,11 @@ from analysis import (
 from exporters import snapshot_export_scene, write_glb_scene, write_obj_scene
 import uvgen
 from panels import BakeDialog, UVGenDialog, ExportDialog, InfoPanel, MaterialsPanel, ScenePanel, VIEW_CHANNELS, _rgb_to_qimage
+from procedural_pano import PROC_PREFIX
 from environment import (
     ENV_BUILTIN_PRESETS, ENV_DEFAULTS, EnvironmentPanel, SKY_TEX_W, blob_texture_array, clean_env, floor_texture_array, panorama_thumbnail,
     dir_to_azel, env_shader_code, frame_to_world, numpy_to_vtk_image, pano_frame_matrix,
-    prepare_panorama, read_panorama, reproject_panorama, sun_dir_frame)
+    pano_available, prepare_panorama, read_panorama, reproject_panorama, sun_dir_frame)
 from gallery import ORIENT, _setting_int
 from matcap import MATCAPS, MatCapEditor, custom_matcap_parts, default_spec, preset_to_spec, spec_to_preset
 
@@ -445,6 +446,9 @@ class ReferenceSheetDialog(QDialog):
                 "single": self.single_cb.isChecked()}
 
 
+SEE_THROUGH_BELOW = 0.5                       # control maps leave out parts whose opacity is below this
+
+
 def _tex_has_alpha(a) -> bool:
     """True when the actor's base texture carries an alpha channel (the viewer shows it as texture_0)."""
     try:
@@ -504,7 +508,9 @@ class ControlMapsDialog(QDialog):
             self.line_box.addItem(label, key)
         self.line_box.setCurrentIndex(max(0, self.line_box.findData(str(settings.value("ctl_lines", "mid")))))
         form.addRow("Line map detail", self.line_box)
-        self.cut_cb = QCheckBox("Keep cut-outs: skip see-through texture pixels (leaves, fences, decals)")
+        self.cut_cb = QCheckBox("Keep cut-outs and hide see-through parts (leaves, fences, glass)")
+        self.cut_cb.setToolTip("Skips see-through texture pixels, and leaves out parts that are more than half transparent "
+                               "(glass) when Respect transparency is on, so the maps show what is behind them")
         self.cut_cb.setChecked(str(settings.value("ctl_cutout", "true")).lower() in ("1", "true"))
         form.addRow("", self.cut_cb)
         self.size_box = QComboBox()
@@ -934,6 +940,7 @@ class Viewer(QWidget):
         self.hud = QFrame(self.stage)
         self.hud.setAttribute(Qt.WA_NativeWindow, True)
         self.hud.setObjectName("hud")
+        self._build_menu_actions()                  # listed in the main window's View, Look and Tools menus
         h = QHBoxLayout(self.hud)
         h.setContentsMargins(8, 4, 6, 4)
         h.setSpacing(4)
@@ -951,7 +958,6 @@ class Viewer(QWidget):
         self.orbit_btn.toggled.connect(self.set_orbit)
         h.addWidget(self.orbit_btn)
         h.addWidget(self._btn("Reset", "Reset camera (R)", self.reset_camera))
-        h.addWidget(self._build_view_button())
         x = self._btn("✕", "Close (Esc)", self.closed.emit)
         x.setObjectName("hudClose")
         h.addWidget(x)
@@ -975,68 +981,59 @@ class Viewer(QWidget):
             b.clicked.connect(fn)
         return b
 
-    def _build_view_button(self) -> QToolButton:
-        menu = QMenu(self)
-        bg = menu.addMenu("Background\tB")
+    def _build_menu_actions(self):
+        """Create every viewer action and submenu once. The main window lists them in its View, Look and Tools menus
+        (fill_view_menu, fill_look_menu, fill_tools_menu); the compare pane never lists them but still needs them to exist."""
+        self.m_background = QMenu("Background\tB", self)
         for i, (name, _c1, _c2) in enumerate(BACKGROUNDS):
-            bg.addAction(name, lambda _=False, i=i: self.set_background(i))
-        bg.addSeparator()
-        bg.addAction("Custom colour…", lambda _=False: self.pick_background())
+            self.m_background.addAction(name, lambda _=False, i=i: self.set_background(i))
+        self.m_background.addSeparator()
+        self.m_background.addAction("Custom colour…", lambda _=False: self.pick_background())
 
-        self.act_axes = QAction("Axes gizmo\tA", menu, checkable=True)
+        self.act_axes = QAction("Axes gizmo\tA", self, checkable=True)
         self.act_axes.setChecked(self.axes_on)
         self.act_axes.toggled.connect(self.set_axes)
-        menu.addAction(self.act_axes)
-        self.act_ortho = QAction("Orthographic\tC", menu, checkable=True)
+        self.act_ortho = QAction("Orthographic\tC", self, checkable=True)
         self.act_ortho.toggled.connect(self.set_ortho)
-        menu.addAction(self.act_ortho)
-        self.act_upz = QAction("Z-up model\tU", menu, checkable=True)
+        self.act_upz = QAction("Z-up model\tU", self, checkable=True)
         self.act_upz.toggled.connect(lambda _=False: self.toggle_up_axis())
-        menu.addAction(self.act_upz)
-        self.act_transp = QAction("Respect transparency\tT", menu, checkable=True)
+        self.act_transp = QAction("Respect transparency\tT", self, checkable=True)
         self.act_transp.setChecked(self.transparent)
         self.act_transp.toggled.connect(self.set_transparency)
-        menu.addAction(self.act_transp)
 
-        views = menu.addMenu("Standard views")
+        self.m_views = QMenu("Standard views", self)
         for key, label in VIEW_LABELS:
-            views.addAction(label, lambda _=False, k=key: self.set_view(k))
+            self.m_views.addAction(label, lambda _=False, k=key: self.set_view(k))
 
-        speed = menu.addMenu("Orbit speed")
-        group = QActionGroup(speed)
+        self.m_speed = QMenu("Orbit speed", self)
+        group = QActionGroup(self.m_speed)
         for i, (name, _dps) in enumerate(ORBIT_SPEEDS):
-            a = QAction(name, speed, checkable=True)
+            a = QAction(name, self.m_speed, checkable=True)
             a.setChecked(i == self.orbit_speed_idx)
             a.triggered.connect(lambda _=False, i=i: self.set_orbit_speed(i))
             group.addAction(a)
-            speed.addAction(a)
+            self.m_speed.addAction(a)
 
-        self.act_env = QAction("Environment (sky, light, shadow)\tL", menu, checkable=True)
+        self.act_env = QAction("Environment (sky, light, shadow)\tL", self, checkable=True)
         self.act_env.setChecked(bool(self.env["enabled"]))
         self.act_env.toggled.connect(self.set_environment_enabled)
-        menu.addAction(self.act_env)
-        presets = menu.addMenu("Lighting preset\tCtrl+L")
+        self.m_presets = QMenu("Lighting preset\tCtrl+L", self)
         for preset_name in ENV_BUILTIN_PRESETS:
-            presets.addAction(preset_name, lambda _=False, n=preset_name: self.apply_builtin_preset(n))
-        self.act_grid = QAction("Ground grid\tG", menu, checkable=True)
+            self.m_presets.addAction(preset_name, lambda _=False, n=preset_name: self.apply_builtin_preset(n))
+        self.act_grid = QAction("Ground grid\tG", self, checkable=True)
         self.act_grid.setChecked(self.grid_on)
         self.act_grid.toggled.connect(self.set_grid)
-        menu.addAction(self.act_grid)
-        self.act_edges = QAction("Edges over shaded\tShift+W", menu, checkable=True)
+        self.act_edges = QAction("Edges over shaded\tShift+W", self, checkable=True)
         self.act_edges.setChecked(self.edges_on)
         self.act_edges.toggled.connect(self.set_edges)
-        menu.addAction(self.act_edges)
-        self.act_turntable = QAction("Lock horizon (turntable)\tH", menu, checkable=True)
+        self.act_turntable = QAction("Lock horizon (turntable)\tH", self, checkable=True)
         self.act_turntable.setChecked(self.turntable)
         self.act_turntable.toggled.connect(self.set_turntable)
-        menu.addAction(self.act_turntable)
-        self.act_uv = QAction("UV layout beside the model\tShift+U", menu, checkable=True)
+        self.act_uv = QAction("UV layout beside the model\tShift+U", self, checkable=True)
         self.act_uv.toggled.connect(self.set_uv_view)
-        menu.addAction(self.act_uv)
-        self.act_split = QAction("Split compare: MatCap | normal\tD", menu, checkable=True)
+        self.act_split = QAction("Split compare: MatCap | normal\tD", self, checkable=True)
         self.act_split.toggled.connect(self.set_split)
-        menu.addAction(self.act_split)
-        sm = menu.addMenu("Split style\tShift+D")
+        self.m_split_style = sm = QMenu("Split style\tShift+D", self)
         self._split_style_acts = {}
         grp = QActionGroup(sm)
         for key, label in (("vertical", "Vertical (left | right)"), ("horizontal", "Horizontal (top / bottom)"),
@@ -1050,34 +1047,95 @@ class Viewer(QWidget):
         sm.addSeparator()
         sm.addAction("Swap sides", lambda _=False: self.swap_split_sides())
         sm.addAction("Reset divider to centre", lambda _=False: self.reset_split())
-        chan = menu.addMenu("Material view\tV")
-        for key, label in VIEW_CHANNELS:
-            chan.addAction(label, lambda _=False, k=key: self.set_view_channel(k))
-        self.act_info = QAction("Model info\tI", menu, checkable=True)
+        # how the surface is drawn: one tick, kept in step with the keys (see _sync_mode_actions)
+        self._mode_acts = {}
+        for key, label, fn in (("surface", "Shaded\tS", lambda: self.set_mode("surface", force=True)),
+                               ("albedo", "Albedo (no lighting)\tV", lambda: self.set_view_channel("albedo")),
+                               ("normals", "Normals (red = back faces)", lambda: self.set_view_channel("normals")),
+                               ("wire", "Wireframe\tW", lambda: self.set_mode("wire")),
+                               ("points", "Points\tP", lambda: self.set_mode("points"))):
+            act = QAction(label, self, checkable=True)
+            act.triggered.connect(lambda _=False, f=fn: f())
+            self._mode_acts[key] = act
+        self.act_matcap = QAction("Cycle MatCaps\tM", self)
+        self.act_matcap.triggered.connect(lambda _=False: self.cycle_matcap())
+        self._sync_mode_actions()
+        self.act_info = QAction("Model info\tI", self, checkable=True)
         self.act_info.setChecked(self.info_on)
         self.act_info.toggled.connect(self.set_info_visible)
-        menu.addAction(self.act_info)
-        menu.addAction("Compare side by side\tK", lambda _=False: self.compare_requested.emit())
-        self.act_link = QAction("Link the two cameras when comparing\tShift+K", menu, checkable=True)
+        self.act_compare = QAction("Compare side by side\tK", self)
+        self.act_compare.triggered.connect(lambda _=False: self.compare_requested.emit())
+        self.act_link = QAction("Link the two cameras when comparing\tShift+K", self, checkable=True)
         self.act_link.setChecked(str(self.settings.value("compare_link", "true")).lower() in ("1", "true"))
-        menu.addAction(self.act_link)
-        menu.addAction("Export / convert…\tCtrl+E", lambda _=False: self.open_export_dialog())
-        menu.addAction("Generate UVs…", lambda _=False: self.open_uvgen_dialog())
-        menu.addAction("Bake colours to texture…", lambda _=False: self.open_bake_dialog())
-        menu.addAction("About " + ABOUT["app_name"] + "\tF1", lambda _=False: self.about_requested.emit())
-        menu.addSeparator()
-        menu.addAction("Reference sheet for AI 3D tools…\tShift+F12", lambda _=False: self.open_reference_sheet_dialog())
-        menu.addAction("Control maps for AI image tools…\tCtrl+F12", lambda _=False: self.open_control_maps_dialog())
-        menu.addAction("AI render with ComfyUI…\tCtrl+Shift+F12", lambda _=False: self.open_ai_panel())
-        menu.addAction("Save screenshot…\tF12", lambda _=False: self.save_screenshot())
-        menu.addAction("Copy screenshot\tCtrl+C", lambda _=False: self.copy_screenshot())
+        self.act_gen_uvs = QAction("Generate UVs…", self)
+        self.act_gen_uvs.triggered.connect(lambda _=False: self.open_uvgen_dialog())
+        self.act_bake = QAction("Bake colours to texture…", self)
+        self.act_bake.triggered.connect(lambda _=False: self.open_bake_dialog())
+        self.act_ref_sheet = QAction("Reference sheet for AI 3D tools…\tShift+F12", self)
+        self.act_ref_sheet.triggered.connect(lambda _=False: self.open_reference_sheet_dialog())
+        self.act_ctrl_maps = QAction("Control maps for AI image tools…\tCtrl+F12", self)
+        self.act_ctrl_maps.triggered.connect(lambda _=False: self.open_control_maps_dialog())
+        self.act_ai_render = QAction("AI render with ComfyUI…\tCtrl+Shift+F12", self)
+        self.act_ai_render.triggered.connect(lambda _=False: self.open_ai_panel())
+        self.act_save_shot = QAction("Save screenshot…\tF12", self)
+        self.act_save_shot.triggered.connect(lambda _=False: self.save_screenshot())
+        self.act_copy_shot = QAction("Copy screenshot\tCtrl+C", self)
+        self.act_copy_shot.triggered.connect(lambda _=False: self.copy_screenshot())
+        self._gated = []                      # the View menu's items that only make sense with a model open
 
-        b = QToolButton()
-        b.setText("Main ▾")
-        b.setToolTip("Main menu")
-        b.setMenu(menu)
-        b.setPopupMode(QToolButton.InstantPopup)
-        return b
+    def fill_view_menu(self, menu):
+        """Camera, display and scene items of the View menu (the main window adds its thumbnail items after these)."""
+        first = len(menu.actions())
+        menu.aboutToShow.connect(self._sync_mode_actions)
+        a = self._mode_acts
+        for k in ("surface", "albedo", "normals"):
+            menu.addAction(a[k])
+        menu.addSeparator()
+        menu.addAction(a["wire"])
+        menu.addAction(a["points"])
+        menu.addSeparator()
+        menu.addAction(self.act_matcap)
+        menu.addSeparator()
+        menu.addMenu(self.m_background)
+        for a in (self.act_axes, self.act_ortho, self.act_upz):
+            menu.addAction(a)
+        menu.addMenu(self.m_views)
+        menu.addMenu(self.m_speed)
+        for a in (self.act_grid, self.act_turntable, self.act_info, self.act_uv):
+            menu.addAction(a)
+        self._gated = menu.actions()[first:]
+
+    def fill_look_menu(self, menu):
+        """How the model is drawn and lit."""
+        for a in (self.act_transp, self.act_edges):
+            menu.addAction(a)
+        menu.addSeparator()
+        menu.addAction(self.act_split)
+        menu.addMenu(self.m_split_style)
+        menu.addSeparator()
+        menu.addAction(self.act_env)
+        menu.addMenu(self.m_presets)
+
+    def fill_tools_menu(self, menu):
+        """Things done to the model, comparing, and the AI hand-offs."""
+        menu.addAction(self.act_gen_uvs)
+        menu.addAction(self.act_bake)
+        menu.addSeparator()
+        menu.addAction(self.act_compare)
+        menu.addAction(self.act_link)
+        menu.addSeparator()
+        for a in (self.act_ref_sheet, self.act_ctrl_maps, self.act_ai_render):
+            menu.addAction(a)
+
+    def _sync_mode_actions(self):
+        """Tick the View menu's entry for the mode in use (none while a MatCap is showing)."""
+        for key, act in self._mode_acts.items():
+            act.setChecked(key == self.mode)
+
+    def set_menus_enabled(self, on: bool):
+        """The View menu's viewer items are greyed out while the gallery is showing."""
+        for a in self._gated + [self.act_save_shot, self.act_copy_shot]:
+            a.setEnabled(bool(on))
 
     # ----- layout -----------------------------------------------------------
     def _place_hud(self):
@@ -1221,6 +1279,7 @@ class Viewer(QWidget):
         self._sync_env_lights(mode)
         self._apply_edges(mode)
         self.mode = mode
+        self._sync_mode_actions()
         self._ao_mode = None
         self._split_sync()
         label = entries[self.matcap_idx][0]
@@ -1971,7 +2030,7 @@ class Viewer(QWidget):
             self._pano, self._pano_path, self._sky_key = None, "", None
             return
         if path and path != self._pano_path:
-            if os.path.isfile(path):
+            if pano_available(path):
                 try:
                     self._pano = prepare_panorama(read_panorama(path))
                     self._pano_path = path
@@ -2156,6 +2215,17 @@ class Viewer(QWidget):
         self._preset_idx = list(ENV_BUILTIN_PRESETS).index(name)
         keep = {k: self.env.get(k, ENV_DEFAULTS[k]) for k in ("fake_ao", "ao_strength")}
         self.apply_environment_preset(clean_env({**ENV_DEFAULTS, **keep, **ov, "path": ""}), "", name)
+        pano = ""
+        if ov.get("pano_bundled"):                  # the preset that comes with a photographed panorama
+            from thumb_env import bundled_panorama
+            pano = bundled_panorama()
+        elif ov.get("pano_proc"):                   # the other presets: a panorama drawn in code (procedural_pano.py)
+            pano = PROC_PREFIX + name
+        if pano:
+            self.load_panorama(pano)                # fits the lighting to it
+            self.message.emit(f"Lighting preset: {name}")
+        elif ov.get("pano_bundled"):
+            self.message.emit(f"Lighting preset: {name} (its panorama file was not found, so only the colours are used)")
 
     def cycle_lighting_preset(self):
         names = list(ENV_BUILTIN_PRESETS)
@@ -4389,7 +4459,15 @@ class Viewer(QWidget):
             self._axes_widget.SetEnabled(0)
         self._annot_visible(False)
         out = {}
+        hidden = []                                    # see-through parts, left out of every pass (restored below)
         try:
+            if opt.get("cutout", True):
+                shown = [a for a in self.actors if a.GetVisibility()]
+                see_through = [a for a in shown if a.GetProperty().GetOpacity() < SEE_THROUGH_BELOW]
+                if see_through and len(see_through) < len(shown):          # never leave the maps empty
+                    hidden = see_through
+                    for a in hidden:
+                        a.SetVisibility(0)
             self.split_on = False
             self.edges_on = False
             self.grid_on = False
@@ -4470,6 +4548,8 @@ class Viewer(QWidget):
                 mask = background_mask(depth, (0, 0, 0))
                 out["canny"] = canny_from_passes(depth, normal, mask, strength=strength, sigma=1.0)
         finally:
+            for a in hidden:
+                a.SetVisibility(1)
             self.env = saved["env"]
             self.split_on = saved["split"]
             self.edges_on = saved["edges"]
