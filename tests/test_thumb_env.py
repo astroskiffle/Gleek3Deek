@@ -111,3 +111,22 @@ def test_studio_soft_uses_its_own_exposure():
     assert env.tonemap_exposure(other) != 0.8 and getattr(other, "exposure", None) is None
     p = env.prepare_panorama(soft)
     assert p["sh"] is not None and 0.2 < float(p["disp"].mean()) < 0.9
+
+
+def test_photo_studio_sun_is_low_and_aimed_at_the_umbrella():
+    """The fit would aim the sun at the bright ceiling (nearly straight up); the preset keeps its own low sun, which
+    should sit where the umbrella (the biggest light) is in the panorama."""
+    import numpy as np
+    from environment import ENV_BUILTIN_PRESETS, _LUMA, dir_to_azel, equirect_dir
+    from procedural_pano import procedural_panorama
+    ov = ENV_BUILTIN_PRESETS["Photo Studio"]
+    assert ov.get("keep_sun") and 15 <= ov["sun_el"] <= 40 and ov["sun_int"] == 0.77
+    img = procedural_panorama("Photo Studio")
+    h, w, _ = img.shape
+    uu, vv = np.meshgrid((np.arange(w) + 0.5) / w, 1.0 - (np.arange(h) + 0.5) / h)
+    dirs = equirect_dir(uu, vv)
+    row, col = int((90 - 23) / 180 * h), int((131.0 + 180) / 360 * w)       # the umbrella's centre in the panorama
+    assert img[row, col] @ _LUMA > 10
+    az, el = dir_to_azel(dirs[row, col])
+    assert abs(((az - ov["sun_az"] + 180) % 360) - 180) < 5 and abs(el - ov["sun_el"]) < 8
+
