@@ -35,6 +35,7 @@ WINDOW = (800, 600)
 MEAN_MAX = 1.5            # average difference per colour channel (0-255) allowed
 FRAC_MAX = 0.005          # share of pixels that may differ by more than TOL
 TOL = 24                  # a pixel counts as different when any channel differs by more than this
+PINNED_BACKGROUND = 4     # 'Black': the background every reference picture was made with, whatever the app last used
 SETTLE = 0.6              # seconds the event loop runs after a change, so background work (panorama, AO) finishes
 
 
@@ -260,6 +261,20 @@ def _emissive_view(v, channel=False, preset=None):
         raise RuntimeError("the panel without an emissive map glows too")
 
 
+def _state(v) -> str:
+    """The transparency state of the shown parts, for a failure report."""
+    try:
+        bits = [f"respect transparency={v.transparent}"]
+        for a in v.actors:
+            t = getattr(a, "_tr", None)
+            bits.append(f"[cutout={getattr(a, '_cutout', None)} opaque={bool(a.GetForceOpaque())} translucent={bool(a.GetForceTranslucent())} "
+                        + ("no _tr" if t is None else f"tr.cutout={t.cutout} effect={t.has_effect} stray={getattr(t, 'stray_alpha', None)}")
+                        + "]")
+        return " ".join(bits)
+    except Exception as e:
+        return f"state unavailable ({type(e).__name__})"
+
+
 def _cutout_view(v):
     """Show the leaf sheets and make sure they were drawn: a cut-out test that discards everything leaves an empty picture
     that would otherwise match a reference of an empty picture."""
@@ -464,6 +479,13 @@ def run(argv: list) -> int:
                 v.set_view_channel("surface")
             except Exception:
                 pass
+            try:                                      # settings that change a picture are pinned, whatever the app last used
+                v.transparent = True
+                v._sync_transp_action(True)
+                v.emissive_on, v.emissive_strength, v._emis_broken, v.vertex_tint = True, 1.0, False, False
+                v.set_background(PINNED_BACKGROUND, announce=False)
+            except Exception:
+                pass
             pos = _log_size()
             v.show_model(build_scene(), "gpucheck", "")
             v.set_view("iso")
@@ -509,7 +531,7 @@ def run(argv: list) -> int:
                 if cmp["ok"]:
                     detail = f"mean difference {cmp['mean']:.2f}"
                 else:
-                    status, detail = "FAIL", cmp["reason"]
+                    status, detail = "FAIL", cmp["reason"] + "; " + _state(v)
                     _save_png(diff_image(ref, arr), os.path.join(out_dir, f"{n}_diff.png"))
         results.append({"case": n, "what": what, "status": status, "detail": detail})
         say(f"  [{status}] {n}: {what}" + (f" - {detail}" if detail else ""))
