@@ -5,6 +5,9 @@ from __future__ import annotations
 import copy
 import json
 
+from formats import cutout_attach
+from viewer_helpers import EMISSIVE_STRENGTHS
+
 
 class CompareMixin:
     """Methods of Viewer: Side-by-side compare: this viewer is the second pane and follows the look of the first"""
@@ -19,7 +22,8 @@ class CompareMixin:
             custom = repr(src.custom)
         return (src.mode, src.matcap_idx, custom, json.dumps(src.env, sort_keys=True, default=str), src.bg_idx,
                 str(src.settings.value("bg_custom", "")), src.grid_on, src.edges_on, src.axes_on, src.transparent,
-                round(float(src.fov), 3), bool(cam.GetParallelProjection()), bool(src.info_on))
+                round(float(src.fov), 3), bool(cam.GetParallelProjection()), bool(src.info_on),
+                bool(src.emissive_on), round(float(src.emissive_strength), 3))
 
     def follow(self, src, force: bool = False):
         """Copy how `src` is shown (shading, MatCap, environment, background, grid, edges, transparency, lens) onto
@@ -35,6 +39,18 @@ class CompareMixin:
             self.act_info.blockSignals(False)
             self._update_info()
         old_mode, old_idx, old_custom = self.mode, self.matcap_idx, self.custom
+        glow_changed = (bool(self.emissive_on) != bool(src.emissive_on)
+                        or abs(float(self.emissive_strength) - float(src.emissive_strength)) > 1e-6)
+        if glow_changed:                                      # the emissive glow and its strength follow the first pane
+            self.emissive_on, self.emissive_strength = bool(src.emissive_on), float(src.emissive_strength)
+            self.act_emissive.blockSignals(True)
+            self.act_emissive.setChecked(self.emissive_on)
+            self.act_emissive.blockSignals(False)
+            for ea in self.m_emissive.actions():
+                ea.blockSignals(True)
+                ea.setChecked(any(abs(k - self.emissive_strength) < 1e-6 and ea.text() == name
+                                  for name, k in EMISSIVE_STRENGTHS))
+                ea.blockSignals(False)
         self.custom, self._custom_parts = src.custom, src._custom_parts
         self.matcap_idx = src.matcap_idx
         self.env = copy.deepcopy(src.env)
@@ -60,6 +76,10 @@ class CompareMixin:
             self.set_fov(src.fov)
         self._sync_ground()
         self._apply_edges()
+        if glow_changed:
+            self._emissive_flags(self.mode)
+            for a in self.actors:
+                cutout_attach(a)
         self._env_refresh()                       # sky, lights, shadow and the shader of the normal view
         if src.mode != old_mode or self.matcap_idx != old_idx or (src.mode == "matcap" and self.custom is not old_custom):
             self.set_mode(src.mode, force=True)
