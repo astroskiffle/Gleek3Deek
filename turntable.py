@@ -1,0 +1,257 @@
+"""Turntable and contact-sheet export: the parts that need no window and no graphics card.
+
+* the camera steps of a turntable, and picture sizes
+* an animated GIF writer (palette, LZW) that needs nothing but numpy
+* the ffmpeg command for an MP4 (used only when ffmpeg is installed)
+* the grid layout of a contact sheet
+
+The rendering itself (the viewer, the dialogs) is in media_export.py.
+"""
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import struct
+
+import numpy as np
+
+GIF_MAX_FPS = 50                      # a GIF frame delay is in hundredths of a second, and browsers treat under 2 as 10
+
+
+# ---------------------------------------------------------------------------
+# Turntable steps and sizes
+# ---------------------------------------------------------------------------
+def frame_steps(frames: int, degrees: float = 360.0, clockwise: bool = True) -> list:
+    """Camera azimuth step before each frame: 0 for the first picture, then degrees/frames each time, so a full turn
+    ends one step short of the start and the loop is seamless."""
+    frames = max(1, int(frames))
+    step = degrees / frames * (1.0 if clockwise else -1.0)
+    return [0.0] + [step] * (frames - 1)
+
+
+def even(n: int) -> int:
+    """MP4 (yuv420p) needs even picture sizes."""
+    n = max(2, int(n))
+    return n if n % 2 == 0 else n + 1
+
+
+def fit_long_side(w: int, h: int, long_side: int, make_even: bool = True) -> tuple:
+    """(w, h) scaled so the longer side is `long_side` (0 = keep the size)."""
+    if long_side <= 0 or max(w, h) <= 0:
+        out = (w, h)
+    else:
+        k = long_side / float(max(w, h))
+        out = (max(1, int(round(w * k))), max(1, int(round(h * k))))
+    return (even(out[0]), even(out[1])) if make_even else out
+
+
+def wrap_degrees(a: float) -> float:
+    return (a + 180.0) % 360.0 - 180.0
+
+
+# ---------------------------------------------------------------------------
+# GIF
+# ---------------------------------------------------------------------------
+def _median_cut(colors: np.ndarray, counts: np.ndarray, n: int = 256) -> np.ndarray:
+    """Palette (n x 3, uint8) from unique colours with their pixel counts, by weighted median cut."""
+    boxes = [np.arange(len(colors))]
+    while len(boxes) < n:
+        best, best_score = -1, 0.0
+        for i, b in enumerate(boxes):
+            if len(b) < 2:
+                continue
+            c = colors[b].astype(np.int32)
+            rng = int((c.max(axis=0) - c.min(axis=0)).max())
+            score = rng * math.sqrt(float(counts[b].sum()))
+            if score > best_score:
+                best, best_score = i, score
+        if best < 0:
+            break
+        b = boxes.pop(best)
+        c = colors[b].astype(np.int32)
+        axis = int(np.argmax(c.max(axis=0) - c.min(axis=0)))
+        order = b[np.argsort(c[:, axis], kind="stable")]
+        cum = np.cumsum(counts[order])
+        cut = int(np.searchsorted(cum, cum[-1] / 2.0)) + 1
+        cut = min(max(cut, 1), len(order) - 1)
+        boxes += [order[:cut], order[cut:]]
+    pal = np.zeros((n, 3), np.uint8)
+    for i, b in enumerate(boxes):
+        w = counts[b].astype(np.float64)
+        pal[i] = np.clip((colors[b] * w[:, None]).sum(axis=0) / w.sum() + 0.5, 0, 255).astype(np.uint8)
+    return pal
+
+
+def _key5(rgb: np.ndarray) -> np.ndarray:
+    """Pixel colours reduced to 5 bits per channel, as one integer 0..32767."""
+    r = rgb[..., 0].astype(np.int32) >> 3
+    g = rgb[..., 1].astype(np.int32) >> 3
+    b = rgb[..., 2].astype(np.int32) >> 3
+    return (r << 10) | (g << 5) | b
+
+
+def _key_color(keys: np.ndarray) -> np.ndarray:
+    r, g, b = (keys >> 10) & 31, (keys >> 5) & 31, keys & 31
+    return np.stack([(r << 3) | (r >> 2), (g << 3) | (g >> 2), (b << 3) | (b >> 2)], axis=-1).astype(np.int32)
+
+
+def make_palette(frames: list, max_samples: int = 400000) -> tuple:
+    """A shared 256-colour palette for all frames, and a lookup from 5-bit colours to palette indexes."""
+    parts = []
+    per = max(1, max_samples // max(1, len(frames)))
+    for f in frames:
+        flat = f.reshape(-1, 3)
+        step = max(1, len(flat) // per)
+        parts.append(_key5(flat[::step]))
+    keys, counts = np.unique(np.concatenate(parts), return_counts=True)
+    colors = _key_color(keys).astype(np.float64)
+    pal = _median_cut(colors, counts, 256)
+    # nearest palette colour for each of the 32768 possible 5-bit colours
+    allk = np.arange(32768)
+    allc = _key_color(allk)
+    lut = np.empty(32768, np.uint8)
+    palf = pal.astype(np.int32)
+    for s in range(0, 32768, 2048):
+        d = ((allc[s:s + 2048, None, :] - palf[None, :, :]) ** 2).sum(axis=2)
+        lut[s:s + 2048] = d.argmin(axis=1)
+    return pal, lut
+
+
+def lzw_encode(data: bytes, min_size: int = 8) -> bytes:
+    """GIF flavour of LZW (variable code size from min_size+1 up to 12 bits, clear and end codes)."""
+    clear = 1 << min_size
+    eoi = clear + 1
+    out = bytearray()
+    acc = nacc = 0
+    size = min_size + 1
+    nxt = eoi + 1
+    table: dict = {}
+
+    def emit(code, bits):
+        nonlocal acc, nacc
+        acc |= code << nacc
+        nacc += bits
+        while nacc >= 8:
+            out.append(acc & 255)
+            acc >>= 8
+            nacc -= 8
+
+    emit(clear, size)
+    if not data:
+        emit(eoi, size)
+        if nacc:
+            out.append(acc & 255)
+        return bytes(out)
+    prefix = data[0]
+    for b in data[1:]:
+        key = (prefix << 8) | b
+        c = table.get(key)
+        if c is not None:
+            prefix = c
+            continue
+        emit(prefix, size)
+        if nxt < 4096:
+            table[key] = nxt
+            if nxt == (1 << size) and size < 12:
+                size += 1
+            nxt += 1
+        else:
+            emit(clear, size)
+            table.clear()
+            size = min_size + 1
+            nxt = eoi + 1
+        prefix = b
+    emit(prefix, size)
+    emit(eoi, size)
+    if nacc:
+        out.append(acc & 255)
+    return bytes(out)
+
+
+def _blocks(data: bytes) -> bytes:
+    out = bytearray()
+    for i in range(0, len(data), 255):
+        chunk = data[i:i + 255]
+        out.append(len(chunk))
+        out += chunk
+    out.append(0)
+    return bytes(out)
+
+
+def gif_delay(fps: float) -> int:
+    """Frame delay in hundredths of a second for this frame rate (never under 2)."""
+    return max(2, int(round(100.0 / max(1.0, min(float(fps), GIF_MAX_FPS)))))
+
+
+def encode_gif(frames: list, fps: float = 24.0, loop: int = 0, progress=None) -> bytes:
+    """An animated GIF from RGB uint8 pictures of one size (H x W x 3). loop 0 = forever."""
+    if not frames:
+        raise ValueError("no frames")
+    h, w, _ = frames[0].shape
+    if any(f.shape != (h, w, 3) for f in frames):
+        raise ValueError("all frames must have the same size")
+    pal, lut = make_palette(frames)
+    out = bytearray(b"GIF89a")
+    out += struct.pack("<HHBBB", w, h, 0xF7, 0, 0)              # global colour table of 256 colours
+    out += pal.tobytes()
+    out += b"\x21\xFF\x0BNETSCAPE2.0\x03\x01" + struct.pack("<H", loop) + b"\x00"
+    delay = gif_delay(fps)
+    for i, f in enumerate(frames):
+        idx = lut[_key5(f)].astype(np.uint8)
+        out += b"\x21\xF9\x04\x04" + struct.pack("<H", delay) + b"\x00\x00"     # disposal: leave in place
+        out += b"\x2C" + struct.pack("<HHHHB", 0, 0, w, h, 0)
+        out += b"\x08" + _blocks(lzw_encode(idx.tobytes(), 8))
+        if progress:
+            progress(i + 1, len(frames))
+    out += b"\x3B"
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# MP4 through ffmpeg (only when it is installed)
+# ---------------------------------------------------------------------------
+def find_ffmpeg() -> str:
+    """Path of ffmpeg: the GLEEK_FFMPEG variable, else the PATH, else ''."""
+    env = os.environ.get("GLEEK_FFMPEG", "")
+    if env and os.path.isfile(env):
+        return env
+    return shutil.which("ffmpeg") or ""
+
+
+def ffmpeg_args(ffmpeg: str, pattern: str, fps: float, out_path: str, crf: int = 18) -> list:
+    """Command line that turns numbered PNG pictures (pattern like 'frame_%04d.png') into an H.264 MP4."""
+    return [ffmpeg, "-y", "-loglevel", "error", "-framerate", f"{float(fps):g}", "-i", pattern,
+            "-c:v", "libx264", "-preset", "medium", "-crf", str(int(crf)), "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", out_path]
+
+
+# ---------------------------------------------------------------------------
+# Contact sheet layout
+# ---------------------------------------------------------------------------
+def auto_cols(n: int, aspect: float = 1.5) -> int:
+    """Number of columns that makes the sheet roughly `aspect` times wider than tall."""
+    n = max(1, int(n))
+    return max(1, min(n, int(round(math.sqrt(n * aspect)))))
+
+
+def sheet_layout(n: int, cols: int, cell_w: int, cell_h: int, label_h: int = 0, pad: int = 12, margin: int = 16,
+                 title_h: int = 0) -> dict:
+    """Where each cell goes: {'size': (W, H), 'cells': [(x, y), ...], 'rows': r, 'cols': c}."""
+    n = max(0, int(n))
+    cols = max(1, min(int(cols) if cols else auto_cols(n), max(1, n)))
+    rows = max(1, int(math.ceil(n / cols))) if n else 1
+    row_h = cell_h + label_h
+    cells = [(margin + (i % cols) * (cell_w + pad), margin + title_h + (i // cols) * (row_h + pad)) for i in range(n)]
+    W = margin * 2 + cols * cell_w + (cols - 1) * pad
+    H = margin * 2 + title_h + rows * row_h + (rows - 1) * pad
+    return {"size": (W, H), "cells": cells, "rows": rows, "cols": cols}
+
+
+def fit_in(w: int, h: int, box_w: int, box_h: int) -> tuple:
+    """(x, y, w, h) of a w x h picture scaled to fit a box and centred in it (never enlarged more than 4x)."""
+    if w <= 0 or h <= 0:
+        return (0, 0, box_w, box_h)
+    k = min(box_w / float(w), box_h / float(h), 4.0)
+    nw, nh = max(1, int(round(w * k))), max(1, int(round(h * k)))
+    return ((box_w - nw) // 2, (box_h - nh) // 2, nw, nh)

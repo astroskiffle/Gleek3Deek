@@ -109,3 +109,49 @@ class CaptureMixin:
             return
         QApplication.clipboard().setImage(img)
         self.message.emit("Screenshot copied to clipboard")
+
+    # ----- turntable (the rendering loop is in media_export.py) -----------------------------------------------
+    def open_turntable_dialog(self):
+        if not self.actors:
+            self.message.emit("Open a model first")
+            return
+        from media_export import run_turntable_dialog
+        run_turntable_dialog(self)
+
+    def turntable_state(self) -> dict:
+        """What a turntable changes (camera and lighting direction), so it can be put back afterwards."""
+        cam = self.renderer.GetActiveCamera()
+        return {"pos": cam.GetPosition(), "fp": cam.GetFocalPoint(), "up": cam.GetViewUp(), "angle": cam.GetViewAngle(),
+                "scale": cam.GetParallelScale(), "ortho": cam.GetParallelProjection(),
+                "sun_az": self.env.get("sun_az"), "yaw": self.env.get("yaw")}
+
+    def turntable_restore(self, st: dict):
+        cam = self.renderer.GetActiveCamera()
+        cam.SetPosition(*st["pos"])
+        cam.SetFocalPoint(*st["fp"])
+        cam.SetViewUp(*st["up"])
+        cam.SetViewAngle(st["angle"])
+        cam.SetParallelScale(st["scale"])
+        cam.SetParallelProjection(st["ortho"])
+        self.renderer.ResetCameraClippingRange()
+        if st.get("sun_az") is not None:
+            self.env["sun_az"], self.env["yaw"] = st["sun_az"], st["yaw"]
+            self._sync_env_scene()
+        self.rw.Render()
+
+    def turntable_step(self, deg: float, follow_light: bool = True):
+        """Turn the camera by `deg` around the model's up axis. With follow_light the sun and the sky turn by the same
+        amount, so the model seems to spin under fixed lights; without it the lighting stays fixed in the world."""
+        cam = self.renderer.GetActiveCamera()
+        if deg:
+            cam.Azimuth(deg)
+            cam.OrthogonalizeViewUp()
+            if follow_light and self.env.get("enabled"):
+                self.env["sun_az"] = (self.env["sun_az"] + deg + 180.0) % 360.0 - 180.0
+                if self._pano is not None:
+                    self.env["yaw"] = (self.env["yaw"] + deg + 180.0) % 360.0 - 180.0
+                self._sync_skybox()
+                self._sync_shadow()
+                self._sync_env_lights()
+        self.renderer.ResetCameraClippingRange()
+        self.rw.Render()

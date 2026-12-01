@@ -1,0 +1,296 @@
+"""Turntable and contact-sheet export: the dialogs, the rendering loop and the sheet drawing (Qt side).
+
+The window-free parts (frame steps, GIF writer, ffmpeg command, sheet layout) are in turntable.py.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QRect, QStandardPaths, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                               QLabel, QLineEdit, QMessageBox, QProgressDialog, QSpinBox, QVBoxLayout)
+
+import turntable as T
+
+
+class Cancelled(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Pictures <-> arrays
+# ---------------------------------------------------------------------------
+def qimage_to_array(img: QImage) -> np.ndarray:
+    img = img.convertToFormat(QImage.Format_RGB888)
+    w, h = img.width(), img.height()
+    buf = np.frombuffer(img.constBits(), dtype=np.uint8, count=img.bytesPerLine() * h)
+    return buf.reshape(h, img.bytesPerLine())[:, :w * 3].reshape(h, w, 3).copy()
+
+
+# ---------------------------------------------------------------------------
+# The turntable
+# ---------------------------------------------------------------------------
+def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
+    """Turn the camera one full circle around the model, grabbing a picture after each step, and write the result.
+
+    opts: fmt ('gif' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light.
+    out_path: the file to write (a folder for 'png'). Returns the path written. The camera and the lighting are put back."""
+    fmt = opts.get("fmt", "gif")
+    n = max(2, int(opts.get("frames", 72)))
+    fps = float(opts.get("fps", 24))
+    ffmpeg = ""
+    if fmt == "mp4":
+        ffmpeg = T.find_ffmpeg()
+        if not ffmpeg:
+            raise RuntimeError("MP4 needs ffmpeg, which was not found. Install ffmpeg (or set GLEEK_FFMPEG to its path), "
+                               "or choose GIF or PNG frames.")
+    app = QApplication.instance()
+    steps = T.frame_steps(n, 360.0, bool(opts.get("clockwise", True)))
+    state = viewer.turntable_state()
+    tmpdir = tempfile.mkdtemp(prefix="gleek_turntable_") if fmt != "gif" else ""
+    frames, size = [], None
+    try:
+        for i, step in enumerate(steps):
+            if cancelled and cancelled():
+                raise Cancelled()
+            viewer.turntable_step(step, bool(opts.get("follow_light", True)))
+            if app is not None:
+                app.processEvents()
+            img = viewer.grab_image()
+            if img is None or img.isNull():
+                raise RuntimeError("the viewport could not be captured")
+            if size is None:
+                size = T.fit_long_side(img.width(), img.height(), int(opts.get("long_side", 0)), make_even=True)
+            if (img.width(), img.height()) != size:
+                img = img.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            if fmt == "gif":
+                frames.append(qimage_to_array(img))
+            else:
+                img.save(os.path.join(tmpdir, f"frame_{i:04d}.png"), "PNG")
+            if progress:
+                progress(i + 1, n)
+    finally:
+        viewer.turntable_restore(state)
+    try:
+        if fmt == "gif":
+            data = T.encode_gif(frames, fps)
+            with open(out_path, "wb") as fh:
+                fh.write(data)
+        elif fmt == "mp4":
+            cmd = T.ffmpeg_args(ffmpeg, os.path.join(tmpdir, "frame_%04d.png"), fps, out_path)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, creationflags=flags)
+            if r.returncode != 0:
+                raise RuntimeError("ffmpeg failed: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1])
+        else:
+            os.makedirs(out_path, exist_ok=True)
+            stem = Path(out_path).name
+            for i in range(n):
+                shutil.copyfile(os.path.join(tmpdir, f"frame_{i:04d}.png"), os.path.join(out_path, f"{stem}_{i:04d}.png"))
+    finally:
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+    return out_path
+
+
+class TurntableDialog(QDialog):
+    def __init__(self, parent=None, model_name: str = "model"):
+        super().__init__(parent)
+        self.setWindowTitle("Export turntable")
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel("Turns the camera once around the model, with the view, lighting and background as you see them now."))
+        form = QFormLayout()
+        self.fmt = QComboBox()
+        self.fmt.addItem("GIF animation", "gif")
+        self.fmt.addItem("MP4 video" if T.find_ffmpeg() else "MP4 video (needs ffmpeg, not found)", "mp4")
+        self.fmt.addItem("PNG frames (a folder of pictures)", "png")
+        if not T.find_ffmpeg():
+            self.fmt.model().item(1).setEnabled(False)
+        form.addRow("Format", self.fmt)
+        self.frames = QSpinBox()
+        self.frames.setRange(8, 360)
+        self.frames.setValue(72)
+        form.addRow("Frames", self.frames)
+        self.fps = QSpinBox()
+        self.fps.setRange(5, 60)
+        self.fps.setValue(24)
+        form.addRow("Frames per second", self.fps)
+        self.size = QSpinBox()
+        self.size.setRange(240, 3840)
+        self.size.setSingleStep(120)
+        self.size.setValue(720)
+        self.size.setSuffix(" px")
+        form.addRow("Long side", self.size)
+        self.direction = QComboBox()
+        self.direction.addItems(["Default direction", "Reverse direction"])
+        form.addRow("Turn", self.direction)
+        root.addLayout(form)
+        self.follow = QCheckBox("Lighting turns with the camera (like a model spinning under fixed lights)")
+        self.follow.setChecked(True)
+        root.addWidget(self.follow)
+        self.info = QLabel("")
+        self.info.setWordWrap(True)
+        root.addWidget(self.info)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Export…")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        root.addWidget(bb)
+        for w in (self.frames, self.fps):
+            w.valueChanged.connect(self._update)
+        self.fmt.currentIndexChanged.connect(self._update)
+        self._update()
+
+    def _update(self):
+        secs = self.frames.value() / float(self.fps.value())
+        note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
+        self.info.setText(f"About {secs:.1f} seconds long.{note}")
+
+    def values(self) -> dict:
+        return {"fmt": self.fmt.currentData(), "frames": self.frames.value(), "fps": self.fps.value(),
+                "long_side": self.size.value(), "clockwise": self.direction.currentIndex() == 0,
+                "follow_light": self.follow.isChecked()}
+
+
+def run_turntable_dialog(viewer):
+    """Ask for the options and a file name, then export with a progress bar. Called from the File menu."""
+    name = Path(viewer.path).stem if getattr(viewer, "path", "") else "turntable"
+    dlg = TurntableDialog(viewer, name)
+    if dlg.exec() != QDialog.Accepted:
+        return
+    opts = dlg.values()
+    start = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation) or str(Path.home())
+    if opts["fmt"] == "png":
+        folder = QFileDialog.getExistingDirectory(viewer, "Folder for the frames", start)
+        if not folder:
+            return
+        out = os.path.join(folder, f"{name}_turntable")
+    else:
+        ext = opts["fmt"]
+        out, _ = QFileDialog.getSaveFileName(viewer, "Save turntable", os.path.join(start, f"{name}_turntable.{ext}"),
+                                             "GIF animation (*.gif)" if ext == "gif" else "MP4 video (*.mp4)")
+        if not out:
+            return
+        if not out.lower().endswith("." + ext):
+            out += "." + ext
+    bar = QProgressDialog("Rendering frames…", "Cancel", 0, opts["frames"], viewer)
+    bar.setWindowTitle("Export turntable")
+    bar.setWindowModality(Qt.WindowModal)
+    bar.setMinimumDuration(0)
+
+    def progress(i, n):
+        bar.setValue(i)
+        bar.setLabelText(f"Rendering frame {i} of {n}…" if i < n else "Writing the file…")
+        QApplication.processEvents()
+
+    try:
+        export_turntable(viewer, opts, out, progress, bar.wasCanceled)
+        viewer.message.emit(f"Saved {out}")
+    except Cancelled:
+        viewer.message.emit("Turntable export cancelled")
+    except Exception as e:
+        QMessageBox.warning(viewer, "Export turntable", str(e))
+    finally:
+        bar.close()
+
+
+# ---------------------------------------------------------------------------
+# Contact sheet
+# ---------------------------------------------------------------------------
+def contact_sheet_image(items: list, cols: int = 0, cell: int = 192, labels: bool = True, dark: bool = True,
+                        title: str = "") -> QImage:
+    """One picture with a grid of pictures. items = [(label, QImage or None), ...]."""
+    label_h = 24 if labels else 0
+    title_h = 36 if title else 0
+    lay = T.sheet_layout(len(items), cols, cell, cell, label_h, pad=12, margin=16, title_h=title_h)
+    W, H = lay["size"]
+    bg, cell_bg, fg = (QColor(22, 25, 31), QColor(34, 38, 46), QColor(214, 220, 230)) if dark else \
+        (QColor(246, 247, 249), QColor(232, 234, 238), QColor(40, 44, 52))
+    out = QImage(W, H, QImage.Format_RGB32)
+    out.fill(bg)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    p.setRenderHint(QPainter.TextAntialiasing, True)
+    p.setPen(fg)
+    if title:
+        f = QFont()
+        f.setPointSize(14)
+        f.setBold(True)
+        p.setFont(f)
+        p.drawText(QRect(16, 12, W - 32, 28), Qt.AlignLeft | Qt.AlignVCenter, title)
+    f = QFont()
+    f.setPointSize(9)
+    p.setFont(f)
+    fm = QFontMetrics(f)
+    for (label, im), (x, y) in zip(items, lay["cells"]):
+        p.fillRect(x, y, cell, cell, cell_bg)
+        if im is not None and not im.isNull():
+            fx, fy, fw, fh = T.fit_in(im.width(), im.height(), cell, cell)
+            p.drawImage(QRect(x + fx, y + fy, fw, fh), im)
+        if labels:
+            p.drawText(QRect(x, y + cell + 3, cell, label_h - 3), Qt.AlignHCenter | Qt.AlignTop,
+                       fm.elidedText(label, Qt.ElideMiddle, cell))
+    p.end()
+    return out
+
+
+class ContactSheetDialog(QDialog):
+    def __init__(self, parent, count: int, title: str, cell: int):
+        super().__init__(parent)
+        self.setWindowTitle("Contact sheet")
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel(f"One picture with the thumbnails of {count} model(s), as shown in the gallery "
+                              f"(each {cell} px)."))
+        form = QFormLayout()
+        self.cols = QSpinBox()
+        self.cols.setRange(0, 40)
+        self.cols.setSpecialValueText("Automatic")
+        form.addRow("Columns", self.cols)
+        self.title = QLineEdit(title)
+        form.addRow("Title", self.title)
+        self.names = QCheckBox("Show file names")
+        self.names.setChecked(True)
+        form.addRow("", self.names)
+        self.bg = QComboBox()
+        self.bg.addItems(["Dark", "Light"])
+        form.addRow("Background", self.bg)
+        root.addLayout(form)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Save…")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        root.addWidget(bb)
+
+    def values(self) -> dict:
+        return {"cols": self.cols.value(), "title": self.title.text().strip(), "labels": self.names.isChecked(),
+                "dark": self.bg.currentIndex() == 0}
+
+
+def run_contact_sheet_dialog(parent, entries: list, title: str, cell: int, say=None):
+    """entries = [(path, QImage or None), ...] from the gallery's thumbnails. Asks for the options and a file name."""
+    if not entries:
+        if say:
+            say("There are no models to put on a sheet")
+        return
+    dlg = ContactSheetDialog(parent, len(entries), title, cell)
+    if dlg.exec() != QDialog.Accepted:
+        return
+    v = dlg.values()
+    start = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation) or str(Path.home())
+    safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in (title or "contact_sheet")).strip() or "contact_sheet"
+    fn, _ = QFileDialog.getSaveFileName(parent, "Save contact sheet", os.path.join(start, f"{safe}.png"), "PNG image (*.png)")
+    if not fn:
+        return
+    if not fn.lower().endswith(".png"):
+        fn += ".png"
+    img = contact_sheet_image([(Path(p).name, im) for p, im in entries], v["cols"], cell, v["labels"], v["dark"], v["title"])
+    ok = img.save(fn, "PNG")
+    if say:
+        say(f"Saved {fn}" if ok else "Could not save the contact sheet")

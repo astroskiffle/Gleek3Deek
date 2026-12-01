@@ -279,8 +279,10 @@ def run(argv: list) -> int:
         status, detail, arr = "PASS", "", None
         try:
             try:
-                v.set_environment_enabled(False)
+                v.set_environment_enabled(False)      # every case starts from the same plain state
                 v.set_split(False)
+                v.set_edges(False)
+                v.set_view_channel("surface")
             except Exception:
                 pass
             pos = _log_size()

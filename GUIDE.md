@@ -516,6 +516,21 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 
 **If something goes wrong:** a missing model or node is reported in ComfyUI's own words. Large textures can fail with an out-of-memory error: tick **Edit in tiles**, lower the maximum input size or use a smaller upscale model.
 
+## Turntable and contact sheet
+
+**Export turntable… (File menu, while a model is open).** Turns the camera once around the model and saves the result. It uses the view, lighting, environment and background as you see them now, so set the look first.
+- **Format:** a **GIF animation** (built in, nothing to install), an **MP4 video** (needs [ffmpeg](https://ffmpeg.org/) installed, or its path in the `GLEEK_FFMPEG` variable; the option is greyed out when it is not found) or a folder of **PNG frames**.
+- **Frames, frames per second and long side** set the length, smoothness and size. The default is 72 frames at 24 per second (3 seconds) and 720 px. A GIF is limited to hundredths of a second per frame, so 24 per second plays at 25.
+- **Lighting turns with the camera** (on by default) makes the model seem to spin under fixed lights, as in a product turntable. Turn it off to walk around the model with the lighting fixed in the world.
+- The first picture is your current view, and the last one is a step short of the start, so the loop is seamless. **Cancel** stops it. Your camera and lighting are put back afterwards.
+
+**Contact sheet of the shown models… (File menu, in the gallery).** One PNG with the gallery thumbnails of the selected models, or of every model shown when none is selected (so a search or sort applies). Choose the number of columns, a title, file names on or off and a dark or light background. It uses the thumbnails as they are, so the sheet looks like the gallery and is made at once. For a bigger sheet, rendered from the models themselves, use the command line below.
+
+**From the command line:**
+- `python main.py render model.glb --out renders --turntable gif` (or `mp4`, `png`), with `--frames`, `--fps`, `--turn-size` and `--no-follow-light`. It saves `<model>_turntable.gif`.
+- `python main.py render ./assets --out renders --contact-sheet --cols 6 --cell 384` renders every model in the folder from the iso view and saves one `contact_sheet.png`.
+- Both start from the iso view unless you give `--view`. Existing files are kept unless you add `--force`.
+
 ## GPU check (before a release)
 
 `gpucheck.bat` draws a fixed test scene (a gold metal sphere, a rough red cube and a glass cylinder on a checkered floor, built in code, no model files) with your graphics card and compares each picture with a saved reference. It catches a rendering change that the automatic tests cannot see.
@@ -642,6 +657,9 @@ Gleek3Deek/
 │                             #   compare, split, camera, environment, ao, scene, uv, uvgen, measure, analysis,
 │                             #   maps (reference sheet, control maps), capture (screenshots); helpers and widgets
 ├── app_info.py               # the application name and the About-box wording (ABOUT)
+├── turntable.py              # turntable steps, the GIF writer, the ffmpeg command, contact-sheet layout (no windows)
+├── media_export.py           # turntable and contact-sheet dialogs and rendering loop
+├── gpucheck.py               # the GPU check (gpucheck.bat): fixed test scene compared with saved pictures
 ├── formats.py                # file loading: format list, importers, GLB fixes (no windows)
 ├── analysis.py               # texture audit, mesh checks, measurements, UV maths, LOD, export (no windows)
 ├── cli.py                    # command-line mode (read-only audit of a file or folder)

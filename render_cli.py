@@ -7,6 +7,8 @@ Gleek3Deek render mode: make images from the command line, no clicking.
     python main.py render ./assets -r --out renders --maps depth,lines --view front
     python main.py render model.glb --out renders --sheet ortho4 --screenshot
     python main.py render model.glb --out renders --view iso --comfy "a red concept car, studio photo"
+    python main.py render model.glb --out renders --turntable gif --frames 72        (the camera turns once around it)
+    python main.py render ./assets --out renders --contact-sheet --cols 6            (one picture with every model)
 
 Maps are the same ones as Ctrl+F12 in the viewer (depth, normal, canny, lines); --sheet makes the Shift+F12
 reference sheet; --screenshot makes a plain screenshot. A window is opened briefly off to the side while it renders.
@@ -78,6 +80,16 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--comfy-controlnet", metavar="NAME", help="ControlNet file name (default: chosen for the checkpoint)")
     g.add_argument("--comfy-set-size", action="store_true", help="apply --comfy-size to your own workflow (otherwise its saved size is used)")
     g.add_argument("--comfy-workflow", metavar="FILE", help="your own workflow saved with ComfyUI's 'Save (API Format)'")
+    t = p.add_argument_group("Turntable and contact sheet")
+    t.add_argument("--turntable", choices=["gif", "mp4", "png"], help="also make a turntable: the camera turns once around the model "
+                   "(gif, mp4 needs ffmpeg, or png = a folder of frames); saves <model>_turntable.<ext>. The view defaults to iso")
+    t.add_argument("--frames", type=int, default=72, metavar="N", help="turntable: number of pictures (default 72)")
+    t.add_argument("--fps", type=float, default=24.0, metavar="N", help="turntable: frames per second (default 24)")
+    t.add_argument("--turn-size", type=int, default=720, metavar="PX", help="turntable: long side of the pictures (default 720)")
+    t.add_argument("--no-follow-light", action="store_true", help="turntable: keep the lighting fixed in the world instead of turning with the camera")
+    t.add_argument("--contact-sheet", action="store_true", help="also make one picture with every model (contact_sheet.png in --out). The view defaults to iso")
+    t.add_argument("--cols", type=int, default=0, metavar="N", help="contact sheet: columns (default automatic)")
+    t.add_argument("--cell", type=int, default=384, metavar="PX", help="contact sheet: size of each picture (default 384)")
     p.add_argument("--max-files", type=int, default=500, metavar="N", help="stop after this many models in a folder (default 500)")
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing except errors")
     return p
@@ -169,7 +181,7 @@ def run(argv: list) -> int:
         print("error: " + str(e), file=sys.stderr)
         return 2
     use_comfy = args.comfy is not None or bool(args.comfy_workflow)
-    if not maps and not args.sheet and not args.screenshot and not use_comfy:
+    if not maps and not args.sheet and not args.screenshot and not use_comfy and not args.turntable and not args.contact_sheet:
         maps = ["depth", "normal", "canny"]
     comfy = None
     if use_comfy:
@@ -254,6 +266,9 @@ def run(argv: list) -> int:
         h, w, _ = arr.shape
         return QImage(np.ascontiguousarray(arr).data, w, h, 3 * w, QImage.Format_RGB888).copy()
 
+    # the turntable and the contact sheet look best from an angle, so they start from iso unless --view was given
+    view = args.view if "--view" in argv else ("iso" if (args.turntable or args.contact_sheet) else args.view)
+    sheet_items = []
     failed = 0
     for path, stem in zip(models, unique_stems(models)):
         _say(args, os.path.basename(path))
@@ -263,7 +278,7 @@ def run(argv: list) -> int:
             pump()
             if args.fov is not None:
                 v.set_fov(args.fov)
-            v.set_view(args.view)
+            v.set_view(view)
             if args.ortho:
                 v.set_ortho(True)
             pump()
@@ -316,9 +331,32 @@ def run(argv: list) -> int:
                 if shot is None:
                     raise RuntimeError("the viewport could not be captured")
                 save(shot, stem, "screenshot")
+            if args.contact_sheet:
+                shot = v.grab_image()
+                if shot is None:
+                    raise RuntimeError("the viewport could not be captured")
+                sheet_items.append((os.path.basename(path), shot))
+            if args.turntable:
+                from media_export import export_turntable
+                dest = os.path.join(out_dir, f"{stem}_turntable" + ("" if args.turntable == "png" else "." + args.turntable))
+                if os.path.exists(dest) and not args.force:
+                    _say(args, f"  kept existing {os.path.basename(dest)} (use --force to replace)")
+                else:
+                    export_turntable(v, {"fmt": args.turntable, "frames": args.frames, "fps": args.fps,
+                                         "long_side": args.turn_size, "follow_light": not args.no_follow_light}, dest,
+                                     None if args.quiet else (lambda i, n: print(f"  turntable {i}/{n}", end="\r", flush=True)))
+                    _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:
             failed += 1
             print(f"  failed: {e}", file=sys.stderr)
+    if args.contact_sheet and sheet_items:
+        from media_export import contact_sheet_image
+        fn = os.path.join(out_dir, "contact_sheet.png")
+        if os.path.exists(fn) and not args.force:
+            _say(args, "kept existing contact_sheet.png (use --force to replace)")
+        else:
+            sheet = contact_sheet_image(sheet_items, args.cols, args.cell, True, True, os.path.basename(os.path.normpath(args.path)))
+            _say(args, "wrote contact_sheet.png" if sheet.save(fn, "PNG") else "could not write contact_sheet.png")
     try:
         v.shutdown()
     except Exception:

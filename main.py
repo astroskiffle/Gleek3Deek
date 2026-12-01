@@ -1019,6 +1019,11 @@ class MainWindow(QMainWindow):
         self.act_export.setEnabled(False)
         fm.addAction(self.viewer.act_save_shot)
         fm.addAction(self.viewer.act_copy_shot)
+        self.act_turntable = fm.addAction("Export turntable…")           # a GIF / MP4 / PNG frames of the model turning
+        self.act_turntable.triggered.connect(self.viewer.open_turntable_dialog)
+        self.act_turntable.setEnabled(False)
+        self.act_contact = fm.addAction("Contact sheet of the shown models…")   # one picture of the gallery's thumbnails
+        self.act_contact.triggered.connect(self._contact_sheet)
         fm.addSeparator()
         quit_act = fm.addAction("Quit")
         quit_act.setShortcut(QKeySequence("Ctrl+Q"))
@@ -1871,12 +1876,28 @@ class MainWindow(QMainWindow):
     def _sync_shortcuts(self):
         on = self.stack.currentWidget() is self.viewer
         self.act_export.setEnabled(on)
+        self.act_turntable.setEnabled(on)
+        self.act_contact.setEnabled(not on)                  # the contact sheet is a gallery tool
         self.viewer.set_menus_enabled(on)                    # the viewer's menu items are greyed out in the gallery
         self.look_menu.menuAction().setEnabled(on)
         self.tools_menu.menuAction().setEnabled(on)
         for sc in self._viewer_shortcuts:
             sc.setEnabled(on)
         self._apply_drawer(self._drawer_animate_ok)      # closes in the gallery, reopens in the viewer
+
+    # ----- contact sheet
+    def _contact_sheet(self):
+        """One picture with the thumbnails of the selected models, or of every model shown when none is selected."""
+        from gallery import THUMB_PX
+        from media_export import run_contact_sheet_dialog
+        g = self.gallery
+        paths = g.selected_files() or g.asset_paths()
+        entries = []
+        for p in paths:
+            pm = g._thumbs.get(p)
+            entries.append((p, pm.toImage() if pm is not None else None))
+        title = Path(self._current_folder()).name or "Models"
+        run_contact_sheet_dialog(self, entries, title, THUMB_PX, lambda m: self.statusBar().showMessage(m, 6000))
 
     # ----- helpers
     def _restore(self, start: str | None):
