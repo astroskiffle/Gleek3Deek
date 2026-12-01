@@ -194,6 +194,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
         self.emissive_on = str(self.settings.value("emissive_on", "true")).lower() in ("1", "true")
         self.emissive_strength = _setting_float(self.settings, "emissive_strength", 1.0)
+        self.vertex_tint = str(self.settings.value("vertex_tint", "false")).lower() in ("1", "true")
         self._emis_broken = False                 # set when the GPU rejects the emissive shader: the glow is then left out
         self.orbit_speed_idx = min(_setting_int(self.settings, "orbit_speed", 1), len(ORBIT_SPEEDS) - 1)
         self._dragging = False
@@ -333,6 +334,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.actors = actors
         self._sync_transp_action(self.transparent)
         self._apply_transparency()
+        self._apply_vertex_tint()
         self.set_mode("surface")
         self.set_view("front")
         self._bookmarks = {}                       # saved views belong to the previous model

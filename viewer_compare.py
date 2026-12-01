@@ -23,7 +23,7 @@ class CompareMixin:
         return (src.mode, src.matcap_idx, custom, json.dumps(src.env, sort_keys=True, default=str), src.bg_idx,
                 str(src.settings.value("bg_custom", "")), src.grid_on, src.edges_on, src.axes_on, src.transparent,
                 round(float(src.fov), 3), bool(cam.GetParallelProjection()), bool(src.info_on),
-                bool(src.emissive_on), round(float(src.emissive_strength), 3))
+                bool(src.emissive_on), round(float(src.emissive_strength), 3), bool(src.vertex_tint))
 
     def follow(self, src, force: bool = False):
         """Copy how `src` is shown (shading, MatCap, environment, background, grid, edges, transparency, lens) onto
@@ -39,6 +39,12 @@ class CompareMixin:
             self.act_info.blockSignals(False)
             self._update_info()
         old_mode, old_idx, old_custom = self.mode, self.matcap_idx, self.custom
+        if bool(self.vertex_tint) != bool(src.vertex_tint):
+            self.vertex_tint = bool(src.vertex_tint)
+            self.act_vtint.blockSignals(True)
+            self.act_vtint.setChecked(self.vertex_tint)
+            self.act_vtint.blockSignals(False)
+            self._apply_vertex_tint()
         glow_changed = (bool(self.emissive_on) != bool(src.emissive_on)
                         or abs(float(self.emissive_strength) - float(src.emissive_strength)) > 1e-6)
         if glow_changed:                                      # the emissive glow and its strength follow the first pane

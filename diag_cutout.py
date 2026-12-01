@@ -52,7 +52,7 @@ for i, a in enumerate(actors):
         names = [prop.GetTextureName(k) if hasattr(prop, 'GetTextureName') else '?' for k in range(0)]
     except Exception:
         names = []
-    for tn in ("albedoTex", "materialTex", "normalTex", "emissiveTex"):
+    for tn in ("albedoTex", "materialTex", "normalTex", "emissiveTex", "occlusionTex", "ormTex", "anisotropyTex", "coatTex"):
         try:
             say(f"  property texture {tn}: {'yes' if prop.GetTexture(tn) is not None else 'no'}")
         except Exception:
@@ -61,7 +61,17 @@ for i, a in enumerate(actors):
         pd = ds.GetPointData()
         say(f"  tcoords: {'yes' if pd.GetTCoords() is not None else 'NO'}; point arrays: "
             f"{[pd.GetArrayName(k) for k in range(pd.GetNumberOfArrays())]}")
-        say(f"  scalar visibility: {bool(m.GetScalarVisibility())}")
+        say(f"  scalar visibility: {bool(m.GetScalarVisibility())}, colour mode {m.GetColorModeAsString()}, "
+            f"scalar mode {m.GetScalarModeAsString()}, interpolate scalars before mapping {bool(m.GetInterpolateScalarsBeforeMapping())}")
+        for k in range(pd.GetNumberOfArrays()):
+            ar = pd.GetArray(k)
+            if ar is not None and ar.GetNumberOfComponents() in (3, 4) and (ar.GetName() or "").lower() in ("colors", "color_0", "color", "rgba", "rgb"):
+                v = formats.numpy_support.vtk_to_numpy(ar).astype(float)
+                top = 255.0 if v.max() > 1.5 else 1.0
+                say(f"  colour array {ar.GetName()!r}: mean rgb {(v[:, :3].mean(0) / top).round(3).tolist()}, min {v[:, :3].min() / top:.3f}")
+        say(f"  property colour {tuple(round(c, 3) for c in prop.GetColor())}, interpolation {prop.GetInterpolationAsString()}, "
+            f"ambient {prop.GetAmbient():.2f}, specular {prop.GetSpecular():.2f}, metallic {prop.GetMetallic():.2f}, roughness {prop.GetRoughness():.2f}")
+        say(f"  _pbr {getattr(a, '_pbr', None)}, _pbr_map {getattr(a, '_pbr_map', None)}, _emis_flat {getattr(a, '_emis_flat', None)}")
     tr = getattr(a, "_tr", None)
     if tr is None:
         say("  _tr: none (no transparency record)")

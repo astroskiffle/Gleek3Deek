@@ -44,6 +44,11 @@ class HudMixin:
         self.act_emissive.setChecked(self.emissive_on)
         self.act_emissive.setToolTip("Add the material's emissive map (lamps, screens, eyes) to the shaded look, unaffected by the lights")
         self.act_emissive.toggled.connect(self.set_emissive)
+        self.act_vtint = QAction("Vertex colours on textured parts", self, checkable=True)
+        self.act_vtint.setChecked(self.vertex_tint)
+        self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
+                                  "vertex colours that make them look dark, so they are off by default.")
+        self.act_vtint.toggled.connect(self.set_vertex_tint)
         self.m_emissive = QMenu("Emissive strength", self)
         egroup = QActionGroup(self.m_emissive)
         for name, k in EMISSIVE_STRENGTHS:
@@ -163,6 +168,7 @@ class HudMixin:
             menu.addAction(a)
         menu.addAction(self.act_emissive)
         menu.addMenu(self.m_emissive)
+        menu.addAction(self.act_vtint)
         menu.addSeparator()
         menu.addAction(self.act_split)
         menu.addMenu(self.m_split_style)

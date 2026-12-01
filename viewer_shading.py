@@ -255,6 +255,28 @@ class ShadingMixin:
             cutout_attach(a)
         self.rw.Render()
 
+    def _has_vertex_tint(self) -> bool:
+        return any(getattr(a, "_vcol", False) for a in self.actors)
+
+    def _apply_vertex_tint(self):
+        """Show or hide the vertex colours of parts that also have a colour map (glTF COLOR_0 multiplied into the texture)."""
+        for a in self.actors:
+            if getattr(a, "_vcol", False):
+                m = a.GetMapper()
+                if m is not None:
+                    m.SetScalarVisibility(bool(self.vertex_tint))
+
+    def set_vertex_tint(self, on: bool):
+        self.vertex_tint = bool(on)
+        self.settings.setValue("vertex_tint", "true" if on else "false")
+        if self.actors and not self._has_vertex_tint():
+            self.message.emit("This model has no vertex colours on textured parts")
+            return
+        self.message.emit("Vertex colours on textured parts: on (multiplied into the colour map)" if on
+                          else "Vertex colours on textured parts: off (the colour map alone)")
+        self._apply_vertex_tint()
+        self.rw.Render()
+
     def set_emissive(self, on: bool):
         self.emissive_on = bool(on)
         self.settings.setValue("emissive_on", "true" if on else "false")

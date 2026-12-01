@@ -1340,8 +1340,9 @@ class _Transp:
         # The alpha only counts when a real share of texels is affected; otherwise it is ignored, as glTF's OPAQUE mode does.
         self.stray_alpha = bool(self.layers) and not any(
             o.size and float(np.mean(o < 250)) >= ALPHA_SIGNIFICANT for _a, _w, _v, o in self.layers)
-        if self.stray_alpha and self.opacity >= 0.99 and not self.force_translucent:
-            was_translucent = False
+        if self.stray_alpha and self.opacity >= 0.99:
+            was_translucent = False                   # a 'blend' material whose alpha is all 1 needs no blending, and blending
+            self.force_translucent = False            # it only drops depth writes (the parts show through each other)
         self.has_effect = (self.opacity < 0.99 or self.force_translucent or was_translucent
                            or any(o.size and float(np.mean(o < 250)) >= ALPHA_SIGNIFICANT
                                   for _a, _w, _v, o in self.layers))
@@ -1614,7 +1615,10 @@ def attach_mtl_material(a, mat: dict, cache: dict) -> list:
             key = (maps[role], "tex")
             if key not in cache:
                 cache[key] = _rows_to_texture(arr)
-            prop.SetTexture(name, cache[key])
+            if role == "emissive":
+                attach_emissive_map(a, cache[key])      # VTK takes an emissive map only while it is flagged sRGB
+            else:
+                prop.SetTexture(name, cache[key])
             done.append(role)
             if role == "normal":
                 ensure_tangents(a)
@@ -1860,6 +1864,9 @@ def _import_actors(path: str, ext: str) -> list:
                       id(tex) if tex is not None else 0)
             if a.GetTexture() is None:
                 _apply_color_mode(m, ds)
+            elif m.GetScalarVisibility() and _color_array(ds)[0] is not None:
+                a._vcol = True                    # glTF multiplies COLOR_0 into the colour map; often stray or baked shading
+                m.ScalarVisibilityOff()           # off by default (the viewer's Look menu can turn it on)
             _prepare_transparency(a, ds, shared_alpha)
             out.append(a)
     if ext == ".obj":
