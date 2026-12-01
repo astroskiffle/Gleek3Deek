@@ -745,6 +745,17 @@ def _orm_from_sources(src: dict, cache: dict):
     return orm
 
 
+def _material_emissive_color(mat):
+    """The material's emissive colour when it is not black, else None."""
+    try:
+        v = np.asarray(mat.get("COLOR_EMISSIVE"), dtype=np.float32).ravel()
+        if v.size >= 3 and float(v[:3].max()) > 0.0:
+            return tuple(float(x) for x in np.clip(v[:3], 0.0, 1.0))
+    except Exception:
+        pass
+    return None
+
+
 def _material_opacity(mat) -> float:
     """The material's overall opacity (Assimp OPACITY, 1 when absent or unreadable)."""
     try:
@@ -852,6 +863,7 @@ def _assimp_py_meshes(path: str) -> list:
                     "shininess": (mat.get("SHININESS") if mat is not None and hasattr(mat, "get") else None),
                     "pbr_src": pbr_map_sources(mat, mdir) if mat is not None else None,
                     "texture": _material_texture(mat, mdir) if (mat is not None and has_uv) else None,
+                    "emissive_color": _material_emissive_color(mat) if mat is not None else None,
                     "emissive": (_material_texture(mat, mdir, ASSIMP_EMISSIVE_TYPES)
                                  if (mat is not None and has_uv) else None),
                     "mat": mi if mat is not None else -1,
@@ -933,6 +945,8 @@ def _assimp_actors(path: str) -> list:
         m = a.GetMapper()
         if tint:
             _assimp_pbr(a, info, cache)
+            if info.get("emissive_color") and not info.get("emissive"):
+                a._emis_flat = info["emissive_color"]        # FBX EmissiveColor with no map
         ep = info.get("emissive")
         if ep:                                    # the glow map (FBX 'EmissiveColor', Collada/3DS 'emission' maps)
             try:
@@ -1244,10 +1258,14 @@ def detect_cutout(alpha) -> bool:
 def emissive_expr(a):
     """GLSL for one actor's emissive colour (its emissive map times the emissive factor), or None when it has none.
     glTF's factor is zero unless the material sets it, so a map with factor 0 does not glow. Only a map is used: a flat
-    emissive colour without a map cannot be told apart from VTK's default of white."""
+    emissive colour without a map cannot be told apart from VTK's default of white, so a flat colour counts only when the
+    loader found it in the file and recorded it on the actor as `_emis_flat` (glTF emissiveFactor, FBX EmissiveColor)."""
     try:
         p = a.GetProperty()
+        flat = getattr(a, "_emis_flat", None)
         if p.GetTexture("emissiveTex") is None:
+            if flat and max(flat) > 0.0:                   # a plain emissive colour: the whole part glows in it
+                return f"vec3({flat[0]:.4f}, {flat[1]:.4f}, {flat[2]:.4f})"
             return None
         pd = _mapper_data(a.GetMapper())
         if pd is None or pd.GetPointData().GetTCoords() is None:
@@ -1723,6 +1741,60 @@ def _drop_dummy_uvs(ds) -> None:
         pass
 
 
+def gltf_primitive_materials(path: str) -> list:
+    """One entry per mesh primitive of a glTF/GLB, in scene order: {'color': base colour rgb, 'emissive': flat emissive rgb
+    or None}. 'emissive' is set only for a material whose emissive colour is not black and has no emissive map: VTK's
+    importer drops that colour (it only keeps the factor together with a map), so it is read here. Empty on any problem."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+            f.seek(0)
+            if head == b"glTF":
+                f.seek(12)
+                ln, _typ = struct.unpack("<II", f.read(8))
+                doc = json.loads(f.read(ln).decode("utf-8"))
+            else:
+                doc = json.load(f)
+        mats, meshes, nodes = doc.get("materials", []), doc.get("meshes", []), doc.get("nodes", [])
+        scenes = doc.get("scenes") or []
+        roots = (scenes[doc.get("scene", 0)].get("nodes", []) if scenes else
+                 [i for i in range(len(nodes)) if not any(i in n.get("children", []) for n in nodes)])
+        order, stack = [], list(reversed(roots))
+        while stack:
+            i = stack.pop()
+            n = nodes[i]
+            if "mesh" in n:
+                order += [pr.get("material") for pr in meshes[n["mesh"]].get("primitives", [])]
+            stack += list(reversed(n.get("children", [])))
+        out = []
+        for mi in order:
+            m = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else {}
+            col = [float(x) for x in (m.get("pbrMetallicRoughness", {}).get("baseColorFactor") or [1, 1, 1, 1])[:3]]
+            em = None
+            f = m.get("emissiveFactor")
+            if f and m.get("emissiveTexture") is None and max(float(x) for x in f) > 0.0:
+                k = float((m.get("extensions", {}).get("KHR_materials_emissive_strength") or {}).get("emissiveStrength", 1.0))
+                em = tuple(min(max(float(x) * k, 0.0), 1.0) for x in f[:3])
+            out.append({"color": tuple(col), "emissive": em})
+        return out
+    except Exception:
+        return []
+
+
+def match_flat_emissive(color, prims: list, index: int):
+    """The flat emissive colour for the importer's actor number `index` whose base colour is `color`: by base colour when that
+    is enough to tell the materials apart, otherwise by position when the actor and primitive lists line up."""
+    if not prims:
+        return None
+    sig = tuple(round(float(c), 3) for c in color)
+    same = [p for p in prims if tuple(round(c, 3) for c in p["color"]) == sig]
+    if same and all(p["emissive"] == same[0]["emissive"] for p in same):
+        return same[0]["emissive"]
+    if 0 <= index < len(prims) and tuple(round(c, 3) for c in prims[index]["color"]) == sig:
+        return prims[index]["emissive"]
+    return None
+
+
 def _import_actors(path: str, ext: str) -> list:
     rw = vtkRenderWindow()                        # never rendered: no GL context is created
     ren = vtkRenderer()
@@ -1760,6 +1832,7 @@ def _import_actors(path: str, ext: str) -> list:
     col.InitTraversal()
     found = [col.GetNextActor() for _ in range(col.GetNumberOfItems())]
     out, seen, shared_alpha = [], [], {}
+    gprims = gltf_primitive_materials(path) if ext in (".gltf", ".glb") else []
     for fi, a in enumerate(found):
         a._obj_out = fi                           # which importer output this actor came from
         ren.RemoveActor(a)
@@ -1776,6 +1849,10 @@ def _import_actors(path: str, ext: str) -> list:
             if ext in (".gltf", ".glb"):
                 mark_uv_v_down(ds)
             _phongify(a)
+            if gprims and a.GetProperty().GetTexture("emissiveTex") is None:
+                flat = match_flat_emissive(a.GetProperty().GetColor(), gprims, fi)
+                if flat:
+                    a._emis_flat = flat           # a plain emissive colour (a flame, an LED) with no map
             tex = a.GetTexture()
             if tex is not None:
                 seen.append(tex)                  # keep the wrapper alive so id() stays unique
