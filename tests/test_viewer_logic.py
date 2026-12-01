@@ -515,3 +515,33 @@ def test_emissive_is_a_view_channel_with_a_shader():
     from viewer_helpers import EMISSIVE_STRENGTHS, VIEW_SHADERS
     assert "emissive" in dict(VIEW_CHANNELS) and "emissive" in VIEW_SHADERS
     assert ("Normal", 1.0) in EMISSIVE_STRENGTHS
+
+
+# ---------- vertex colours on textured parts ----------------------------------------------------------------------
+def _with_vcol(v, flags):
+    v.actors = []
+    for f in flags:
+        a = MagicMock()
+        a._vcol = f
+        v.actors.append(a)
+    v.message = MagicMock()
+    v.settings = MagicMock()
+    v.rw = MagicMock()
+    return v
+
+
+@needs_stubs
+def test_vertex_colours_follow_the_switch_only_on_parts_that_have_them():
+    v = _with_vcol(make_viewer("Y"), [True, False])
+    v.set_vertex_tint(True)
+    v.actors[0].GetMapper().SetScalarVisibility.assert_called_with(True)
+    v.actors[1].GetMapper().SetScalarVisibility.assert_not_called()
+    v.set_vertex_tint(False)
+    v.actors[0].GetMapper().SetScalarVisibility.assert_called_with(False)
+
+
+@needs_stubs
+def test_the_vertex_colour_switch_says_so_when_no_part_has_any():
+    v = _with_vcol(make_viewer("Y"), [False, False])
+    v.set_vertex_tint(True)
+    assert "no vertex colours" in v.message.emit.call_args[0][0]
