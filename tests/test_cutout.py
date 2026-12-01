@@ -1,4 +1,6 @@
 """Cut-out textures (leaves, fences): which ones are drawn with hard edges, and how the actor is set up for it."""
+import types
+
 import numpy as np
 
 import formats
@@ -135,7 +137,7 @@ def test_parts_sharing_a_texture_all_see_its_true_alpha(monkeypatch):
     tex[:, 3] = 255
     tex[:30, 3] = 0                                         # a third of the texture is clear
     true_alpha = tex[:, 3].copy()
-    monkeypatch.setattr(formats.numpy_support, "vtk_to_numpy", lambda arr: tex)
+    monkeypatch.setattr(formats, "numpy_support", types.SimpleNamespace(vtk_to_numpy=lambda arr: tex))
     shared = {}
     first, second = object.__new__(formats._Transp), object.__new__(formats._Transp)
     for t in (first, second):
@@ -152,7 +154,7 @@ def test_different_textures_are_kept_apart(monkeypatch):
     a, b = np.zeros((50, 4), np.uint8), np.zeros((50, 4), np.uint8)
     a[:, 3], b[:, 3] = 255, 10
     shared, seen = {}, [a, b]
-    monkeypatch.setattr(formats.numpy_support, "vtk_to_numpy", lambda arr: seen[arr.n])
+    monkeypatch.setattr(formats, "numpy_support", types.SimpleNamespace(vtk_to_numpy=lambda arr: seen[arr.n]))
     t = object.__new__(formats._Transp)
     t._shared, t.layers = shared, []
     t._add(FakeArr(0), ())
