@@ -236,3 +236,23 @@ def test_separate_maps_are_packed_with_defaults_for_a_missing_one(monkeypatch):
     monkeypatch.setattr(formats, "_read_image_rows", lambda p: rough)
     orm = formats._orm_from_sources({"rough": "r.png", "metal": None, "mr": None}, {})
     assert orm[0, 0, 1] == 90 and orm[0, 0, 2] == 0 and orm[0, 0, 0] == 255
+
+
+def test_the_compare_pane_notices_a_change_of_emissive_glow_or_strength():
+    import types
+    from viewer_compare import CompareMixin
+
+    class Cam:
+        def GetParallelProjection(self):
+            return 0
+
+    def src(on, k):
+        return types.SimpleNamespace(
+            renderer=types.SimpleNamespace(GetActiveCamera=lambda: Cam()), custom={}, mode="surface", matcap_idx=0, env={},
+            bg_idx=0, settings=types.SimpleNamespace(value=lambda *a: ""), grid_on=False, edges_on=False, axes_on=False,
+            transparent=True, fov=30.0, info_on=False, emissive_on=on, emissive_strength=k)
+
+    base = CompareMixin._look_key(src(True, 1.0))
+    assert CompareMixin._look_key(src(False, 1.0)) != base
+    assert CompareMixin._look_key(src(True, 2.0)) != base
+    assert CompareMixin._look_key(src(True, 1.0)) == base
