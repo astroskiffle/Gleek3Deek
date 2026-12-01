@@ -541,6 +541,15 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 - **Options:** `--list` shows the cases, `--only a,b` runs some of them, `--ref DIR` and `--out DIR` choose the folders.
 - **Good to know:** the references belong to your graphics card and driver, so keep them on your machine and renew them after a driver update. Small differences are tolerated. It is a manual check; GitHub's test runners have no graphics card.
 
+## Memory check
+
+`memcheck.bat` opens models in the real viewer again and again, does the usual things to each one (the shading modes, the Photo Studio lighting, a screenshot) and measures how much memory the program holds after every round. It then does the same with gallery thumbnails. A program that frees what it no longer needs levels off after the first few rounds; one that keeps something grows steadily.
+
+- `memcheck.bat` uses the built-in test scene. `memcheck.bat C:\models\car.glb other.obj` uses your own models, and a folder works too. With several models, every round opens each one once, so the rounds are comparable; a folder with more than 12 models is cut to 12 evenly spaced ones (`--max-models N` changes that). Use a large model to make a leak easy to see.
+- **Options:** `--cycles N` (default 15 for one model, 7 for several; the first 3 are warm-up), `--limit MB` (growth per round that counts as a leak, default 3) and `--out DIR`.
+- **Result:** for each part it prints the memory at the start and end, the peak and the growth per round, marked STEADY or GROWING. The numbers are in `memcheck_out\memcheck_report.txt` and `.json`. The growth figure is the median slope between rounds, so a short spike does not count. A real leak keeps climbing when you add rounds; a cache fills once and then levels off.
+- Memory seen in Task Manager is higher than the program's own data (graphics drivers keep copies), so compare runs of the same check, not the absolute figure.
+
 ## Command-line mode
 
 Run an audit from a console, without opening the window. Give a model file or a folder; any option starting with `-` selects this mode (`python main.py ...` and `python cli.py ...` do the same thing).
@@ -660,6 +669,7 @@ Gleek3Deek/
 ├── turntable.py              # turntable steps, the GIF writer, the ffmpeg command, contact-sheet layout (no windows)
 ├── media_export.py           # turntable and contact-sheet dialogs and rendering loop
 ├── gpucheck.py               # the GPU check (gpucheck.bat): fixed test scene compared with saved pictures
+├── memcheck.py               # the memory check (memcheck.bat): opens models repeatedly and watches for steady growth
 ├── formats.py                # file loading: format list, importers, GLB fixes (no windows)
 ├── analysis.py               # texture audit, mesh checks, measurements, UV maths, LOD, export (no windows)
 ├── cli.py                    # command-line mode (read-only audit of a file or folder)
