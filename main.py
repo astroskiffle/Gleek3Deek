@@ -2322,6 +2322,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "render":
         from render_cli import run as render_run          # image output without the interface
         sys.exit(render_run(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "memcheck":
+        from memcheck import run as memcheck_run         # opens models again and again and watches whether memory keeps growing
+        sys.exit(memcheck_run(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "gpucheck":
         from gpucheck import run as gpucheck_run         # draws a test scene on your graphics card, compares with references
         sys.exit(gpucheck_run(sys.argv[2:]))
