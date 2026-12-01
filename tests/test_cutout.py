@@ -160,3 +160,16 @@ def test_different_textures_are_kept_apart(monkeypatch):
     t._add(FakeArr(0), ())
     t._add(FakeArr(1), ())
     assert t.layers[0][3][0] == 255 and t.layers[1][3][0] == 10
+
+
+def test_stray_alpha_is_ignored_so_solid_parts_are_not_blended():
+    """Lantern.glb: a handful of texels dip below 255, which must not make the wood and chain see-through."""
+    a = Actor()
+    t = _tr(False)
+    t.force_translucent, t.stray_alpha, t.has_effect = False, True, False
+    t.apply(a, solid=False)
+    assert a.opaque and not a.translucent and a._cutout is False
+
+
+def test_the_alpha_share_that_counts_is_small_but_not_zero():
+    assert 0 < formats.ALPHA_SIGNIFICANT <= 0.05

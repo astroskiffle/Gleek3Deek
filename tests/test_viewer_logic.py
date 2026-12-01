@@ -429,3 +429,89 @@ def test_an_unknown_view_name_means_front():
     v.set_view("nonsense")
     d = np.array(v.cam.pos) - np.array(v.cam.fp)
     assert np.allclose(d / np.linalg.norm(d), [0.0, 0.0, 1.0], atol=1e-9)
+
+
+# ---------- emissive glow -----------------------------------------------------------------------------------------
+def _with_emissive(v, has=True):
+    v.actors = [MagicMock(), MagicMock()]
+    v._has_emissive = lambda: has
+    v.message = MagicMock()
+    v._emissive_refresh = MagicMock()
+    return v
+
+
+@needs_stubs
+def test_the_glow_is_only_added_in_the_shaded_look():
+    v = _with_emissive(make_viewer("Y"))
+    v.emissive_on, v.emissive_strength, v._emis_broken = True, 2.0, False
+    for mode, k in (("surface", 2.0), ("wire", 0.0), ("points", 0.0), ("matcap", 0.0), ("albedo", 0.0), ("normals", 0.0)):
+        v._emissive_flags(mode)
+        assert all(a._emis_k == k and a._emis_only is False for a in v.actors), mode
+
+
+@needs_stubs
+def test_the_emissive_view_shows_the_map_alone():
+    v = _with_emissive(make_viewer("Y"))
+    v.emissive_on, v._emis_broken = True, False
+    v._emissive_flags("emissive")
+    assert all(a._emis_only is True and a._emis_k == 0.0 for a in v.actors)
+
+
+@needs_stubs
+def test_switching_the_glow_off_removes_it():
+    v = _with_emissive(make_viewer("Y"))
+    v.emissive_on, v._emis_broken = False, False
+    v._emissive_flags("surface")
+    assert all(a._emis_k == 0.0 for a in v.actors)
+
+
+@needs_stubs
+def test_a_rejected_emissive_shader_leaves_the_glow_out_everywhere():
+    v = _with_emissive(make_viewer("Y"))
+    v.emissive_on, v._emis_broken = True, True
+    for mode in ("surface", "emissive"):
+        v._emissive_flags(mode)
+        assert all(a._emis_k == 0.0 and a._emis_only is False for a in v.actors)
+
+
+@needs_stubs
+def test_the_emissive_view_is_refused_for_a_model_without_a_map():
+    v = _with_emissive(make_viewer("Y"), has=False)
+    v.set_mode = MagicMock()
+    v.set_view_channel("emissive")
+    v.set_mode.assert_not_called()
+    v.message.emit.assert_called()
+
+
+@needs_stubs
+def test_the_view_cycle_skips_the_emissive_stop_without_a_map():
+    v = _with_emissive(make_viewer("Y"), has=False)
+    v.set_mode = MagicMock()
+    v.mode = "normals"
+    v.cycle_view_channel()
+    assert v.set_mode.call_args[0][0] == "surface"
+    v2 = _with_emissive(make_viewer("Y"), has=True)
+    v2.set_mode = MagicMock()
+    v2.mode = "normals"
+    v2.cycle_view_channel()
+    assert v2.set_mode.call_args[0][0] == "emissive"
+
+
+@needs_stubs
+def test_set_emissive_and_strength_are_remembered():
+    v = _with_emissive(make_viewer("Y"))
+    v.settings = MagicMock()
+    v.set_emissive(False)
+    assert v.emissive_on is False
+    v.settings.setValue.assert_any_call("emissive_on", "false")
+    v.set_emissive_strength(4.0)
+    assert v.emissive_strength == 4.0
+    v.settings.setValue.assert_any_call("emissive_strength", 4.0)
+
+
+@needs_stubs
+def test_emissive_is_a_view_channel_with_a_shader():
+    from panels import VIEW_CHANNELS
+    from viewer_helpers import EMISSIVE_STRENGTHS, VIEW_SHADERS
+    assert "emissive" in dict(VIEW_CHANNELS) and "emissive" in VIEW_SHADERS
+    assert ("Normal", 1.0) in EMISSIVE_STRENGTHS
