@@ -256,3 +256,65 @@ def test_the_compare_pane_notices_a_change_of_emissive_glow_or_strength():
     assert CompareMixin._look_key(src(False, 1.0)) != base
     assert CompareMixin._look_key(src(True, 2.0)) != base
     assert CompareMixin._look_key(src(True, 1.0)) == base
+
+
+# ---- a plain emissive colour with no map (a flame, an LED) -------------------------------------------------------------------
+def test_a_flat_emissive_colour_glows_only_when_the_loader_recorded_it():
+    a = Actor(tex=False)
+    assert emissive_expr(a) is None                       # VTK's default white is not a real colour
+    a._emis_flat = (1.0, 1.0, 0.35)
+    assert "vec3(1.0000, 1.0000, 0.3500)" in emissive_expr(a)
+    a._emis_flat = (0.0, 0.0, 0.0)
+    assert emissive_expr(a) is None
+
+
+def _write_gltf(tmp_path, doc):
+    import json
+    p = tmp_path / "m.gltf"
+    p.write_text(json.dumps(doc))
+    return str(p)
+
+
+LANTERN = {
+    "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"children": [1, 2, 3]}, {"mesh": 0}, {"mesh": 1}, {"mesh": 2}],
+    "meshes": [{"primitives": [{"material": 0}]}, {"primitives": [{"material": 1}]}, {"primitives": [{"material": 2}]}],
+    "materials": [
+        {"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1]}},
+        {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 1]}, "emissiveFactor": [1, 1, 0.35]},
+        {"pbrMetallicRoughness": {"baseColorFactor": [0.77, 0.77, 0.77, 0]}}],
+}
+
+
+def test_gltf_flat_emissive_is_read_per_primitive_in_scene_order(tmp_path):
+    prims = formats.gltf_primitive_materials(_write_gltf(tmp_path, LANTERN))
+    assert [p["emissive"] for p in prims] == [None, (1.0, 1.0, 0.35), None]
+
+
+def test_a_material_with_an_emissive_map_is_not_treated_as_flat(tmp_path):
+    doc = {**LANTERN, "materials": [{"emissiveFactor": [1, 1, 1], "emissiveTexture": {"index": 0}}] + LANTERN["materials"][1:]}
+    assert formats.gltf_primitive_materials(_write_gltf(tmp_path, doc))[0]["emissive"] is None
+
+
+def test_emissive_strength_extension_scales_the_colour(tmp_path):
+    doc = {**LANTERN, "materials": [LANTERN["materials"][0], {"emissiveFactor": [0.5, 0.25, 0.0],
+           "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 2.0}}}, LANTERN["materials"][2]]}
+    assert formats.gltf_primitive_materials(_write_gltf(tmp_path, doc))[1]["emissive"] == (1.0, 0.5, 0.0)
+
+
+def test_actors_are_matched_to_primitives_by_base_colour(tmp_path):
+    prims = formats.gltf_primitive_materials(_write_gltf(tmp_path, LANTERN))
+    assert formats.match_flat_emissive((0.0, 0.0, 0.0), prims, 7) == (1.0, 1.0, 0.35)     # whatever order the importer used
+    assert formats.match_flat_emissive((1.0, 1.0, 1.0), prims, 0) is None
+    assert formats.match_flat_emissive((0.5, 0.5, 0.5), prims, 5) is None
+
+
+def test_two_materials_of_one_colour_fall_back_to_position():
+    prims = [{"color": (0.5, 0.5, 0.5), "emissive": None}, {"color": (0.5, 0.5, 0.5), "emissive": (1.0, 0.0, 0.0)}]
+    assert formats.match_flat_emissive((0.5, 0.5, 0.5), prims, 1) == (1.0, 0.0, 0.0)
+    assert formats.match_flat_emissive((0.5, 0.5, 0.5), prims, 0) is None
+
+
+def test_assimp_emissive_colour_is_read_when_not_black():
+    assert formats._material_emissive_color({"COLOR_EMISSIVE": [1.0, 1.0, 0.35]}) == (1.0, 1.0, 0.3499999940395355)
+    assert formats._material_emissive_color({"COLOR_EMISSIVE": [0.0, 0.0, 0.0]}) is None
+    assert formats._material_emissive_color({}) is None
