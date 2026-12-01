@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QToolButton
 from environment import ENV_BUILTIN_PRESETS
-from viewer_helpers import BACKGROUNDS, ORBIT_SPEEDS, VIEW_LABELS
+from viewer_helpers import BACKGROUNDS, EMISSIVE_STRENGTHS, ORBIT_SPEEDS, VIEW_LABELS
 
 
 class HudMixin:
@@ -40,6 +40,18 @@ class HudMixin:
         self.act_transp = QAction("Respect transparency\tT", self, checkable=True)
         self.act_transp.setChecked(self.transparent)
         self.act_transp.toggled.connect(self.set_transparency)
+        self.act_emissive = QAction("Emissive glow", self, checkable=True)
+        self.act_emissive.setChecked(self.emissive_on)
+        self.act_emissive.setToolTip("Add the material's emissive map (lamps, screens, eyes) to the shaded look, unaffected by the lights")
+        self.act_emissive.toggled.connect(self.set_emissive)
+        self.m_emissive = QMenu("Emissive strength", self)
+        egroup = QActionGroup(self.m_emissive)
+        for name, k in EMISSIVE_STRENGTHS:
+            ea = QAction(name, self.m_emissive, checkable=True)
+            ea.setChecked(abs(k - self.emissive_strength) < 1e-6)
+            ea.triggered.connect(lambda _=False, k=k: self.set_emissive_strength(k))
+            egroup.addAction(ea)
+            self.m_emissive.addAction(ea)
 
         self.m_views = QMenu("Standard views", self)
         for key, label in VIEW_LABELS:
@@ -149,6 +161,8 @@ class HudMixin:
         """How the model is drawn and lit."""
         for a in (self.act_transp, self.act_edges):
             menu.addAction(a)
+        menu.addAction(self.act_emissive)
+        menu.addMenu(self.m_emissive)
         menu.addSeparator()
         menu.addAction(self.act_split)
         menu.addMenu(self.m_split_style)

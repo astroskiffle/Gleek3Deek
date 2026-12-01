@@ -210,6 +210,7 @@ class ThumbnailManager(QObject):
         self.transparent = True                  # thumbnails show the material's own transparency
         self._env = None                         # the shared ThumbEnv, built on the first thumbnail
         self._studio_broken = False              # the GPU rejected the shader: plain thumbnails from now on
+        self._post_broken = False                # the GPU rejected the cut-out or emissive step: thumbnails without them
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._render_one)
@@ -229,7 +230,8 @@ class ThumbnailManager(QObject):
         self._env = None
 
     def _look(self) -> str:
-        return look_signature(self.studio and not self._studio_broken, self.pano_path) + ("|transp" if self.transparent else "")
+        return (look_signature(self.studio and not self._studio_broken, self.pano_path) + ("|transp" if self.transparent else "")
+                + ("|plainfx" if self._post_broken else "|fx"))
 
     def request_batch(self, paths: list[str]):
         self.gen += 1                         # invalidates everything in flight
@@ -383,6 +385,16 @@ class ThumbnailManager(QObject):
             self._release_env()
             return False
 
+    def _post_flags(self, actors):
+        """Hard edges for cut-out textures and the emissive glow, in every thumbnail, unless the GPU rejected them."""
+        for a in actors:
+            if self._post_broken:
+                a._cutout, a._emis_k = False, 0.0
+            else:
+                a._emis_k = 1.0
+            a._emis_only = False
+            cutout_attach(a)
+
     def _render(self, actors, up: str = "Y") -> QImage:
         self._ensure_window()
         ren, rw = self._ren, self._rw
@@ -398,17 +410,22 @@ class ThumbnailManager(QObject):
             iso_camera(ren, up)
             ren.GetActiveCamera().Zoom(1.1)
             studio = self._studio_look(ren, actors, up)
-            for a in actors:
-                cutout_attach(a)                  # leaves and fences keep their hard edges, with or without studio lighting
-            pos = _log_size()
-            rw.Render()
-            if studio and _shader_error_since(pos):          # the GPU rejected the shader: plain from now on
-                self._studio_broken = True
-                self._env.release(ren, actors)
-                self._env = None
-                for a in actors:
-                    cutout_attach(a)
+            self._post_flags(actors)
+            for _attempt in range(3):             # a rejected shader is dropped, the studio look first, then the extras
+                pos = _log_size()
                 rw.Render()
+                if not _shader_error_since(pos):
+                    break
+                if studio:                        # the GPU rejected the studio shader: plain from now on
+                    self._studio_broken = True
+                    self._env.release(ren, actors)
+                    self._env = None
+                    studio = False
+                elif not self._post_broken and any(getattr(a, "_cutout", False) or getattr(a, "_emis_k", 0) for a in actors):
+                    self._post_broken = True      # the cut-out or emissive step was rejected: leave them out
+                else:
+                    break
+                self._post_flags(actors)
             w2i = vtkWindowToImageFilter()
             w2i.SetInput(rw)
             w2i.SetInputBufferTypeToRGB()

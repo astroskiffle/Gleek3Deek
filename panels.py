@@ -471,7 +471,7 @@ class ScenePanel(QWidget):
 
 
 VIEW_CHANNELS = [("surface", "Shaded"), ("albedo", "Albedo (no lighting)"),
-                 ("normals", "Normals (red = back faces)")]
+                 ("normals", "Normals (red = back faces)"), ("emissive", "Emissive (glow map)")]
 
 
 def _rgb_to_qimage(rgb: np.ndarray) -> QImage:

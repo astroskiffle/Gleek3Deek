@@ -98,6 +98,9 @@ def matte_rgba(on_black: np.ndarray, on_white: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # Fragment-shader bodies for the 'Light::Impl' slot. Literals only, no uniforms.
 VIEW_SHADERS = {
+    "emissive": """
+  fragOutput0 = vec4(0.0, 0.0, 0.0, opacity);
+""",                  # the map itself is drawn after the texture step (cutout_attach)
     "albedo": """
   fragOutput0 = vec4(clamp(diffuseColor, 0.0, 1.0), opacity);
 """,
@@ -123,6 +126,14 @@ CUSTOM_BG = len(BACKGROUNDS)
 
 
 ORBIT_SPEEDS = [("Slow", 12.0), ("Medium", 30.0), ("Fast", 60.0)]   # degrees per second
+EMISSIVE_STRENGTHS = [("Half", 0.5), ("Normal", 1.0), ("Double", 2.0), ("Four times", 4.0)]   # glow added to the lit look
+
+
+def _setting_float(settings, key: str, default: float) -> float:
+    try:
+        return float(settings.value(key, default))
+    except (TypeError, ValueError):
+        return default
 
 
 VIEW_LABELS = [("front", "Front\t1"), ("back", "Back\t2"), ("right", "Right\t3"),

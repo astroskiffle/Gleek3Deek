@@ -673,6 +673,87 @@ def _faces_array(idx) -> np.ndarray:
     return np.array(tris, dtype=np.int64).reshape(-1, 3)
 
 
+ASSIMP_ROUGH_TYPES = (7, 16)                  # aiTextureType_SHININESS (FBX ShininessExponent), DIFFUSE_ROUGHNESS
+ASSIMP_METAL_TYPES = (15,)                    # aiTextureType_METALNESS
+_MR_SUFFIX = re.compile(r"[_\- ](roughness|rough|metallic|metalness|metal)$", re.I)
+
+
+def _texture_names(mat, kinds) -> list:
+    tex = mat.get("TEXTURES") if hasattr(mat, "get") else None
+    out = []
+    if isinstance(tex, dict):
+        for k in tuple(kinds) + tuple(str(x) for x in kinds):
+            lst = tex.get(k)
+            for name in (lst if isinstance(lst, (list, tuple)) else ([lst] if lst else [])):
+                if isinstance(name, str) and not name.startswith("*"):
+                    out.append(name)
+    return out
+
+
+def pbr_map_sources(mat, mdir: str) -> dict:
+    """Where a material's roughness and metallic data is: separate files ('rough', 'metal') when they exist, otherwise the
+    packed map of the same name without the _roughness / _metallic ending ('mr': green roughness, blue metallic, as in
+    glTF), which is what an exporter leaves next to a model whose FBX still names the separate files."""
+    rough = _material_texture(mat, mdir, ASSIMP_ROUGH_TYPES)
+    metal = _material_texture(mat, mdir, ASSIMP_METAL_TYPES)
+    packed = None
+    if not rough and not metal:
+        for name in _texture_names(mat, ASSIMP_ROUGH_TYPES + ASSIMP_METAL_TYPES):
+            base = name.replace("\\", "/")
+            folder, stem = os.path.split(os.path.splitext(base)[0])
+            stem = _MR_SUFFIX.sub("", stem)
+            for ext in (".jpg", ".jpeg", ".png", ".tga", ".tif", ".tiff"):
+                cand = os.path.join(mdir, folder, stem + ext)
+                if os.path.isfile(cand):
+                    packed = cand
+                    break
+            if packed:
+                break
+    return {"rough": rough, "metal": metal, "mr": packed}
+
+
+def roughness_from_shininess(shininess) -> float:
+    """A Phong/Blinn exponent (FBX 'Shininess') as a GGX roughness: 0 is fully rough, large exponents are smooth."""
+    try:
+        n = max(float(shininess), 0.0)
+    except Exception:
+        return 1.0
+    return float(min(max((2.0 / (n + 2.0)) ** 0.5, 0.0), 1.0))
+
+
+def _orm_from_sources(src: dict, cache: dict):
+    """The packed occlusion/roughness/metallic image (H, W, 3 uint8) for pbr_map_sources(), or None."""
+    def load(p):
+        if ("rows", p) not in cache:
+            cache[("rows", p)] = _read_image_rows(p)
+        return cache[("rows", p)]
+    if src.get("mr"):
+        arr = load(src["mr"])
+        if arr is not None and arr.shape[2] >= 3:
+            return np.ascontiguousarray(arr[:, :, :3])
+        return None
+    rough = load(src["rough"]) if src.get("rough") else None
+    metal = load(src["metal"]) if src.get("metal") else None
+    if rough is None and metal is None:
+        return None
+    h = max(x.shape[0] for x in (rough, metal) if x is not None)
+    w = max(x.shape[1] for x in (rough, metal) if x is not None)
+    orm = np.empty((h, w, 3), np.uint8)
+    orm[:, :, 0] = 255
+    orm[:, :, 1] = 255 if rough is None else _resize_nn(_channel(rough, 0), h, w)
+    orm[:, :, 2] = 0 if metal is None else _resize_nn(_channel(metal, 0), h, w)
+    return orm
+
+
+def _material_opacity(mat) -> float:
+    """The material's overall opacity (Assimp OPACITY, 1 when absent or unreadable)."""
+    try:
+        v = float(mat.get("OPACITY"))
+        return min(max(v, 0.0), 1.0) if v == v else 1.0
+    except Exception:
+        return 1.0
+
+
 def _material_color(mat):
     if not hasattr(mat, "items"):
         return None
@@ -688,11 +769,15 @@ def _material_color(mat):
     return None
 
 
-def _material_texture(mat, mdir: str):
+ASSIMP_EMISSIVE_TYPES = (4, 14)               # aiTextureType_EMISSIVE, aiTextureType_EMISSION_COLOR
+
+
+def _material_texture(mat, mdir: str, kinds=(1, 12)):
+    """The file of a material's texture of the given Assimp texture types (default: colour map), or None."""
     tex = mat.get("TEXTURES") if hasattr(mat, "get") else None
     if not isinstance(tex, dict):
         return None
-    for k in (1, 12, "1", "12"):                  # aiTextureType DIFFUSE / BASE_COLOR
+    for k in tuple(kinds) + tuple(str(x) for x in kinds):    # aiTextureType DIFFUSE / BASE_COLOR
         lst = tex.get(k)
         if not lst:
             continue
@@ -746,6 +831,8 @@ def _assimp_py_meshes(path: str) -> list:
             tc = getattr(m, "texcoords", None)
             if tc is not None and len(tc):
                 t = np.asarray(tc[0], dtype=np.float32)
+                if t.ndim == 1 and n and t.size % n == 0 and t.size >= 2 * n:
+                    t = t.reshape(n, -1)              # a flat list of u, v[, w] per vertex
                 if t.ndim == 2 and t.shape[0] == n and t.shape[1] >= 2:
                     uv = numpy_support.numpy_to_vtk(np.ascontiguousarray(t[:, :2]), deep=True)
                     uv.SetName("TCoords")
@@ -761,7 +848,12 @@ def _assimp_py_meshes(path: str) -> list:
         mat = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else None
         out.append({"pd": pd,
                     "color": _material_color(mat) if mat is not None else None,
+                    "opacity": _material_opacity(mat) if mat is not None else 1.0,
+                    "shininess": (mat.get("SHININESS") if mat is not None and hasattr(mat, "get") else None),
+                    "pbr_src": pbr_map_sources(mat, mdir) if mat is not None else None,
                     "texture": _material_texture(mat, mdir) if (mat is not None and has_uv) else None,
+                    "emissive": (_material_texture(mat, mdir, ASSIMP_EMISSIVE_TYPES)
+                                 if (mat is not None and has_uv) else None),
                     "mat": mi if mat is not None else -1,
                     "name": str(getattr(m, "name", "") or "")})
     if not out:
@@ -782,14 +874,75 @@ def _make_texture(p: str):
     return t
 
 
+def attach_emissive_map(a, tex) -> bool:
+    """Give an actor an emissive map under the name a glTF import uses ('emissiveTex'), so the glow, the Emissive view and
+    the Textures panel treat every format alike. VTK only accepts an emissive map flagged sRGB when it is set, and the
+    viewer reads it as plain colour (like _phongify does for glTF), so the flag is switched off straight after."""
+    try:
+        p = a.GetProperty()
+        tex.UseSRGBColorSpaceOn()
+        p.SetTexture("emissiveTex", tex)
+        tex.UseSRGBColorSpaceOff()
+        try:
+            p.SetEmissiveFactor(1.0, 1.0, 1.0)
+        except Exception:
+            pass
+        return p.GetTexture("emissiveTex") is not None
+    except Exception:
+        return False
+
+
+def _assimp_transparency(a, info, shared_alpha):
+    """Record the material's opacity and texture alpha so 'Respect transparency' (T) works as it does for glTF: the part
+    starts solid and shows its real transparency when asked."""
+    try:
+        a.GetProperty().SetOpacity(float(info.get("opacity", 1.0)))
+        _prepare_transparency(a, _mapper_data(a.GetMapper()), shared_alpha)
+    except Exception:
+        pass
+
+
+def _assimp_pbr(a, info, cache):
+    """Give an FBX part the roughness and metallic values a glTF part has: from its maps (separate files, or the packed
+    map beside them) or, with none, from its shininess, so a plain floor is rough and does not mirror the sky."""
+    try:
+        src = info.get("pbr_src") or {}
+        orm = _orm_from_sources(src, cache) if any(src.values()) else None
+        if orm is not None:
+            key = ("orm", src.get("mr") or (src.get("rough"), src.get("metal")))
+            if key not in cache:
+                cache[key] = _rows_to_texture(orm)
+            a.GetProperty().SetTexture("materialTex", cache[key])
+            samp = orm.reshape(-1, 3)[::max(1, orm.shape[0] * orm.shape[1] // 65536)].astype(np.float32) / 255.0
+            a._pbr = (float(samp[:, 2].mean()), float(samp[:, 1].mean()))
+            a._pbr_map = (1.0, 1.0)                # the factors are already inside the map
+        else:
+            a._pbr = (0.0, roughness_from_shininess(info.get("shininess")))
+    except Exception:
+        pass
+
+
 def _assimp_actors(path: str) -> list:
-    cache, actors = {}, []
+    cache, actors, shared_alpha = {}, [], {}
+    tint = asset_ext(path) == ".fbx"             # an FBX diffuse colour multiplies its colour map (a dark glass over a white mask)
     for info in _assimp_py_meshes(path):
         a = make_actor(info["pd"])
         if info.get("mat", -1) >= 0:
             a._mat = ("assimp", info["mat"])
         a._name = info.get("name", "")
         m = a.GetMapper()
+        if tint:
+            _assimp_pbr(a, info, cache)
+        ep = info.get("emissive")
+        if ep:                                    # the glow map (FBX 'EmissiveColor', Collada/3DS 'emission' maps)
+            try:
+                key = (ep, "emissive")
+                if key not in cache:
+                    cache[key] = _make_texture(ep)
+                if cache[key] is not None:
+                    attach_emissive_map(a, cache[key])
+            except Exception:
+                pass
         tp = info["texture"]
         if tp:
             if tp not in cache:
@@ -800,11 +953,13 @@ def _assimp_actors(path: str) -> list:
             if cache[tp] is not None:
                 a.SetTexture(cache[tp])
                 m.ScalarVisibilityOff()
-                a.GetProperty().SetColor(1, 1, 1)
+                a.GetProperty().SetColor(*(info["color"] if (tint and info["color"]) else (1, 1, 1)))
+                _assimp_transparency(a, info, shared_alpha)
                 actors.append(a)
                 continue
         if not m.GetScalarVisibility() and info["color"]:
             a.GetProperty().SetColor(*info["color"])
+        _assimp_transparency(a, info, shared_alpha)
         actors.append(a)
     return actors
 
@@ -1050,6 +1205,12 @@ def _phongify(a: vtkActor):
                 a._pbr_map = (float(p.GetMetallic()), float(p.GetRoughness()))
             except Exception:
                 pass
+        etex = p.GetTexture("emissiveTex")
+        if etex is not None:
+            try:                                      # read as plain colour, like the albedo below (the viewer adds it as it is)
+                etex.UseSRGBColorSpaceOff()
+            except Exception:
+                pass
         tex = p.GetTexture("albedoTex")
         if tex is not None:
             try:                                      # glTF colour maps are flagged sRGB for VTK's own PBR, which converts
@@ -1063,6 +1224,7 @@ def _phongify(a: vtkActor):
 
 
 CUTOUT_THRESHOLD = 0.5                       # glTF's default alpha cut-off for 'MASK' materials
+ALPHA_SIGNIFICANT = 0.01                # share of texels below alpha 250 before a texture counts as transparent
 CUTOUT_SLOT = "//VTK::Picking::Impl"      # after VTK has multiplied in the texture, so fragOutput0.a is the texture's alpha
 
 
@@ -1079,16 +1241,49 @@ def detect_cutout(alpha) -> bool:
     return binary >= 0.85 and 0.01 <= clear <= 0.95
 
 
+def emissive_expr(a):
+    """GLSL for one actor's emissive colour (its emissive map times the emissive factor), or None when it has none.
+    glTF's factor is zero unless the material sets it, so a map with factor 0 does not glow. Only a map is used: a flat
+    emissive colour without a map cannot be told apart from VTK's default of white."""
+    try:
+        p = a.GetProperty()
+        if p.GetTexture("emissiveTex") is None:
+            return None
+        pd = _mapper_data(a.GetMapper())
+        if pd is None or pd.GetPointData().GetTCoords() is None:
+            return None
+        try:
+            f = [float(v) for v in p.GetEmissiveFactor()]
+        except Exception:
+            f = [1.0, 1.0, 1.0]
+        if max(f) <= 0.0:
+            return None
+        return f"(texture(emissiveTex, tcoordVCVSOutput).rgb * vec3({f[0]:.4f}, {f[1]:.4f}, {f[2]:.4f}))"
+    except Exception:
+        return None
+
+
 def cutout_attach(a) -> None:
-    """Give an actor the cut-out test (or take it away) to match its `_cutout` flag. The test reads the finished fragment
-    alpha, after VTK has applied the texture, so it needs no texture name; it keeps VTK's own code for the slot and leaves
-    every other shader replacement alone, so it works with the lighting, MatCap and view shaders alike."""
+    """Set the actor's tests and additions that come after VTK has applied its texture, from its flags: `_cutout` (drop
+    clear texels, see detect_cutout), `_emis_k` (add the emissive map times this strength: the glow of lamps, screens, eyes)
+    and `_emis_only` (show only the emissive map). They share one shader slot, so they are composed together. The code
+    reads the finished fragment, needs no texture name of its own, keeps VTK's own code for the slot and leaves every other
+    shader replacement alone, so it works with the lighting, MatCap and view shaders alike."""
     try:
         sp = a.GetShaderProperty()
+        parts = []
         if getattr(a, "_cutout", False):
-            sp.AddFragmentShaderReplacement(
-                CUTOUT_SLOT, True,
-                f"  if (fragOutput0.a < {CUTOUT_THRESHOLD:.3f}) discard;\n" + CUTOUT_SLOT + "\n", False)
+            parts.append(f"  if (fragOutput0.a < {CUTOUT_THRESHOLD:.3f}) discard;\n")
+        k = float(getattr(a, "_emis_k", 0.0) or 0.0)
+        only = bool(getattr(a, "_emis_only", False))
+        if k > 0.0 or only:
+            expr = emissive_expr(a)
+            if only:
+                parts.append(f"  fragOutput0.rgb = clamp({expr or 'vec3(0.0)'}, 0.0, 1.0);\n")
+            elif expr:
+                parts.append(f"  fragOutput0.rgb = clamp(fragOutput0.rgb + {expr} * {k:.4f}, 0.0, 1.0);\n")
+        if parts:
+            sp.AddFragmentShaderReplacement(CUTOUT_SLOT, True, "".join(parts) + CUTOUT_SLOT + "\n", False)
         else:
             sp.ClearFragmentShaderReplacement(CUTOUT_SLOT, True)
     except Exception:
@@ -1122,8 +1317,16 @@ class _Transp:
                     self.cutout = detect_cutout(self.layers[0][3])
         arr, _mode = _color_array(ds)
         self._add(arr, (ds,))
+        # A texture whose alpha dips below 255 in a handful of texels (compression noise, a stray brush mark) is not
+        # transparent: blending the whole mesh for it makes solid wood and metal look see-through (Lantern.glb).
+        # The alpha only counts when a real share of texels is affected; otherwise it is ignored, as glTF's OPAQUE mode does.
+        self.stray_alpha = bool(self.layers) and not any(
+            o.size and float(np.mean(o < 250)) >= ALPHA_SIGNIFICANT for _a, _w, _v, o in self.layers)
+        if self.stray_alpha and self.opacity >= 0.99 and not self.force_translucent:
+            was_translucent = False
         self.has_effect = (self.opacity < 0.99 or self.force_translucent or was_translucent
-                           or any(o.size and o.min() < 255 for _a, _w, _v, o in self.layers))
+                           or any(o.size and float(np.mean(o < 250)) >= ALPHA_SIGNIFICANT
+                                  for _a, _w, _v, o in self.layers))
 
     def _add(self, arr, owners):
         try:
@@ -1146,6 +1349,10 @@ class _Transp:
             prop.SetOpacity(1.0)
             a.SetForceTranslucent(False)
             a.SetForceOpaque(True)
+        elif getattr(self, "stray_alpha", False) and not self.has_effect:
+            prop.SetOpacity(self.opacity)
+            a.SetForceTranslucent(False)
+            a.SetForceOpaque(True)                           # opaque: the stray alpha is ignored
         elif self.cutout:
             prop.SetOpacity(self.opacity)
             a.SetForceTranslucent(False)
@@ -1155,7 +1362,7 @@ class _Transp:
             a.SetForceTranslucent(self.force_translucent)
             a.SetForceOpaque(self.force_opaque)
         for arr, owners, view, orig in self.layers:
-            view[:, -1] = 255 if solid else orig
+            view[:, -1] = 255 if (solid or (getattr(self, "stray_alpha", False) and not self.has_effect)) else orig
             arr.Modified()
             for o in owners:
                 o.Modified()

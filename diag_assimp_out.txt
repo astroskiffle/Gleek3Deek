@@ -1,0 +1,239 @@
+model: D:\Documents\Blender\5$ - Medieval Lantern.fbx
+assimp_py: ?
+scene attributes: ['animations', 'materials', 'meshes', 'num_animations', 'num_materials', 'num_meshes', 'root_node']
+8 meshes, 8 materials
+
+mesh 0: name 'Lantern_Dirty002_Lantern_Clean_0', material_index 0
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (15666,)
+  normals: memoryview -> array float32 (15666,)
+  indices: memoryview -> array uint32 (17688,)
+  colors: None
+  texcoords: list -> array float32 (1, 10444)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (10444,)
+
+mesh 1: name 'Floor_Floor_0', material_index 1
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (12,)
+  normals: memoryview -> array float32 (12,)
+  indices: memoryview -> array uint32 (6,)
+  colors: None
+  texcoords: None
+  tangents: None
+
+mesh 2: name 'Flame002_flame_0', material_index 2
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (72,)
+  normals: memoryview -> array float32 (72,)
+  indices: memoryview -> array uint32 (48,)
+  colors: None
+  texcoords: list -> array float32 (1, 48)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (48,)
+
+mesh 3: name 'Flame_flame_0', material_index 3
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (72,)
+  normals: memoryview -> array float32 (72,)
+  indices: memoryview -> array uint32 (48,)
+  colors: None
+  texcoords: list -> array float32 (1, 48)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (48,)
+
+mesh 4: name 'Flame001_flame_0', material_index 4
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (72,)
+  normals: memoryview -> array float32 (72,)
+  indices: memoryview -> array uint32 (48,)
+  colors: None
+  texcoords: list -> array float32 (1, 48)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (48,)
+
+mesh 5: name 'Lantern_Dirty_Lantern_Dirty_0', material_index 5
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (7833,)
+  normals: memoryview -> array float32 (7833,)
+  indices: memoryview -> array uint32 (8844,)
+  colors: None
+  texcoords: list -> array float32 (1, 5222)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (5222,)
+
+mesh 6: name 'glass_Glass_0', material_index 6
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (180,)
+  normals: memoryview -> array float32 (180,)
+  indices: memoryview -> array uint32 (192,)
+  colors: None
+  texcoords: list -> array float32 (1, 120)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (120,)
+
+mesh 7: name 'glass001_Glass_Clean_0', material_index 7
+  attributes: ['bitangents', 'bones', 'colors', 'indices', 'material_index', 'name', 'normals', 'num_bones', 'num_faces', 'num_indices', 'num_uv_components', 'num_vertices', 'tangents', 'texcoords', 'vertices']
+  vertices: memoryview -> array float32 (180,)
+  normals: memoryview -> array float32 (180,)
+  indices: memoryview -> array uint32 (192,)
+  colors: None
+  texcoords: list -> array float32 (1, 120)
+  tangents: None
+  texcoords: 1 channel(s); channel 0: memoryview -> array float32 (120,)
+
+material 0:
+  NAME: 'Lantern_Dirty002_Lantern_Clean_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [1.0, 1.0, 1.0]
+  COLOR_EMISSIVE: [0.0, 0.0, 0.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 1.0
+  TEXTURE_BASE: 'textures/Lantern_Dirty002_Lantern_Clean_0_MR_metallic.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[1] -> 'textures/Lantern_Clean_Base_Color.png' (file exists next to the model: True)
+  TEXTURES[6] -> 'textures/Lantern_Clean_Normal_DirectX.png' (file exists next to the model: True)
+  TEXTURES[7] -> 'textures/Lantern_Dirty002_Lantern_Clean_0_MR_roughness.png' (file exists next to the model: False)
+  TEXTURES[15] -> 'textures/Lantern_Dirty002_Lantern_Clean_0_MR_metallic.png' (file exists next to the model: False)
+
+material 1:
+  NAME: 'Floor_Floor_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [0.0, 0.0, 0.0]
+  COLOR_EMISSIVE: [0.0, 0.0, 0.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0.0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 0.0
+
+material 2:
+  NAME: 'Flame002_flame_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [1.0, 0.2438378632068634, 0.0]
+  COLOR_EMISSIVE: [1.0, 1.0, 1.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 0.0
+  TEXTURE_BASE: 'textures/Flame002_flame_0_Alpha.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[1] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+  TEXTURES[4] -> 'textures/glass_illum.png' (file exists next to the model: True)
+  TEXTURES[8] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+
+material 3:
+  NAME: 'Flame_flame_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [1.0, 0.2438378632068634, 0.0]
+  COLOR_EMISSIVE: [1.0, 1.0, 1.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 0.0
+  TEXTURE_BASE: 'textures/Flame002_flame_0_Alpha.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[1] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+  TEXTURES[4] -> 'textures/glass_illum.png' (file exists next to the model: True)
+  TEXTURES[8] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+
+material 4:
+  NAME: 'Flame001_flame_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [1.0, 0.2438378632068634, 0.0]
+  COLOR_EMISSIVE: [1.0, 1.0, 1.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 0.0
+  TEXTURE_BASE: 'textures/Flame002_flame_0_Alpha.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[1] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+  TEXTURES[4] -> 'textures/glass_illum.png' (file exists next to the model: True)
+  TEXTURES[8] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+
+material 5:
+  NAME: 'Lantern_Dirty_Lantern_Dirty_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [1.0, 1.0, 1.0]
+  COLOR_EMISSIVE: [0.0, 0.0, 0.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 1.0
+  TEXTURE_BASE: 'textures/Lantern_Dirty_Lantern_Dirty_0_MR_metallic.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[1] -> 'textures/Lantern_Dirty_Base_Color.png' (file exists next to the model: True)
+  TEXTURES[6] -> 'textures/Lantern_Dirty_Normal_DirectX.png' (file exists next to the model: True)
+  TEXTURES[7] -> 'textures/Lantern_Dirty_Lantern_Dirty_0_MR_roughness.png' (file exists next to the model: False)
+  TEXTURES[15] -> 'textures/Lantern_Dirty_Lantern_Dirty_0_MR_metallic.png' (file exists next to the model: False)
+
+material 6:
+  NAME: 'glass_Glass_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [0.013314292766153812, 0.013314292766153812, 0.013314292766153812]
+  COLOR_EMISSIVE: [0.0, 0.0, 0.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [0.0, 0.0, 0.0]
+  OPACITY: 1.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 1.0
+  TEXTURE_BASE: 'textures/glass_Glass_0_MR_metallic.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[1] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+  TEXTURES[7] -> 'textures/glass_Glass_0_MR_roughness.png' (file exists next to the model: False)
+  TEXTURES[8] -> 'textures/Flame002_flame_0_Alpha.png' (file exists next to the model: True)
+  TEXTURES[15] -> 'textures/glass_Glass_0_MR_metallic.png' (file exists next to the model: False)
+
+material 7:
+  NAME: 'glass001_Glass_Clean_0'
+  SHADING_MODEL: 4.203895392974451e-45
+  COLOR_DIFFUSE: [0.003082276089116931, 0.003082276089116931, 0.003082276089116931]
+  COLOR_EMISSIVE: [0.0, 0.0, 0.0]
+  COLOR_SPECULAR: [1.0, 1.0, 1.0]
+  SHININESS_STRENGTH: 0.5
+  SHININESS: 0.0
+  NONE: 0
+  COLOR_TRANSPARENT: [1.0, 1.0, 1.0]
+  OPACITY: 0.0
+  COLOR_REFLECTIVE: [1.0, 1.0, 1.0]
+  REFLECTIVITY: 1.0
+  TEXTURE_BASE: 'textures/glass001_Glass_Clean_0_MR_metallic.png'
+  UVTRANSFORM_BASE: [0.0, 0.0, 1.0, 1.0, 0.0]
+  UVWSRC_BASE: 0
+  TEXTURES[7] -> 'textures/glass001_Glass_Clean_0_MR_roughness.png' (file exists next to the model: False)
+  TEXTURES[15] -> 'textures/glass001_Glass_Clean_0_MR_metallic.png' (file exists next to the model: False)

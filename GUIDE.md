@@ -109,7 +109,7 @@ Everything the viewer does is in the menu bar as well as on keys: **View** (how 
 | Model info panel | `I` (or **View → Model info**; remembered) |
 | Scene settings panel | `Shift+G` (or **Panels → Scene**) |
 | Hide/show the whole side panel | `Ctrl+B` (or the arrow on the right edge) |
-| Cycle material view: shaded, albedo, normals | `V` |
+| Cycle material view: shaded, albedo, normals, emissive (when the model has an emissive map) | `V` |
 | Reference sheet for AI 3D tools (Meshy, Tripo, Rodin, Luma) | `Shift+F12` (or **Tools → Reference sheet…**) |
 | Control maps for AI image tools (depth, normal, Canny, lines, part IDs) | `Ctrl+F12` (or **Tools → Control maps for AI image tools…**) |
 | AI render with ComfyUI (opens the AI panel) | `Ctrl+Shift+F12` (or **Panels → AI**) |
@@ -211,12 +211,15 @@ The five side panels (**Materials**, **MatCap**, **Environment**, **Scene** and 
 
 ## Material views, textures and parts
 
-Press **V** to cycle the view through **Shaded**, **Albedo** and **Normals**, or pick one from the top of the **View** menu, which also has **Wireframe**, **Points** and **Cycle MatCaps** and ticks the one in use. `Shift+M` opens the **Materials & parts** panel, which has the same view choice plus two tabs.
+Press **V** to cycle the view through **Shaded**, **Albedo**, **Normals** and **Emissive** (the last only for a model with an emissive map), or pick one from the top of the **View** menu, which also has **Wireframe**, **Points** and **Cycle MatCaps** and ticks the one in use. `Shift+M` opens the **Materials & parts** panel, which has the same view choice plus two tabs.
 
 **Views**
 - **Albedo (no lighting):** the model's colours and textures exactly as stored, with no light, shadow or shading. This is the quickest way to judge a texture that looks dark under normal lighting.
 - **Normals:** each surface is coloured by the direction it faces (relative to the camera). Surfaces that face away from the camera, which usually means flipped normals or inside-out geometry, are tinted red.
+- **Emissive (glow map):** the material's emissive map times its emissive factor, with no lighting: the parts that glow (lamps, screens, eyes, flames). Parts without an emissive map are black. The option is not offered for a model that has no emissive map.
 - Pressing the same view again, or `S`, returns to shaded. `M` (MatCaps), `W` and `P` still work as before.
+
+**Emissive glow:** a material's emissive map (glTF `emissiveTexture`, `map_Ke` in an OBJ material, or the emissive map of an FBX, Collada or 3DS file) is added to the **shaded** look, after the lighting, so a glowing part stays bright whatever the lights and shadows do, as in glTF. It works with the plain look and with every lighting preset, and gallery thumbnails show it too. **Look → Emissive glow** turns it off and on, and **Look → Emissive strength** (half, normal, double, four times) makes it weaker or stronger; both are remembered. MatCap, wireframe, points, albedo and normals do not show it. The map is used as a colour; a flat emissive colour without a map, and a glTF emissive factor of zero, give no glow. There is no bloom (soft halo) around it.
 
 **Parts tab**
 - Every separate object in the file is listed with a colour swatch, its face count, and whether it is textured. FBX, DAE and the other formats read through Assimp show the part's own name when the file has one.
@@ -536,7 +539,7 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 `gpucheck.bat` draws a fixed test scene (a gold metal sphere, a rough red cube and a glass cylinder on a checkered floor, built in code, no model files) with your graphics card and compares each picture with a saved reference. It catches a rendering change that the automatic tests cannot see.
 
 - **First run:** `gpucheck.bat --update` saves the current pictures as the references in the `gpu_reference` folder. Look at them in `gpucheck_out` first to be sure they look right.
-- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets, leaf-style cut-out textures (in the viewer, with studio lighting and as a thumbnail), three gallery-thumbnail looks (studio lighting, plain, and transparency off) and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
+- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets, leaf-style cut-out textures (in the viewer, with studio lighting and as a thumbnail), three gallery-thumbnail looks (studio lighting, plain, and transparency off), the emissive glow (in the shaded look, with Photo Studio lighting and as the Emissive view) and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
 - **A failure** writes `<case>_diff.png` to `gpucheck_out`: the reference, the new picture and the difference, side by side. If the change is wanted, renew that reference with `gpucheck.bat --update --only <case>`.
 - **Options:** `--list` shows the cases, `--only a,b` runs some of them, `--ref DIR` and `--out DIR` choose the folders.
 - **Good to know:** the references belong to your graphics card and driver, so keep them on your machine and renew them after a driver update. Small differences are tolerated. It is a manual check; GitHub's test runners have no graphics card.

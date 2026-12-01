@@ -1,138 +1,98 @@
-model: D:\Documents\Blender\DiffuseTransmissionPlant.glb
-9 parts
+model: D:\Documents\Blender\5$ - Medieval Lantern.fbx
+8 parts
 
-part 0: faces 44, name ''
-  opacity 1.000, force opaque True, force translucent False
+part 0: faces 5896, name 'Lantern_Dirty002_Lantern_Clean_0'
+  opacity 1.000, force opaque False, force translucent False
   has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 3 components, dtype uint8
-  property texture albedoTex: yes
+  actor texture: NO
+  property texture albedoTex: no
   property texture materialTex: no
-  property texture normalTex: yes
-  property texture emissiveTex: yes
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect False, cutout False, layers 0, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent False, opacity 1.000
-
-part 1: faces 12, name ''
-  opacity 1.000, force opaque True, force translucent False
-  has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 4 components, dtype uint8
-  alpha: min 255 max 255 mean 255.0; clear(<128) 0.000, binary share 1.000
-  detect_cutout says: False
-  property texture albedoTex: yes
-  property texture materialTex: no
-  property texture normalTex: yes
+  property texture normalTex: no
   property texture emissiveTex: no
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect True, cutout True, layers 1, saved opacity 1.000
-  after 'respect transparency': _cutout True, force opaque True, force translucent False, opacity 1.000
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
 
-part 2: faces 12, name ''
-  opacity 1.000, force opaque True, force translucent False
+part 1: faces 2, name 'Floor_Floor_0'
+  opacity 1.000, force opaque False, force translucent False
   has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 4 components, dtype uint8
-  alpha: min 0 max 255 mean 202.1; clear(<128) 0.208, binary share 0.943
-  detect_cutout says: True
-  property texture albedoTex: yes
+  actor texture: NO
+  property texture albedoTex: no
   property texture materialTex: no
-  property texture normalTex: yes
+  property texture normalTex: no
   property texture emissiveTex: no
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect True, cutout False, layers 1, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent True, opacity 1.000
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
 
-part 3: faces 44, name ''
-  opacity 1.000, force opaque True, force translucent False
+part 2: faces 16, name 'Flame002_flame_0'
+  opacity 1.000, force opaque False, force translucent False
   has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 3 components, dtype uint8
-  property texture albedoTex: yes
+  actor texture: NO
+  property texture albedoTex: no
   property texture materialTex: no
-  property texture normalTex: yes
-  property texture emissiveTex: yes
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect False, cutout False, layers 0, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent False, opacity 1.000
-
-part 4: faces 12, name ''
-  opacity 1.000, force opaque True, force translucent False
-  has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 4 components, dtype uint8
-  alpha: min 255 max 255 mean 255.0; clear(<128) 0.000, binary share 1.000
-  detect_cutout says: False
-  property texture albedoTex: yes
-  property texture materialTex: no
-  property texture normalTex: yes
+  property texture normalTex: no
   property texture emissiveTex: no
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect True, cutout False, layers 1, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent True, opacity 1.000
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
 
-part 5: faces 12, name ''
-  opacity 1.000, force opaque True, force translucent False
+part 3: faces 16, name 'Flame_flame_0'
+  opacity 1.000, force opaque False, force translucent False
   has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 4 components, dtype uint8
-  alpha: min 255 max 255 mean 255.0; clear(<128) 0.000, binary share 1.000
-  detect_cutout says: False
-  property texture albedoTex: yes
+  actor texture: NO
+  property texture albedoTex: no
   property texture materialTex: no
-  property texture normalTex: yes
+  property texture normalTex: no
   property texture emissiveTex: no
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect True, cutout False, layers 1, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent True, opacity 1.000
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
 
-part 6: faces 53930, name ''
-  opacity 1.000, force opaque True, force translucent False
+part 4: faces 16, name 'Flame001_flame_0'
+  opacity 1.000, force opaque False, force translucent False
   has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 3 components, dtype uint8
-  property texture albedoTex: yes
+  actor texture: NO
+  property texture albedoTex: no
   property texture materialTex: no
-  property texture normalTex: yes
-  property texture emissiveTex: yes
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect False, cutout False, layers 0, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent False, opacity 1.000
-
-part 7: faces 10647, name ''
-  opacity 1.000, force opaque True, force translucent False
-  has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 4 components, dtype uint8
-  alpha: min 255 max 255 mean 255.0; clear(<128) 0.000, binary share 1.000
-  detect_cutout says: False
-  property texture albedoTex: yes
-  property texture materialTex: no
-  property texture normalTex: yes
+  property texture normalTex: no
   property texture emissiveTex: no
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect True, cutout False, layers 1, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent True, opacity 1.000
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
 
-part 8: faces 3696, name ''
-  opacity 1.000, force opaque True, force translucent False
+part 5: faces 2948, name 'Lantern_Dirty_Lantern_Dirty_0'
+  opacity 1.000, force opaque False, force translucent False
   has translucent geometry (VTK): False
-  actor texture: yes
-  texture (1024, 1024), 3 components, dtype uint8
-  property texture albedoTex: yes
+  actor texture: NO
+  property texture albedoTex: no
   property texture materialTex: no
-  property texture normalTex: yes
-  property texture emissiveTex: yes
-  tcoords: yes; point arrays: ['NORMAL', 'TEXCOORD_0', 'Tangents']
-  scalar visibility: True
-  _tr: has_effect False, cutout False, layers 0, saved opacity 1.000
-  after 'respect transparency': _cutout False, force opaque False, force translucent False, opacity 1.000
+  property texture normalTex: no
+  property texture emissiveTex: no
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
+
+part 6: faces 64, name 'glass_Glass_0'
+  opacity 1.000, force opaque False, force translucent False
+  has translucent geometry (VTK): False
+  actor texture: NO
+  property texture albedoTex: no
+  property texture materialTex: no
+  property texture normalTex: no
+  property texture emissiveTex: no
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)
+
+part 7: faces 64, name 'glass001_Glass_Clean_0'
+  opacity 1.000, force opaque False, force translucent False
+  has translucent geometry (VTK): False
+  actor texture: NO
+  property texture albedoTex: no
+  property texture materialTex: no
+  property texture normalTex: no
+  property texture emissiveTex: no
+  tcoords: NO; point arrays: [None]
+  scalar visibility: False
+  _tr: none (no transparency record)

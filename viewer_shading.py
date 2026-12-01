@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
-from formats import _log_size, _shader_error_since, cutout_attach
+from formats import _log_size, _shader_error_since, cutout_attach, emissive_expr
 from matcap import custom_matcap_parts, default_spec, MatCapEditor, MATCAPS, spec_to_preset
 from panels import VIEW_CHANNELS
 from viewer_helpers import VIEW_SHADERS
@@ -61,8 +61,9 @@ class ShadingMixin:
                 mode = "surface"
         self._env_code = ""
         self._ao_mode = mode
+        self._emissive_flags(mode)
         for a in self.actors:
-            cutout_attach(a)                      # cut-out textures (leaves) keep their hard edges in every mode
+            cutout_attach(a)                      # cut-out textures (leaves) keep their hard edges, lamps their glow
         if mode == "surface" and self._env_code_all():
             try:
                 self._install_env()
@@ -80,6 +81,14 @@ class ShadingMixin:
                                 if mode == "matcap" else "MatCap")
         self._place_hud()
         self.rw.Render()
+        if any(getattr(a, "_emis_k", 0) or getattr(a, "_emis_only", False) for a in self.actors) and _shader_error_since(log_pos):
+            self._emis_broken = True              # the emissive step did not compile on this GPU: leave the glow out
+            self._emissive_flags(self.mode)
+            for a in self.actors:
+                cutout_attach(a)
+            self.message.emit("Your GPU rejected the emissive glow, so it is left out")
+            self.set_mode(self.mode, force=True)
+            return
         if any(getattr(a, "_cutout", False) for a in self.actors) and _shader_error_since(log_pos):
             for a in self._tr_actors():           # the hard-edge test did not compile on this GPU: blend as before
                 a._tr.cutout = False
@@ -181,13 +190,16 @@ class ShadingMixin:
 
     # ----- material views (albedo / normals) -----------------------
     def set_view_channel(self, name: str):
+        if name == "emissive" and self.actors and not self._has_emissive():
+            self.message.emit("This model has no emissive map")
+            return
         self.set_mode(name, force=True)
         label = dict(VIEW_CHANNELS).get(name, name)
         self.message.emit(f"View: {label}")
 
     def cycle_view_channel(self):
         """V: shaded -> albedo (no lighting) -> normals -> shaded."""
-        order = [k for k, _l in VIEW_CHANNELS]
+        order = [k for k, _l in VIEW_CHANNELS if k != "emissive" or self._has_emissive()]    # no Emissive stop without a map
         nxt = order[(order.index(self.mode) + 1) % len(order)] if self.mode in order else "albedo"
         self.set_view_channel(nxt)
 
@@ -220,7 +232,44 @@ class ShadingMixin:
     def _apply_transparency(self):
         for a in self._tr_actors():
             a._tr.apply(a, solid=not self.transparent)
+        self._emissive_flags(self.mode)
+        for a in self.actors:
             cutout_attach(a)
+
+    # ----- emissive (the glow of lamps, screens, eyes) -------------------------------------------------
+    def _has_emissive(self) -> bool:
+        return any(emissive_expr(a) for a in self.actors)
+
+    def _emissive_flags(self, mode: str):
+        """Tell each actor how to treat its emissive map in `mode`: added to the shaded look (with the user's strength),
+        shown alone in the Emissive view, and left out of every other mode (MatCap, wire, points, albedo, normals)."""
+        add = bool(self.emissive_on and mode == "surface" and not self._emis_broken)
+        only = bool(mode == "emissive" and not self._emis_broken)
+        for a in self.actors:
+            a._emis_k = float(self.emissive_strength) if add else 0.0
+            a._emis_only = only
+
+    def _emissive_refresh(self):
+        self._emissive_flags(self.mode)
+        for a in self.actors:
+            cutout_attach(a)
+        self.rw.Render()
+
+    def set_emissive(self, on: bool):
+        self.emissive_on = bool(on)
+        self.settings.setValue("emissive_on", "true" if on else "false")
+        if self.actors and not self._has_emissive():
+            self.message.emit("This model has no emissive map")
+        else:
+            self.message.emit("Emissive glow: on" if on else "Emissive glow: off")
+        self._emissive_refresh()
+
+    def set_emissive_strength(self, k: float):
+        self.emissive_strength = float(k)
+        self.settings.setValue("emissive_strength", float(k))
+        if self.actors:
+            self.message.emit(f"Emissive strength: {k:g}x")
+            self._emissive_refresh()
 
     def toggle_transparency(self):
         """T: switch between solid and the material's own transparency."""

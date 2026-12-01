@@ -31,7 +31,7 @@ from pathlib import Path
 from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
 from vtkmodules.vtkRenderingCore import vtkRenderer
-from viewer_helpers import ORBIT_SPEEDS
+from viewer_helpers import ORBIT_SPEEDS, _setting_float
 from viewer_widgets import ExportTask, Overlay, UVLayoutView
 from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and others import them from here)
 from viewer_hud import HudMixin
@@ -192,6 +192,9 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.bg_idx = _setting_int(self.settings, "bg_idx", 0)
         self.axes_on = str(self.settings.value("axes_on", "true")).lower() in ("1", "true")
         self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
+        self.emissive_on = str(self.settings.value("emissive_on", "true")).lower() in ("1", "true")
+        self.emissive_strength = _setting_float(self.settings, "emissive_strength", 1.0)
+        self._emis_broken = False                 # set when the GPU rejects the emissive shader: the glow is then left out
         self.orbit_speed_idx = min(_setting_int(self.settings, "orbit_speed", 1), len(ORBIT_SPEEDS) - 1)
         self._dragging = False
         self._axes_widget = None

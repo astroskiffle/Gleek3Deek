@@ -174,6 +174,92 @@ def build_cutout_scene() -> list:
     return actors
 
 
+def build_emissive_scene() -> list:
+    """A dark panel with a glowing orange pattern in its emissive map, loaded the way a glTF material is (the map is a property
+    texture called 'emissiveTex'), and a second dark panel with no emissive map beside it, which must stay dark."""
+    from vtkmodules.vtkFiltersSources import vtkPlaneSource
+    from vtkmodules.vtkFiltersCore import vtkTriangleFilter
+    from vtkmodules.vtkRenderingCore import vtkTexture
+    from environment import numpy_to_vtk_image
+    from formats import make_actor
+
+    n = 128
+    ys, xs = np.mgrid[0:n, 0:n]
+    cells = ((xs // 16 + ys // 16) % 2 == 0) & (np.hypot(xs - 64, ys - 64) < 60)
+    rgb = np.zeros((n, n, 3), np.uint8)
+    rgb[cells] = (255, 130, 20)
+    actors = []
+    for i, x0 in enumerate((-2.1, 0.1)):
+        panel = vtkPlaneSource()
+        panel.SetOrigin(x0, 0.2, 0.0)
+        panel.SetPoint1(x0 + 2.0, 0.2, 0.0)
+        panel.SetPoint2(x0, 2.2, 0.0)
+        panel.Update()
+        t = vtkTriangleFilter()
+        t.SetInputConnection(panel.GetOutputPort())
+        t.Update()
+        a = make_actor(t.GetOutput())
+        a.GetProperty().SetColor(0.12, 0.12, 0.14)
+        if i == 0:
+            tex = vtkTexture()
+            tex.SetInputData(numpy_to_vtk_image(rgb))
+            tex.InterpolateOn()
+            tex.UseSRGBColorSpaceOn()               # as the glTF importer makes it; VTK drops a non-sRGB emissive map
+            a.GetProperty().SetTexture("emissiveTex", tex)
+            try:
+                a.GetProperty().SetEmissiveFactor(1.0, 1.0, 1.0)
+            except Exception:
+                pass
+        try:                                        # both panels, so they differ only by the emissive map
+            a.GetProperty().SetInterpolationToPBR()
+            from formats import _phongify
+            _phongify(a)                            # what the loader does next: plain colour, Phong
+        except Exception:
+            pass
+        actors.append(a)
+    return actors
+
+
+def _tc(a):
+    try:
+        from formats import _mapper_data
+        return _mapper_data(a.GetMapper()).GetPointData().GetTCoords() is not None
+    except Exception as e:
+        return f"err {type(e).__name__}"
+
+
+def _fac(a):
+    try:
+        return tuple(round(x, 2) for x in a.GetProperty().GetEmissiveFactor())
+    except Exception as e:
+        return f"err {type(e).__name__}"
+
+
+def _emissive_view(v, channel=False, preset=None):
+    """Show the glowing panel and make sure the glow was drawn (orange on the left panel, nothing on the right one)."""
+    v.show_model(build_emissive_scene(), "gpucheck emissive", "")
+    v.set_view("front")
+    if preset:
+        v.apply_builtin_preset(preset)
+    if channel:
+        v.set_view_channel("emissive")
+    v.rw.Render()
+    arr = _to_array(v.grab_image()).astype(np.int16)
+    w = arr.shape[1]
+    orange = (arr[..., 0] > 170) & (arr[..., 0] > arr[..., 2] + 90)
+    left, right = orange[:, : w // 2].mean(), orange[:, w // 2:].mean()
+    if left < 0.01:
+        from formats import emissive_expr
+        facts = []
+        for a in v.actors:
+            facts.append(f"k={getattr(a, '_emis_k', None)} only={getattr(a, '_emis_only', None)} expr={bool(emissive_expr(a))} tex={a.GetProperty().GetTexture('emissiveTex') is not None} "
+                         f"tc={_tc(a)} factor={_fac(a)}")
+        raise RuntimeError(f"the emissive glow was not drawn (on={v.emissive_on} broken={v._emis_broken} mode={v.mode} "
+                           f"actors={len(v.actors)} {'; '.join(facts)} maxR={int(arr[..., 0].max())} maxB={int(arr[..., 2].max())})")
+    if right > 0.002:
+        raise RuntimeError("the panel without an emissive map glows too")
+
+
 def _cutout_view(v):
     """Show the leaf sheets and make sure they were drawn: a cut-out test that discards everything leaves an empty picture
     that would otherwise match a reference of an empty picture."""
@@ -268,6 +354,9 @@ CASES = [
     ("cutout", "leaf-style cut-out texture (hard edges, no black fringe)", lambda v: (_cutout_view(v), _cutout_drawn(v))[1], None),
     ("cutout_env", "cut-out texture with Photo Studio lighting", lambda v: (_cutout_view(v), v.apply_builtin_preset("Photo Studio"), _cutout_drawn(v))[2], None),
     ("thumb_cutout", "gallery thumbnail of a cut-out texture", _thumb(True, True, build_cutout_scene), None),
+    ("emissive", "emissive glow added to the shaded look", lambda v: _emissive_view(v), None),
+    ("emissive_env", "emissive glow with Photo Studio lighting", lambda v: _emissive_view(v, preset="Photo Studio"), None),
+    ("emissive_view", "Emissive view channel (the map alone)", lambda v: _emissive_view(v, channel=True), None),
     ("map_depth", "control map: depth", _map("depth"), None),
     ("map_normal", "control map: normal", _map("normal"), None),
     ("map_canny", "control map: Canny lines", _map("canny"), None),
