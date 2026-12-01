@@ -1,0 +1,431 @@
+"""The viewer's state logic, run on the real Viewer class with VTK and Qt replaced by stand-ins (so it needs no GPU).
+These cover what the viewer remembers and forgets, the lighting presets and the camera maths. The drawing itself is
+covered by the GPU check, which has to be run by hand. Skipped when the real Qt is installed, as then a Viewer is a window."""
+import math
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+
+import viewer as viewer_mod
+from viewer import Viewer
+from viewer_helpers import turntable_rel
+
+real_qt = viewer_mod._QtBase is not object
+needs_stubs = pytest.mark.skipif(real_qt, reason="the real Qt is installed; the state tests use stand-ins")
+
+
+class FakeCamera:
+    def __init__(self, pos=(3.0, 2.0, 3.0), fp=(0.0, 0.0, 0.0), vu=(0.0, 1.0, 0.0)):
+        self.pos, self.fp, self.vu = list(pos), list(fp), list(vu)
+
+    def GetPosition(self):
+        return tuple(self.pos)
+
+    def SetPosition(self, x, y, z):
+        self.pos = [x, y, z]
+
+    def GetFocalPoint(self):
+        return tuple(self.fp)
+
+    def GetViewUp(self):
+        return tuple(self.vu)
+
+    def SetViewUp(self, x, y, z):
+        self.vu = [x, y, z]
+
+    def GetDistance(self):
+        return float(np.linalg.norm(np.array(self.pos) - np.array(self.fp)))
+
+    def __getattr__(self, name):                       # the other camera calls (zoom, clipping, projection) do nothing here
+        if name.startswith(("Set", "Get", "Zoom", "Dolly", "Parallel")):
+            return MagicMock()
+        raise AttributeError(name)
+
+    def OrthogonalizeViewUp(self):
+        d = np.array(self.fp) - np.array(self.pos)
+        d /= np.linalg.norm(d)
+        u = np.array(self.vu, float)
+        u = u - d * np.dot(u, d)
+        self.vu = list(u / np.linalg.norm(u))
+
+
+_TEMPLATE = {}
+
+
+def _fresh_viewer():
+    """A Viewer as __init__ builds it. The stand-in widgets can only be built once, so the first one is kept as a template
+    and every test gets its own copy of its state (plain dicts, lists and sets copied, widgets shared)."""
+    if "v" not in _TEMPLATE:
+        _TEMPLATE["v"] = Viewer()
+    v = Viewer.__new__(Viewer)
+    for k, val in vars(_TEMPLATE["v"]).items():
+        v.__dict__[k] = type(val)(val) if type(val) in (dict, list, set) else val
+    return v
+
+
+def make_viewer(up="Y", cam=None):
+    v = _fresh_viewer()
+    v.up_axis = up
+    v.cam = cam or FakeCamera()
+    v.renderer = MagicMock()
+    v.renderer.GetActiveCamera.return_value = v.cam
+    for name in ("_sync_skybox", "_sync_shadow", "_sync_env_lights", "_place_hud"):    # drawing and layout, not state
+        setattr(v, name, MagicMock())
+    return v
+
+
+# ---------- camera maths (pure) ---------------------------------------------------------------------------------
+UP = np.array([0.0, 1.0, 0.0])
+
+
+def test_turntable_turn_keeps_height_and_distance():
+    rel = np.array([3.0, 2.0, 3.0])
+    out = turntable_rel(rel, UP, UP, math.radians(37), 0.0)
+    assert out[1] == pytest.approx(rel[1])
+    assert np.linalg.norm(out) == pytest.approx(np.linalg.norm(rel))
+
+
+def test_turntable_full_circle_comes_back():
+    rel = np.array([3.0, 2.0, -1.0])
+    out = rel
+    for _ in range(8):
+        out = turntable_rel(out, UP, UP, math.radians(45), 0.0)
+    assert np.allclose(out, rel, atol=1e-9)
+
+
+def test_turntable_turn_is_about_the_up_axis_for_z_up():
+    z = np.array([0.0, 0.0, 1.0])
+    rel = np.array([2.0, 0.0, 1.0])
+    out = turntable_rel(rel, z, z, math.radians(90), 0.0)
+    assert out[2] == pytest.approx(1.0)
+    assert np.allclose(out[:2], [0.0, 2.0], atol=1e-9)
+
+
+def test_turntable_tilt_stops_short_of_the_poles():
+    rel = np.array([3.0, 2.0, 3.0])
+    out = turntable_rel(rel, UP, UP, 0.0, math.radians(500))
+    elevation = math.degrees(math.asin(out[1] / np.linalg.norm(out)))
+    assert elevation == pytest.approx(88.0, abs=1e-6)
+    out = turntable_rel(rel, UP, UP, 0.0, math.radians(-500))
+    assert math.degrees(math.asin(out[1] / np.linalg.norm(out))) == pytest.approx(-88.0, abs=1e-6)
+
+
+def test_turntable_handles_a_camera_straight_above():
+    rel = np.array([0.0, 5.0, 0.0])
+    out = turntable_rel(rel, UP, np.array([0.0, 0.0, -1.0]), math.radians(30), 0.0)
+    assert np.all(np.isfinite(out)) and np.linalg.norm(out) == pytest.approx(5.0)
+
+
+def test_turntable_zero_distance_is_returned_unchanged():
+    assert np.allclose(turntable_rel(np.zeros(3), UP, UP, 1.0, 1.0), 0.0)
+
+
+# ---------- camera state on the viewer --------------------------------------------------------------------------
+@needs_stubs
+def test_level_horizon_snaps_view_up_to_the_models_up_axis():
+    v = make_viewer("Y", FakeCamera(vu=(0.6, 0.6, 0.5)))
+    v._level_horizon()
+    d = np.array(v.cam.fp) - np.array(v.cam.pos)
+    vu = np.array(v.cam.vu)
+    assert abs(np.dot(vu, d)) < 1e-9                       # still a valid view-up (square to the view direction)
+    assert vu[1] > 0.5                                     # pointing up
+    assert abs(np.cross(d, vu)[1]) < 1e-9                  # the sideways direction is flat: the horizon does not roll
+
+
+@needs_stubs
+def test_level_horizon_follows_a_z_up_model():
+    v = make_viewer("Z", FakeCamera(pos=(3.0, -3.0, 2.0), vu=(0.0, 1.0, 0.0)))
+    v._level_horizon()
+    d = np.array(v.cam.fp) - np.array(v.cam.pos)
+    vu = np.array(v.cam.vu)
+    assert vu[2] > 0.5 and abs(np.cross(d, vu)[2]) < 1e-9
+
+
+@needs_stubs
+def test_level_horizon_leaves_a_camera_looking_straight_down_alone():
+    v = make_viewer("Y", FakeCamera(pos=(0.0, 5.0, 0.0), vu=(0.0, 0.0, -1.0)))
+    v._level_horizon()
+    assert v.cam.vu == [0.0, 0.0, -1.0]
+
+
+@needs_stubs
+def test_turntable_step_turns_about_the_up_axis_and_keeps_the_distance():
+    v = make_viewer("Y")
+    v.env = dict(v.env, enabled=False)
+    before = np.array(v.cam.pos)
+    v.turntable_step(30.0, follow_light=False)
+    after = np.array(v.cam.pos)
+    assert after[1] == pytest.approx(before[1])
+    assert np.linalg.norm(after) == pytest.approx(np.linalg.norm(before))
+    assert not np.allclose(after, before)
+
+
+@needs_stubs
+def test_turntable_steps_add_up_to_a_full_turn():
+    v = make_viewer("Y")
+    v.env = dict(v.env, enabled=False)
+    start = np.array(v.cam.pos)
+    for _ in range(12):
+        v.turntable_step(30.0, follow_light=False)
+    assert np.allclose(v.cam.pos, start, atol=1e-6)
+
+
+@needs_stubs
+def test_turntable_step_turns_the_sun_with_the_camera_only_when_asked():
+    v = make_viewer("Y")
+    v.env = dict(v.env, enabled=True, sun_az=10.0, yaw=0.0)
+    v._pano = object()
+    v.turntable_step(25.0, follow_light=True)
+    assert v.env["sun_az"] == pytest.approx(35.0) and v.env["yaw"] == pytest.approx(25.0)
+    v.turntable_step(25.0, follow_light=False)
+    assert v.env["sun_az"] == pytest.approx(35.0)
+
+
+@needs_stubs
+def test_turntable_light_angles_wrap_into_minus_180_to_180():
+    v = make_viewer("Y")
+    v.env = dict(v.env, enabled=True, sun_az=170.0, yaw=170.0)
+    v._pano = object()
+    v.turntable_step(30.0, follow_light=True)
+    assert v.env["sun_az"] == pytest.approx(-160.0) and v.env["yaw"] == pytest.approx(-160.0)
+
+
+# ---------- lighting presets -------------------------------------------------------------------------------------
+@needs_stubs
+def test_every_builtin_preset_has_the_settings_the_viewer_needs():
+    from environment import ENV_BUILTIN_PRESETS, ENV_DEFAULTS
+    assert ENV_BUILTIN_PRESETS
+    for name, ov in ENV_BUILTIN_PRESETS.items():
+        assert set(ov) <= set(ENV_DEFAULTS) | {"pano_proc", "keep_sun"}, name
+        if ov.get("keep_sun"):
+            assert {"sun_az", "sun_el", "sun_int"} <= set(ov), name
+
+
+@needs_stubs
+def test_a_preset_with_keep_sun_keeps_its_own_sun_after_the_panorama_fit():
+    from environment import ENV_BUILTIN_PRESETS
+    ov = ENV_BUILTIN_PRESETS["Photo Studio"]
+    v = make_viewer("Y")
+    v.load_panorama = lambda name: v.env.update(sun_az=99.0, sun_el=80.0, sun_int=2.0)   # the fit puts the sun elsewhere
+    v.apply_builtin_preset("Photo Studio")
+    assert (v.env["sun_az"], v.env["sun_el"], v.env["sun_int"]) == (ov["sun_az"], ov["sun_el"], ov["sun_int"])
+
+
+@needs_stubs
+def test_a_preset_without_keep_sun_leaves_the_fitted_sun():
+    from environment import ENV_BUILTIN_PRESETS
+    name = next(n for n, o in ENV_BUILTIN_PRESETS.items() if o.get("pano_proc") and not o.get("keep_sun"))
+    v = make_viewer("Y")
+    v.load_panorama = lambda n: v.env.update(sun_az=99.0, sun_el=80.0, sun_int=2.0)
+    v.apply_builtin_preset(name)
+    assert (v.env["sun_az"], v.env["sun_el"], v.env["sun_int"]) == (99.0, 80.0, 2.0)
+
+
+@needs_stubs
+def test_an_unknown_preset_changes_nothing():
+    v = make_viewer("Y")
+    before = dict(v.env)
+    v.apply_builtin_preset("No such preset")
+    assert v.env == before
+
+
+@needs_stubs
+def test_cycling_presets_wraps_around():
+    from environment import ENV_BUILTIN_PRESETS
+    names = list(ENV_BUILTIN_PRESETS)
+    v = make_viewer("Y")
+    seen = []
+    v.apply_builtin_preset = seen.append
+    v._preset_idx = len(names) - 1
+    v.cycle_lighting_preset()
+    assert seen == [names[0]]
+
+
+@needs_stubs
+def test_a_preset_keeps_the_users_ambient_occlusion_choice():
+    v = make_viewer("Y")
+    v.env = dict(v.env, fake_ao=False, ao_strength=0.9)
+    v.load_panorama = lambda n: None
+    v.apply_builtin_preset("Studio Soft")
+    assert v.env["fake_ao"] is False and v.env["ao_strength"] == pytest.approx(0.9)
+
+
+# ---------- what a new model makes the viewer forget ------------------------------------------------------------
+@needs_stubs
+def test_clear_scene_forgets_the_previous_models_analysis_and_settings():
+    v = make_viewer("Y")
+    v._uv_saved, v._uv_data, v._uv_ready = {"a": 1}, [object()], True
+    v.uv_tests, v.uv_heat = {"overlap"}, "stretch"
+    v.mesh_tests, v._mesh_data = {"holes"}, {"x": 1}
+    v._uv_tex_cache = {"k": object()}
+    v._measure_result = {"d": 1.0}
+    v._bake_task = object()
+    v.actors = [MagicMock(), MagicMock()]
+    gone = list(v.actors)
+    v.clear_scene()
+    assert v._uv_saved == {} and v._uv_data == [] and v._uv_ready is False
+    assert v.uv_tests == set() and v.uv_heat == "off"
+    assert v.mesh_tests == set() and v._mesh_data is None
+    assert v._uv_tex_cache == {} and v._measure_result is None and v._bake_task is None
+    assert v.actors == []
+    for a in gone:
+        v.renderer.RemoveActor.assert_any_call(a)
+
+
+@needs_stubs
+def test_clear_scene_forgets_the_lod_levels():
+    v = make_viewer("Y")
+    v._lod_sets, v._lod_info, v._lod_level, v.lod_status = {50: []}, {50: {}}, 50, "Done"
+    token = v._lod_token
+    v.clear_scene()
+    assert v._lod_sets is None and v._lod_info == {} and v._lod_level == 0 and v.lod_status == ""
+    assert v._lod_token == token + 1                   # a result that arrives late is ignored
+
+
+@needs_stubs
+def test_a_lod_result_for_an_old_model_is_ignored():
+    v = make_viewer("Y")
+    v._lod_token = 5
+    v._lod_done(4, {50: []})
+    assert v._lod_sets is None
+    v._lod_failed(4, "boom")
+    assert v.lod_status == ""
+
+
+@needs_stubs
+def test_a_cancelled_lod_task_is_marked_cancelled_by_clear_scene():
+    v = make_viewer("Y")
+    v._lod_task = MagicMock()
+    task = v._lod_task
+    v.clear_scene()
+    assert task.cancelled is True and v._lod_task is None
+
+
+@needs_stubs
+def test_show_model_forgets_bookmarks_and_takes_the_models_up_axis():
+    v = make_viewer("Y")
+    v._bookmarks = {"a": 1}
+    v.show_model([MagicMock()], "m", "")
+    assert v._bookmarks == {} and v.up_axis == "Y" and len(v.actors) == 1
+
+
+# ---------- limits that protect the viewer ----------------------------------------------------------------------
+@needs_stubs
+def test_set_lod_ignores_levels_that_have_not_been_made():
+    v = make_viewer("Y")
+    v.actors = [MagicMock()]
+    v._lod_sets = None
+    v.set_lod(50)
+    assert v._lod_level == 0
+
+
+@needs_stubs
+def test_lod_generate_without_a_model_does_nothing():
+    v = make_viewer("Y")
+    v.actors = []
+    v.lod_generate()
+    assert v._lod_task is None
+
+
+# ---------- shading modes and views -----------------------------------------------------------------------------
+def _model(v):
+    v.actors = [MagicMock()]
+    for name in ("_ao_detach", "_sync_env_lights", "_apply_edges", "_sync_mode_actions", "_split_sync", "_env_code_all",
+                 "_reset_camera"):
+        setattr(v, name, MagicMock(return_value=False))
+    v.matcap_btn = MagicMock()
+    v.message = MagicMock()
+    return v
+
+
+@needs_stubs
+def test_set_mode_without_a_model_does_nothing():
+    v = make_viewer("Y")
+    v.actors = []
+    v.mode = "surface"
+    v.set_mode("wire")
+    assert v.mode == "surface"
+
+
+@needs_stubs
+def test_pressing_a_mode_twice_goes_back_to_shaded():
+    v = _model(make_viewer("Y"))
+    v.mode = "surface"
+    v.set_mode("wire")
+    assert v.mode == "wire"
+    v.set_mode("wire")
+    assert v.mode == "surface"
+    v.set_mode("points")
+    v.set_mode("points")
+    assert v.mode == "surface"
+
+
+@needs_stubs
+def test_wire_and_points_set_the_actors_representation():
+    v = _model(make_viewer("Y"))
+    prop = v.actors[0].GetProperty.return_value
+    v.mode = "surface"
+    v.set_mode("wire")
+    prop.SetRepresentationToWireframe.assert_called()
+    v.set_mode("points")
+    prop.SetRepresentationToPoints.assert_called()
+    v.set_mode("surface")
+    prop.SetRepresentationToSurface.assert_called()
+
+
+@needs_stubs
+def test_matcap_falls_back_to_shaded_when_the_shader_cannot_be_installed():
+    v = _model(make_viewer("Y"))
+    v.mode = "surface"
+    v._clear_replacements = MagicMock()
+    v._install_matcap = MagicMock(side_effect=RuntimeError("no per-actor shaders"))
+    v.set_mode("matcap")
+    assert v.mode == "surface"
+    v._clear_replacements.assert_called()
+
+
+@needs_stubs
+def test_a_view_shader_that_cannot_be_installed_falls_back_to_shaded():
+    from viewer_helpers import VIEW_SHADERS
+    mode = next(iter(VIEW_SHADERS))
+    v = _model(make_viewer("Y"))
+    v.mode = "surface"
+    v._clear_replacements = MagicMock()
+    v._install_view_shader = MagicMock(side_effect=RuntimeError("rejected"))
+    v.set_mode(mode)
+    assert v.mode == "surface"
+
+
+@needs_stubs
+def test_front_view_looks_along_minus_z_for_y_up_and_plus_y_for_z_up():
+    for up, expect in (("Y", np.array([0.0, 0.0, 1.0])), ("Z", np.array([0.0, -1.0, 0.0]))):
+        v = _model(make_viewer(up, FakeCamera(pos=(5.0, 5.0, 5.0))))
+        v.set_view("front")
+        d = np.array(v.cam.pos) - np.array(v.cam.fp)
+        assert np.allclose(d / np.linalg.norm(d), expect, atol=1e-9), up
+
+
+@needs_stubs
+def test_top_view_looks_down_the_up_axis_with_the_front_at_the_bottom_of_the_picture():
+    v = _model(make_viewer("Y", FakeCamera(pos=(5.0, 5.0, 5.0))))
+    v.set_view("top")
+    d = np.array(v.cam.pos) - np.array(v.cam.fp)
+    assert np.allclose(d / np.linalg.norm(d), [0.0, 1.0, 0.0], atol=1e-9)
+    assert np.allclose(v.cam.vu, [0.0, 0.0, -1.0])
+
+
+@needs_stubs
+def test_iso_view_sits_above_the_model_in_front_and_to_the_right():
+    v = _model(make_viewer("Y", FakeCamera(pos=(5.0, 5.0, 5.0))))
+    v.set_view("iso")
+    x, y, z = np.array(v.cam.pos) - np.array(v.cam.fp)
+    assert x > 0 and y > 0 and z > 0 and x == pytest.approx(z) == pytest.approx(y)
+
+
+@needs_stubs
+def test_an_unknown_view_name_means_front():
+    v = _model(make_viewer("Y", FakeCamera(pos=(5.0, 5.0, 5.0))))
+    v.set_view("nonsense")
+    d = np.array(v.cam.pos) - np.array(v.cam.fp)
+    assert np.allclose(d / np.linalg.norm(d), [0.0, 0.0, 1.0], atol=1e-9)
