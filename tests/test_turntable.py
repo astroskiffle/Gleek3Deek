@@ -1,0 +1,192 @@
+"""Turntable and contact-sheet maths: frame steps, the GIF writer (read back with an independent decoder), the ffmpeg
+command and the sheet layout. No window or graphics card is involved."""
+import struct
+
+import numpy as np
+import pytest
+
+import turntable as T
+
+
+# ----- a small independent GIF reader (spec: LZW with 9..12 bit codes) -----------------------------------------------
+def _lzw_decode(data: bytes, min_size: int) -> bytes:
+    clear, eoi = 1 << min_size, (1 << min_size) + 1
+    size, nxt = min_size + 1, eoi + 1
+    table = {i: bytes([i]) for i in range(clear)}
+    out, acc, nacc, pos, prev = bytearray(), 0, 0, 0, None
+    while True:
+        while nacc < size:
+            acc |= data[pos] << nacc
+            nacc += 8
+            pos += 1
+        code = acc & ((1 << size) - 1)
+        acc >>= size
+        nacc -= size
+        if code == clear:
+            size, nxt, prev = min_size + 1, eoi + 1, None
+            table = {i: bytes([i]) for i in range(clear)}
+            continue
+        if code == eoi:
+            return bytes(out)
+        if prev is None:
+            entry = table[code]
+        else:
+            entry = table[code] if code in table else prev + prev[:1]
+            table[nxt] = prev + entry[:1]
+            nxt += 1
+            if nxt == (1 << size) and size < 12:
+                size += 1
+        out += entry
+        prev = entry
+
+
+def _read_gif(data: bytes) -> dict:
+    assert data[:6] == b"GIF89a" and data[-1:] == b"\x3b"
+    w, h, flags = struct.unpack("<HHB", data[6:11])
+    pos = 13
+    assert flags & 0x80
+    ncol = 2 << (flags & 7)
+    pal = np.frombuffer(data[pos:pos + 3 * ncol], np.uint8).reshape(-1, 3)
+    pos += 3 * ncol
+    frames, delays, loop = [], [], None
+    while data[pos] != 0x3B:
+        if data[pos] == 0x21:
+            label = data[pos + 1]
+            if label == 0xF9:
+                delays.append(struct.unpack("<H", data[pos + 4:pos + 6])[0])
+            if label == 0xFF and data[pos + 3:pos + 14] == b"NETSCAPE2.0":
+                loop = struct.unpack("<H", data[pos + 16:pos + 18])[0]
+            pos += 2
+            while data[pos]:
+                pos += data[pos] + 1
+            pos += 1
+        else:
+            assert data[pos] == 0x2C
+            pos += 10
+            mn = data[pos]
+            pos += 1
+            blob = bytearray()
+            while data[pos]:
+                blob += data[pos + 1:pos + 1 + data[pos]]
+                pos += data[pos] + 1
+            pos += 1
+            frames.append(np.frombuffer(_lzw_decode(bytes(blob), mn), np.uint8).reshape(h, w))
+    return {"size": (w, h), "pal": pal, "frames": frames, "delays": delays, "loop": loop}
+
+
+def _picture(h, w, seed=0):
+    y, x = np.mgrid[0:h, 0:w]
+    base = np.stack([x * 255 // max(1, w - 1), y * 255 // max(1, h - 1), (x + y) * 127 // max(1, w + h)], axis=2)
+    noise = np.random.default_rng(seed).integers(-5, 6, base.shape)
+    return np.clip(base + noise, 0, 255).astype(np.uint8)
+
+
+# ----- steps and sizes -----------------------------------------------------------------------------------------------
+def test_frame_steps_make_a_seamless_loop():
+    s = T.frame_steps(72)
+    assert len(s) == 72 and s[0] == 0.0
+    assert sum(s) == pytest.approx(355.0)                       # one step short of the full turn: the loop closes
+    assert T.frame_steps(4, clockwise=False) == [0.0, -90.0, -90.0, -90.0]
+    assert T.frame_steps(0) == [0.0]
+
+
+def test_sizes_are_even_and_keep_the_shape():
+    assert T.fit_long_side(1000, 600, 480) == (480, 288)
+    w, h = T.fit_long_side(801, 601, 0)
+    assert w % 2 == 0 and h % 2 == 0
+    w, h = T.fit_long_side(500, 333, 721)
+    assert max(w, h) in (721, 722) and w % 2 == 0 and h % 2 == 0
+    assert T.wrap_degrees(190) == -170 and T.wrap_degrees(-190) == 170
+
+
+# ----- GIF -----------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("n", [0, 1, 2, 300, 5000, 90000])
+def test_lzw_round_trip(n):
+    data = bytes(np.random.default_rng(n).integers(0, 256, n, dtype=np.uint8))
+    enc = T.lzw_encode(data)
+    assert _lzw_decode(enc, 8) == data
+
+
+def test_lzw_round_trip_on_flat_and_repetitive_data():
+    for data in (bytes(70000), bytes([i % 7 for i in range(70000)]), bytes([(i // 300) % 256 for i in range(100000)])):
+        assert _lzw_decode(T.lzw_encode(data), 8) == data
+
+
+def test_gif_has_the_right_structure():
+    frames = [np.roll(_picture(40, 60), i * 7, axis=1) for i in range(5)]
+    g = _read_gif(T.encode_gif(frames, fps=25))
+    assert g["size"] == (60, 40) and len(g["frames"]) == 5 and g["loop"] == 0
+    assert g["delays"] == [4] * 5                                # 25 fps = 4 hundredths of a second
+    assert len(g["pal"]) == 256
+
+
+def test_gif_pictures_are_close_to_the_originals():
+    frames = [_picture(50, 70, 1), _picture(50, 70, 2)]
+    g = _read_gif(T.encode_gif(frames))
+    for src, idx in zip(frames, g["frames"]):
+        back = g["pal"][idx]
+        assert float(np.abs(back.astype(int) - src.astype(int)).mean()) < 8.0
+
+
+def test_gif_checks_its_input():
+    with pytest.raises(ValueError):
+        T.encode_gif([])
+    with pytest.raises(ValueError):
+        T.encode_gif([np.zeros((4, 4, 3), np.uint8), np.zeros((5, 4, 3), np.uint8)])
+
+
+def test_gif_delay_is_never_below_two():
+    assert T.gif_delay(24) == 4 and T.gif_delay(100) == 2 and T.gif_delay(1) == 100
+
+
+def test_few_colours_stay_exact():
+    a = np.zeros((20, 20, 3), np.uint8)
+    a[:, :10] = (200, 40, 40)
+    a[:, 10:] = (40, 40, 200)
+    g = _read_gif(T.encode_gif([a]))
+    back = g["pal"][g["frames"][0]].astype(int)
+    assert float(np.abs(back - a.astype(int)).max()) <= 8        # 5-bit colours: within a quantisation step
+
+
+# ----- ffmpeg --------------------------------------------------------------------------------------------------------
+def test_ffmpeg_command():
+    cmd = T.ffmpeg_args("ffmpeg", "f/frame_%04d.png", 24, "out.mp4")
+    assert cmd[0] == "ffmpeg" and "f/frame_%04d.png" in cmd and cmd[-1] == "out.mp4"
+    assert "yuv420p" in cmd and "libx264" in cmd and cmd[cmd.index("-framerate") + 1] == "24"
+
+
+def test_find_ffmpeg_honours_the_variable(tmp_path, monkeypatch):
+    f = tmp_path / "ffmpeg.exe"
+    f.write_text("x")
+    monkeypatch.setenv("GLEEK_FFMPEG", str(f))
+    assert T.find_ffmpeg() == str(f)
+
+
+# ----- contact sheet -------------------------------------------------------------------------------------------------
+def test_auto_cols_is_wider_than_tall():
+    assert T.auto_cols(1) == 1 and T.auto_cols(12) == 4 and 1 <= T.auto_cols(200) <= 200
+    assert T.auto_cols(200) > T.auto_cols(20)
+
+
+def test_sheet_layout_geometry():
+    lay = T.sheet_layout(5, 3, 100, 80, label_h=20, pad=10, margin=16, title_h=30)
+    assert lay["cols"] == 3 and lay["rows"] == 2 and len(lay["cells"]) == 5
+    W, H = lay["size"]
+    assert W == 16 * 2 + 3 * 100 + 2 * 10 and H == 16 * 2 + 30 + 2 * 100 + 10
+    for x, y in lay["cells"]:
+        assert 16 <= x and x + 100 <= W - 16 and 16 + 30 <= y and y + 100 <= H - 16
+    boxes = [(x, y, x + 100, y + 100) for x, y in lay["cells"]]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]      # no two cells overlap
+
+
+def test_sheet_layout_handles_few_and_none():
+    assert T.sheet_layout(0, 0, 10, 10)["cells"] == []
+    assert T.sheet_layout(2, 9, 10, 10)["cols"] == 2
+
+
+def test_fit_in_centres_and_limits_enlargement():
+    assert T.fit_in(100, 50, 200, 200) == (0, 50, 200, 100)
+    x, y, w, h = T.fit_in(10, 10, 400, 400)
+    assert w == 40 and h == 40 and x == 180 and y == 180        # never enlarged more than 4x

@@ -39,3 +39,13 @@ def test_parser_defaults_and_required_out():
     assert a.view == "front" and a.size == 0 and a.canny == "mid" and not a.force and not a.no_cutout
     a = ap.parse_args(["m.glb", "--out", "x", "--view", "iso", "--fov", "40", "--ortho", "--detail", "high"])
     assert (a.view, a.fov, a.ortho, a.detail) == ("iso", 40.0, True, "high")
+
+
+def test_turntable_and_contact_sheet_options():
+    import render_cli as rc
+    ap = rc.build_parser()
+    a = ap.parse_args(["m.glb", "--out", "x"])
+    assert a.turntable is None and not a.contact_sheet and a.frames == 72 and a.fps == 24.0 and a.cols == 0 and a.cell == 384
+    a = ap.parse_args(["m.glb", "--out", "x", "--turntable", "mp4", "--frames", "36", "--turn-size", "480", "--no-follow-light",
+                       "--contact-sheet", "--cols", "5", "--cell", "256"])
+    assert (a.turntable, a.frames, a.turn_size, a.no_follow_light, a.contact_sheet, a.cols, a.cell) == ("mp4", 36, 480, True, True, 5, 256)

@@ -6,7 +6,7 @@ import pytest
 
 
 @pytest.mark.parametrize("name", ["formats", "analysis", "environment", "matcap", "panels", "library", "fileops", "compare",
-                                  "gallery", "viewer", "app_info", "viewer_helpers", "viewer_widgets", "viewer_hud", "viewer_shading", "viewer_compare", "viewer_split", "viewer_camera", "viewer_environment", "viewer_ao", "viewer_scene", "viewer_uv", "viewer_uvgen", "viewer_measure", "viewer_analysis", "viewer_maps", "viewer_capture", "main", "cli", "comfy_actions", "uvgen", "trellis_tex", "thumb_env", "procedural_pano", "texture_ai", "ai_panel", "selftest", "gpucheck"])
+                                  "gallery", "viewer", "app_info", "viewer_helpers", "viewer_widgets", "viewer_hud", "viewer_shading", "viewer_compare", "viewer_split", "viewer_camera", "viewer_environment", "viewer_ao", "viewer_scene", "viewer_uv", "viewer_uvgen", "viewer_measure", "viewer_analysis", "viewer_maps", "viewer_capture", "main", "cli", "comfy_actions", "uvgen", "trellis_tex", "thumb_env", "procedural_pano", "texture_ai", "ai_panel", "selftest", "gpucheck", "turntable", "media_export"])
 def test_module_imports(name):
     importlib.import_module(name)
 
