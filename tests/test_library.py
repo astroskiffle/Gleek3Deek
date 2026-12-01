@@ -212,3 +212,22 @@ def test_push_recent_newest_first_no_duplicates_and_limit():
     items = L.push_recent(items, "/m/f10/")             # an older one moves to the front, not duplicated
     assert items[0] == os.path.normpath("/m/f10") and len(items) == L.MAX_RECENT
     assert len([p for p in items if p.endswith("f10")]) == 1
+
+
+# ----- select all with ... --------------------------------------------------------------------------------------
+def test_meta_matches_choices():
+    from library import meta_matches
+    m = {"tags": ["Chair", "wood"], "color": "red", "rating": 4}
+    assert meta_matches(m, "color", "red") and not meta_matches(m, "color", "blue")
+    assert meta_matches(m, "rating_min", 4) and meta_matches(m, "rating_min", 1) and not meta_matches(m, "rating_min", 5)
+    assert not meta_matches(m, "unrated")
+    assert meta_matches(m, "tag", "chair") and meta_matches(m, "tag", " WOOD ") and not meta_matches(m, "tag", "metal")
+
+
+def test_meta_matches_files_without_metadata():
+    from library import meta_matches
+    for m in (None, {"tags": [], "color": "", "rating": 0}):
+        assert meta_matches(m, "color", "") and meta_matches(m, "unrated")
+        assert not meta_matches(m, "rating_min", 1) and not meta_matches(m, "tag", "x")
+        assert not meta_matches(m, "color", "red")
+    assert not meta_matches({"tags": [], "color": "", "rating": 0}, "nonsense")

@@ -421,3 +421,31 @@ def test_rename_many_rolls_back_when_the_second_phase_fails(tree, monkeypatch):
     monkeypatch.setattr(os, "rename", real)
     assert done == [] and "disk error" in err
     assert names(src) == ["a.stl", "b.stl"] and open(a).read() == "A" and open(b).read() == "B"
+
+
+# ----- drag and drop helpers ------------------------------------------------------------------------------------
+def test_droppable_skips_files_already_there_and_missing_ones(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(); b.mkdir()
+    f1, f2 = a / "x.obj", b / "y.obj"
+    f1.write_text("o"); f2.write_text("o")
+    got = fileops.droppable([str(f1), str(f2), str(a / "ghost.obj"), str(f1)], str(a))
+    assert got == [str(f2)]
+    assert fileops.droppable([str(a)], str(b)) == []          # a folder is not a file
+
+
+def test_same_volume_and_new_folder(tmp_path):
+    assert fileops.same_volume(str(tmp_path), str(tmp_path / "new" / "deeper"))
+    assert fileops.volume_of(str(tmp_path / "new" / "deeper")) == fileops.volume_of(str(tmp_path))
+
+
+def test_drop_is_move_rules(tmp_path):
+    f = tmp_path / "x.obj"
+    f.write_text("o")
+    dest = str(tmp_path)
+    assert fileops.drop_is_move([str(f)], dest) is True                       # same drive, from inside the app
+    assert fileops.drop_is_move([str(f)], dest, ctrl=True) is False           # Ctrl copies
+    assert fileops.drop_is_move([str(f)], dest, internal=False) is False      # from another program: copy
+    assert fileops.drop_is_move([str(f)], dest, shift=True, internal=False) is True
+    assert fileops.drop_is_move([str(f)], dest, ctrl=True, shift=True) is True   # Shift wins
+    assert fileops.drop_is_move([], dest) is False
