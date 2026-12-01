@@ -56,3 +56,8 @@ def test_diff_image_is_three_panels_wide():
 def test_case_names_are_unique_and_have_setups():
     names = [c[0] for c in gpucheck.CASES]
     assert len(names) == len(set(names)) and all(callable(c[2]) for c in gpucheck.CASES)
+
+
+def test_thumbnail_cases_are_listed():
+    names = [c[0] for c in gpucheck.CASES]
+    assert {"thumb_studio", "thumb_plain", "thumb_opaque"} <= set(names)
