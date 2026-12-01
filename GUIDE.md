@@ -536,10 +536,10 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 `gpucheck.bat` draws a fixed test scene (a gold metal sphere, a rough red cube and a glass cylinder on a checkered floor, built in code, no model files) with your graphics card and compares each picture with a saved reference. It catches a rendering change that the automatic tests cannot see.
 
 - **First run:** `gpucheck.bat --update` saves the current pictures as the references in the `gpu_reference` folder. Look at them in `gpucheck_out` first to be sure they look right.
-- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
+- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets, three gallery-thumbnail looks (studio lighting, plain, and transparency off) and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
 - **A failure** writes `<case>_diff.png` to `gpucheck_out`: the reference, the new picture and the difference, side by side. If the change is wanted, renew that reference with `gpucheck.bat --update --only <case>`.
 - **Options:** `--list` shows the cases, `--only a,b` runs some of them, `--ref DIR` and `--out DIR` choose the folders.
-- **Good to know:** the references belong to your graphics card and driver, so keep them on your machine and renew them after a driver update. Small differences are tolerated. It is a manual check; GitHub's test runners have no graphics card. Gallery thumbnails are not covered yet.
+- **Good to know:** the references belong to your graphics card and driver, so keep them on your machine and renew them after a driver update. Small differences are tolerated. It is a manual check; GitHub's test runners have no graphics card.
 
 ## Command-line mode
 

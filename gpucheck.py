@@ -164,6 +164,30 @@ def _mode(name):
     return go
 
 
+_THUMBS = {}
+
+
+def _thumb(studio: bool, transparent: bool = True):
+    """A gallery thumbnail of the test scene, drawn by the gallery's own renderer (no model file, nothing saved in the cache).
+    It fails when studio lighting was asked for but the thumbnail quietly fell back to the plain look."""
+    def go(v):
+        from gallery import ThumbnailManager
+        m = _THUMBS.get("m")
+        if m is None:
+            m = _THUMBS["m"] = ThumbnailManager()
+        m.configure(studio, "", transparent)
+        actors = build_scene()
+        from formats import _prepare_transparency
+        for a in actors:                       # keep the glass's own transparency, as a loaded model does, so the
+            if a.GetProperty().GetOpacity() < 0.99:   # thumbnail's "transparency" setting has something to switch
+                _prepare_transparency(a, a.GetMapper().GetInput())
+        img = m._render(actors, "Y")
+        if studio and m._studio_broken:
+            raise RuntimeError("the thumbnail fell back to the plain look (the studio shader was rejected)")
+        return _to_array(img)
+    return go
+
+
 # (case name, what it checks, setup function; it may return a picture, else the viewport is captured, expected viewer mode)
 CASES = [
     ("shaded", "plain shaded look", lambda v: None, "surface"),
@@ -178,6 +202,9 @@ CASES = [
     ("env_photo_studio", "environment: Photo Studio + PBR reflections", _env("Photo Studio"), None),
     ("env_midday_sun", "environment: Midday Sun (sun and shadow)", _env("Midday Sun"), None),
     ("env_dramatic_rim", "environment: Dramatic Rim", _env("Dramatic Rim"), None),
+    ("thumb_studio", "gallery thumbnail with studio lighting", _thumb(True), None),
+    ("thumb_plain", "gallery thumbnail, plain look (studio lighting off)", _thumb(False), None),
+    ("thumb_opaque", "gallery thumbnail with studio lighting, transparency off", _thumb(True, False), None),
     ("map_depth", "control map: depth", _map("depth"), None),
     ("map_normal", "control map: normal", _map("normal"), None),
     ("map_canny", "control map: Canny lines", _map("canny"), None),
@@ -327,6 +354,12 @@ def run(argv: list) -> int:
                     _save_png(diff_image(ref, arr), os.path.join(out_dir, f"{n}_diff.png"))
         results.append({"case": n, "what": what, "status": status, "detail": detail})
         say(f"  [{status}] {n}: {what}" + (f" - {detail}" if detail else ""))
+    try:
+        m = _THUMBS.pop("m", None)
+        if m is not None:
+            m._release_env()
+    except Exception:
+        pass
     try:
         v.shutdown()
     except Exception:
