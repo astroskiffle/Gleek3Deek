@@ -1019,9 +1019,9 @@ class MainWindow(QMainWindow):
         self.act_export.setEnabled(False)
         fm.addAction(self.viewer.act_save_shot)
         fm.addAction(self.viewer.act_copy_shot)
-        self.act_turntable = fm.addAction("Export turntable…")           # a GIF / MP4 / PNG frames of the model turning
-        self.act_turntable.triggered.connect(self.viewer.open_turntable_dialog)
-        self.act_turntable.setEnabled(False)
+        self.act_export_turn = fm.addAction("Export turntable…")           # a GIF / MP4 / PNG frames of the model turning
+        self.act_export_turn.triggered.connect(self.viewer.open_turntable_dialog)
+        self.act_export_turn.setEnabled(False)
         self.act_contact = fm.addAction("Contact sheet of the shown models…")   # one picture of the gallery's thumbnails
         self.act_contact.triggered.connect(self._contact_sheet)
         fm.addSeparator()
@@ -1876,7 +1876,7 @@ class MainWindow(QMainWindow):
     def _sync_shortcuts(self):
         on = self.stack.currentWidget() is self.viewer
         self.act_export.setEnabled(on)
-        self.act_turntable.setEnabled(on)
+        self.act_export_turn.setEnabled(on)
         self.act_contact.setEnabled(not on)                  # the contact sheet is a gallery tool
         self.viewer.set_menus_enabled(on)                    # the viewer's menu items are greyed out in the gallery
         self.look_menu.menuAction().setEnabled(on)

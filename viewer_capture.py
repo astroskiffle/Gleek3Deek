@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import numpy as np
 import os
 from PySide6.QtCore import QStandardPaths
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from pathlib import Path
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
-from viewer_helpers import matte_rgba
+from viewer_helpers import matte_rgba, turntable_rel
 
 
 class CaptureMixin:
@@ -140,12 +141,17 @@ class CaptureMixin:
         self.rw.Render()
 
     def turntable_step(self, deg: float, follow_light: bool = True):
-        """Turn the camera by `deg` around the model's up axis. With follow_light the sun and the sky turn by the same
-        amount, so the model seems to spin under fixed lights; without it the lighting stays fixed in the world."""
+        """Turn the camera by `deg` around the model's up axis, keeping the horizon level (even when the viewer is in free
+        rotation and the camera is tilted). With follow_light the sun and the sky turn by the same amount, so the model
+        seems to spin under fixed lights; without it the lighting stays fixed in the world."""
         cam = self.renderer.GetActiveCamera()
+        u = np.array(self._axes_vectors()[0])
+        self._level_horizon()
         if deg:
-            cam.Azimuth(deg)
-            cam.OrthogonalizeViewUp()
+            fp = np.array(cam.GetFocalPoint())
+            rel = turntable_rel(np.array(cam.GetPosition()) - fp, u, np.array(cam.GetViewUp()), math.radians(deg), 0.0)
+            cam.SetPosition(*(fp + rel))
+            self._level_horizon()
             if follow_light and self.env.get("enabled"):
                 self.env["sun_az"] = (self.env["sun_az"] + deg + 180.0) % 360.0 - 180.0
                 if self._pano is not None:
