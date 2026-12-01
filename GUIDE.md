@@ -99,7 +99,7 @@ Everything the viewer does is in the menu bar as well as on keys: **View** (how 
 | Perspective / orthographic | `C` |
 | Standard views | `1` Front, `2` Back, `3` Right, `4` Left, `5` Top, `6` Bottom, `7` Isometric |
 | Z-up model fix | `U` (remembered per file; also fixes its thumbnail) |
-| Transparency on/off | `T` (on by default: a material's own transparency is shown, for models that have any) |
+| Transparency on/off | `T` (on by default: a material's own transparency is shown, for models that have any). Leaf-style textures, whose transparency is a hard mask, are drawn with crisp edges and fully opaque, as in other viewers; with `T` off everything is solid |
 | Save screenshot | `F12` (2x resolution PNG, without the gizmo) |
 | Copy screenshot | `Ctrl+C` |
 | Wireframe / points / shaded | `W` / `P` / `S` (`W` and `P` again return to shaded) |
@@ -536,7 +536,7 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 `gpucheck.bat` draws a fixed test scene (a gold metal sphere, a rough red cube and a glass cylinder on a checkered floor, built in code, no model files) with your graphics card and compares each picture with a saved reference. It catches a rendering change that the automatic tests cannot see.
 
 - **First run:** `gpucheck.bat --update` saves the current pictures as the references in the `gpu_reference` folder. Look at them in `gpucheck_out` first to be sure they look right.
-- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets, three gallery-thumbnail looks (studio lighting, plain, and transparency off) and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
+- **Every run after that:** `gpucheck.bat` redraws the cases and reports PASS or FAIL for each: shaded, albedo, normals, wireframe, points, MatCap, edges, split compare, four lighting presets, leaf-style cut-out textures (in the viewer, with studio lighting and as a thumbnail), three gallery-thumbnail looks (studio lighting, plain, and transparency off) and the five control maps. A case also fails if the graphics driver rejected a shader (the app would quietly use a plainer look) or if the picture is blank.
 - **A failure** writes `<case>_diff.png` to `gpucheck_out`: the reference, the new picture and the difference, side by side. If the change is wanted, renew that reference with `gpucheck.bat --update --only <case>`.
 - **Options:** `--list` shows the cases, `--only a,b` runs some of them, `--ref DIR` and `--out DIR` choose the folders.
 - **Good to know:** the references belong to your graphics card and driver, so keep them on your machine and renew them after a driver update. Small differences are tolerated. It is a manual check; GitHub's test runners have no graphics card.

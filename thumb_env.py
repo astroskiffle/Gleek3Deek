@@ -14,7 +14,7 @@ from vtkmodules.vtkRenderingCore import vtkLight, vtkTexture
 from procedural_pano import PROC_PREFIX, is_procedural
 from environment import (ENV_BUILTIN_PRESETS, ENV_DEFAULTS, clean_env, env_shader_code, frame_to_world,
                          numpy_to_vtk_image, pano_frame_matrix, prepare_panorama, read_panorama, sun_dir_frame)
-from formats import _mapper_data, takes_reflection_map
+from formats import _mapper_data, cutout_attach, takes_reflection_map
 
 REFL_NAME = "gkRefl"
 LIGHTING_SLOT = "//VTK::Light::Impl"
@@ -143,6 +143,7 @@ class ThumbEnv:
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()
             sp.AddFragmentShaderReplacement(LIGHTING_SLOT, True, code, False)
+            cutout_attach(a)
             tex = self._reflection_texture() if self._takes_reflection(a) else None
             if tex is not None:
                 a.GetProperty().SetTexture(REFL_NAME, tex)

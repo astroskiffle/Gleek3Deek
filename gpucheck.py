@@ -131,6 +131,66 @@ def build_scene() -> list:
     return [fa, sa, ca, ga]
 
 
+def build_cutout_scene() -> list:
+    """Two crossing 'leaf' sheets: a texture whose alpha is a hard mask (green blobs, clear and black elsewhere), loaded the
+    way a glTF 'MASK' material arrives. The blobs must show with crisp edges, opaque, and sort correctly where the sheets cross."""
+    from vtkmodules.vtkFiltersSources import vtkPlaneSource
+    from vtkmodules.vtkFiltersCore import vtkTriangleFilter
+    from vtkmodules.vtkRenderingCore import vtkTexture
+    from environment import numpy_to_vtk_image
+    from formats import _mapper_data, _prepare_transparency, make_actor
+
+    n = 256
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float32)
+    mask = np.zeros((n, n), np.float32)
+    for cx, cy, r in ((70, 80, 52), (180, 90, 44), (110, 185, 58), (205, 205, 30)):
+        mask = np.maximum(mask, np.clip((r - np.hypot(xs - cx, ys - cy)) * 1.5, 0.0, 1.0))
+    rgba = np.zeros((n, n, 4), np.uint8)
+    rgba[..., 0] = (40 + 60 * ys / n) * (mask > 0)
+    rgba[..., 1] = (120 + 100 * xs / n) * (mask > 0)
+    rgba[..., 2] = 40 * (mask > 0)
+    rgba[..., 3] = (mask * 255).astype(np.uint8)              # clear texels stay black, as in a real leaf texture
+
+    actors = []
+    for yaw in (0.0, 62.0):
+        sheet = vtkPlaneSource()
+        sheet.SetOrigin(-1.6, 0.0, 0.0)
+        sheet.SetPoint1(1.6, 0.0, 0.0)
+        sheet.SetPoint2(-1.6, 3.2, 0.0)
+        sheet.Update()
+        t = vtkTriangleFilter()
+        t.SetInputConnection(sheet.GetOutputPort())
+        t.Update()
+        a = make_actor(t.GetOutput())
+        tex = vtkTexture()
+        tex.SetInputData(numpy_to_vtk_image(rgba))
+        tex.InterpolateOn()
+        a.SetTexture(tex)
+        a.GetProperty().SetColor(1, 1, 1)
+        a.RotateY(yaw)
+        a._pbr = (0.0, 0.6)
+        _prepare_transparency(a, _mapper_data(a.GetMapper()))
+        actors.append(a)
+    return actors
+
+
+def _cutout_view(v):
+    """Show the leaf sheets and make sure they were drawn: a cut-out test that discards everything leaves an empty picture
+    that would otherwise match a reference of an empty picture."""
+    v.show_model(build_cutout_scene(), "gpucheck cutout", "")
+    v.set_view("front")
+    v.rw.Render()
+
+
+def _cutout_drawn(v):
+    v.rw.Render()
+    img = v.grab_image()
+    arr = _to_array(img).astype(np.int16)
+    green = (arr[..., 1] > arr[..., 0] + 30) & (arr[..., 1] > arr[..., 2] + 30)
+    if green.mean() < 0.03:
+        raise RuntimeError("the leaf sheets were not drawn (the cut-out test removed everything)")
+
+
 def _wait(app, seconds: float):
     t0 = time.time()
     while time.time() - t0 < seconds:
@@ -167,7 +227,7 @@ def _mode(name):
 _THUMBS = {}
 
 
-def _thumb(studio: bool, transparent: bool = True):
+def _thumb(studio: bool, transparent: bool = True, scene=None):
     """A gallery thumbnail of the test scene, drawn by the gallery's own renderer (no model file, nothing saved in the cache).
     It fails when studio lighting was asked for but the thumbnail quietly fell back to the plain look."""
     def go(v):
@@ -176,10 +236,10 @@ def _thumb(studio: bool, transparent: bool = True):
         if m is None:
             m = _THUMBS["m"] = ThumbnailManager()
         m.configure(studio, "", transparent)
-        actors = build_scene()
+        actors = (scene or build_scene)()
         from formats import _prepare_transparency
         for a in actors:                       # keep the glass's own transparency, as a loaded model does, so the
-            if a.GetProperty().GetOpacity() < 0.99:   # thumbnail's "transparency" setting has something to switch
+            if getattr(a, "_tr", None) is None and a.GetProperty().GetOpacity() < 0.99:   # thumbnail's "transparency" setting has something to switch
                 _prepare_transparency(a, a.GetMapper().GetInput())
         img = m._render(actors, "Y")
         if studio and m._studio_broken:
@@ -205,6 +265,9 @@ CASES = [
     ("thumb_studio", "gallery thumbnail with studio lighting", _thumb(True), None),
     ("thumb_plain", "gallery thumbnail, plain look (studio lighting off)", _thumb(False), None),
     ("thumb_opaque", "gallery thumbnail with studio lighting, transparency off", _thumb(True, False), None),
+    ("cutout", "leaf-style cut-out texture (hard edges, no black fringe)", lambda v: (_cutout_view(v), _cutout_drawn(v))[1], None),
+    ("cutout_env", "cut-out texture with Photo Studio lighting", lambda v: (_cutout_view(v), v.apply_builtin_preset("Photo Studio"), _cutout_drawn(v))[2], None),
+    ("thumb_cutout", "gallery thumbnail of a cut-out texture", _thumb(True, True, build_cutout_scene), None),
     ("map_depth", "control map: depth", _map("depth"), None),
     ("map_normal", "control map: normal", _map("normal"), None),
     ("map_canny", "control map: Canny lines", _map("canny"), None),
@@ -303,7 +366,7 @@ def run(argv: list) -> int:
     for n, what, setup, mode in CASES:
         if n not in chosen:
             continue
-        status, detail, arr = "PASS", "", None
+        status, detail, arr, shader = "PASS", "", None, ""
         try:
             try:
                 v.set_environment_enabled(False)      # every case starts from the same plain state
@@ -335,6 +398,13 @@ def run(argv: list) -> int:
                 status, detail = "FAIL", "the picture is one flat colour (nothing was drawn)"
         except Exception:
             status, detail = "FAIL", traceback.format_exc(limit=4).strip().splitlines()[-1]
+            shader = _shader_error_since(pos)
+        if shader:                                # keep the driver's whole message: the report only has room for a line of it
+            try:
+                with open(os.path.join(out_dir, f"{n}_shader.txt"), "w", encoding="utf-8") as fh:
+                    fh.write(shader)
+            except OSError:
+                pass
         if arr is not None:
             _save_png(arr, os.path.join(out_dir, f"{n}.png"))
         ref_path = os.path.join(ref_dir, f"{n}.png")

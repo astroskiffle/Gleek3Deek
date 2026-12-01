@@ -1062,6 +1062,39 @@ def _phongify(a: vtkActor):
     p.SetAmbient(max(p.GetAmbient(), 0.15))
 
 
+CUTOUT_THRESHOLD = 0.5                       # glTF's default alpha cut-off for 'MASK' materials
+CUTOUT_SLOT = "//VTK::Picking::Impl"      # after VTK has multiplied in the texture, so fragOutput0.a is the texture's alpha
+
+
+def detect_cutout(alpha) -> bool:
+    """True when a texture's alpha channel is a cut-out mask (leaves, fences, decals): almost every texel fully opaque
+    or fully clear, with a real share of clear ones. Such a texture should be drawn with a hard edge (clear texels
+    discarded), not blended: blending sorts badly where the leaves overlap and lets the dark colour behind the clear
+    texels show at the edges."""
+    a = np.asarray(alpha)
+    if a.size == 0:
+        return False
+    binary = float(np.mean((a <= 16) | (a >= 239)))
+    clear = float(np.mean(a < 128))
+    return binary >= 0.85 and 0.01 <= clear <= 0.95
+
+
+def cutout_attach(a) -> None:
+    """Give an actor the cut-out test (or take it away) to match its `_cutout` flag. The test reads the finished fragment
+    alpha, after VTK has applied the texture, so it needs no texture name; it keeps VTK's own code for the slot and leaves
+    every other shader replacement alone, so it works with the lighting, MatCap and view shaders alike."""
+    try:
+        sp = a.GetShaderProperty()
+        if getattr(a, "_cutout", False):
+            sp.AddFragmentShaderReplacement(
+                CUTOUT_SLOT, True,
+                f"  if (fragOutput0.a < {CUTOUT_THRESHOLD:.3f}) discard;\n" + CUTOUT_SLOT + "\n", False)
+        else:
+            sp.ClearFragmentShaderReplacement(CUTOUT_SLOT, True)
+    except Exception:
+        pass
+
+
 class _Transp:
     """An imported actor's original transparency, so 'solid' can be switched off again.
 
@@ -1069,7 +1102,8 @@ class _Transp:
     colours, or an unneeded BLEND mode), which shows the mesh see-through. We start every
     model solid and keep what is needed to restore the real material on demand."""
 
-    def __init__(self, a: vtkActor, ds):
+    def __init__(self, a: vtkActor, ds, shared=None):
+        self._shared = shared if shared is not None else {}      # original alpha per texture, for parts that share one
         self.opacity = a.GetProperty().GetOpacity()
         self.force_opaque = bool(a.GetForceOpaque())
         self.force_translucent = bool(a.GetForceTranslucent())
@@ -1078,11 +1112,14 @@ class _Transp:
         except Exception:
             was_translucent = False
         self.layers = []                        # (vtk array, owners, numpy view, original alpha)
+        self.cutout = False                     # the base texture's alpha is a cut-out mask
         tex = a.GetTexture()
         if tex is not None:
             img = tex.GetInput()
             if img is not None:
                 self._add(img.GetPointData().GetScalars(), (tex, img))
+                if self.layers:
+                    self.cutout = detect_cutout(self.layers[0][3])
         arr, _mode = _color_array(ds)
         self._add(arr, (ds,))
         self.has_effect = (self.opacity < 0.99 or self.force_translucent or was_translucent
@@ -1094,16 +1131,25 @@ class _Transp:
                 return
             view = numpy_support.vtk_to_numpy(arr)
             if view.dtype == np.uint8:
-                self.layers.append((arr, owners, view, view[:, -1].copy()))
+                key = (view.__array_interface__["data"][0], view.shape)
+                orig = self._shared.get(key)
+                if orig is None:                # the first part to use a texture records its alpha, before that part
+                    orig = self._shared[key] = view[:, -1].copy()    # makes it solid; the others reuse the true values
+                self.layers.append((arr, owners, view, orig))
         except Exception:
             pass
 
     def apply(self, a: vtkActor, solid: bool):
         prop = a.GetProperty()
+        a._cutout = bool(self.cutout and not solid)         # drawn with hard edges (see cutout_attach), not blended
         if solid:
             prop.SetOpacity(1.0)
             a.SetForceTranslucent(False)
             a.SetForceOpaque(True)
+        elif self.cutout:
+            prop.SetOpacity(self.opacity)
+            a.SetForceTranslucent(False)
+            a.SetForceOpaque(True)                           # opaque pass: it writes depth, so overlapping leaves sort right
         else:
             prop.SetOpacity(self.opacity)
             a.SetForceTranslucent(self.force_translucent)
@@ -1118,10 +1164,12 @@ class _Transp:
             m.Modified()
 
 
-def _prepare_transparency(a: vtkActor, ds):
-    """Remember the original material, then make the actor solid (the default)."""
+def _prepare_transparency(a: vtkActor, ds, shared=None):
+    """Remember the original material, then make the actor solid (the default). `shared` is one dict for all the parts of
+    a model: parts that use the same texture (leaves and wings share an atlas) would otherwise find its alpha already
+    made solid by the part before them, and lose their transparency."""
     try:
-        info = _Transp(a, ds)
+        info = _Transp(a, ds, shared)
         a._tr = info
         info.apply(a, solid=True)
     except Exception:                           # last resort: plain opaque, not reversible
@@ -1504,7 +1552,7 @@ def _import_actors(path: str, ext: str) -> list:
     col = ren.GetActors()
     col.InitTraversal()
     found = [col.GetNextActor() for _ in range(col.GetNumberOfItems())]
-    out, seen = [], []
+    out, seen, shared_alpha = [], [], {}
     for fi, a in enumerate(found):
         a._obj_out = fi                           # which importer output this actor came from
         ren.RemoveActor(a)
@@ -1528,7 +1576,7 @@ def _import_actors(path: str, ext: str) -> list:
                       id(tex) if tex is not None else 0)
             if a.GetTexture() is None:
                 _apply_color_mode(m, ds)
-            _prepare_transparency(a, ds)
+            _prepare_transparency(a, ds, shared_alpha)
             out.append(a)
     if ext == ".obj":
         try:

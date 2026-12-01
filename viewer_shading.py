@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
-from formats import _log_size, _shader_error_since
+from formats import _log_size, _shader_error_since, cutout_attach
 from matcap import custom_matcap_parts, default_spec, MatCapEditor, MATCAPS, spec_to_preset
 from panels import VIEW_CHANNELS
 from viewer_helpers import VIEW_SHADERS
@@ -61,6 +61,8 @@ class ShadingMixin:
                 mode = "surface"
         self._env_code = ""
         self._ao_mode = mode
+        for a in self.actors:
+            cutout_attach(a)                      # cut-out textures (leaves) keep their hard edges in every mode
         if mode == "surface" and self._env_code_all():
             try:
                 self._install_env()
@@ -78,6 +80,13 @@ class ShadingMixin:
                                 if mode == "matcap" else "MatCap")
         self._place_hud()
         self.rw.Render()
+        if any(getattr(a, "_cutout", False) for a in self.actors) and _shader_error_since(log_pos):
+            for a in self._tr_actors():           # the hard-edge test did not compile on this GPU: blend as before
+                a._tr.cutout = False
+            self._apply_transparency()
+            self.message.emit("Your GPU rejected the cut-out test for leaf-style textures, so they are blended instead")
+            self.set_mode(self.mode, force=True)
+            return
         if mode == "surface" and self._env_code and _shader_error_since(log_pos):
             self._env_failed()
         if mode in VIEW_SHADERS and _shader_error_since(log_pos):
@@ -121,6 +130,7 @@ class ShadingMixin:
                 sp.AddFragmentShaderReplacement(
                     "//VTK::Light::Dec", True, "//VTK::Light::Dec\n" + decl, False)
             sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, impl, False)
+            cutout_attach(a)
 
     def _matcap_failed(self):
         """The GPU/driver rejected a MatCap shader: restore normal shading instead of a blank view."""
@@ -186,6 +196,7 @@ class ShadingMixin:
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()
             sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, VIEW_SHADERS[mode], False)
+            cutout_attach(a)
 
     def _view_failed(self):
         self._clear_replacements()
@@ -209,6 +220,7 @@ class ShadingMixin:
     def _apply_transparency(self):
         for a in self._tr_actors():
             a._tr.apply(a, solid=not self.transparent)
+            cutout_attach(a)
 
     def toggle_transparency(self):
         """T: switch between solid and the material's own transparency."""

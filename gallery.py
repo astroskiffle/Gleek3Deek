@@ -25,7 +25,7 @@ from vtkmodules.vtkRenderingCore import (
 import fileops
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
-                     human_size, load_scene)
+                     cutout_attach, human_size, load_scene)
 from thumb_env import ThumbEnv, look_signature
 
 
@@ -398,12 +398,16 @@ class ThumbnailManager(QObject):
             iso_camera(ren, up)
             ren.GetActiveCamera().Zoom(1.1)
             studio = self._studio_look(ren, actors, up)
+            for a in actors:
+                cutout_attach(a)                  # leaves and fences keep their hard edges, with or without studio lighting
             pos = _log_size()
             rw.Render()
             if studio and _shader_error_since(pos):          # the GPU rejected the shader: plain from now on
                 self._studio_broken = True
                 self._env.release(ren, actors)
                 self._env = None
+                for a in actors:
+                    cutout_attach(a)
                 rw.Render()
             w2i = vtkWindowToImageFilter()
             w2i.SetInput(rw)

@@ -11,7 +11,7 @@ from environment import (blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN
     env_shader_code, EnvironmentPanel, floor_texture_array, frame_to_world, numpy_to_vtk_image, pano_available,
     pano_frame_matrix, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama, SKY_TEX_W,
     sun_dir_frame)
-from formats import _log_size, _mapper_data, _shader_error_since, takes_reflection_map
+from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, takes_reflection_map
 from pathlib import Path
 from procedural_pano import PROC_PREFIX
 from vtkmodules.vtkFiltersSources import vtkPlaneSource
@@ -130,6 +130,7 @@ class EnvironmentMixin:
             own = self._current_env_code(a)
             if own:                               # never install an empty replacement: it would delete the lighting
                 sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, own, False)
+            cutout_attach(a)
             if ao:
                 self._ao_attach(a)
         self._env_code = code
