@@ -780,6 +780,7 @@ def _material_color(mat):
     return None
 
 
+ASSIMP_AO_TYPES = (17, 10)                    # aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP
 ASSIMP_EMISSIVE_TYPES = (4, 14)               # aiTextureType_EMISSIVE, aiTextureType_EMISSION_COLOR
 
 
@@ -864,6 +865,7 @@ def _assimp_py_meshes(path: str) -> list:
                     "pbr_src": pbr_map_sources(mat, mdir) if mat is not None else None,
                     "texture": _material_texture(mat, mdir) if (mat is not None and has_uv) else None,
                     "emissive_color": _material_emissive_color(mat) if mat is not None else None,
+                    "ao": (_material_texture(mat, mdir, ASSIMP_AO_TYPES) if (mat is not None and has_uv) else None),
                     "emissive": (_material_texture(mat, mdir, ASSIMP_EMISSIVE_TYPES)
                                  if (mat is not None and has_uv) else None),
                     "mat": mi if mat is not None else -1,
@@ -943,6 +945,12 @@ def _assimp_actors(path: str) -> list:
             a._mat = ("assimp", info["mat"])
         a._name = info.get("name", "")
         m = a.GetMapper()
+        if tint and info.get("ao"):
+            key = ("ao", info["ao"])
+            if key not in cache:
+                cache[key] = _ao_rows_from(info["ao"])
+            if cache[key] is not None:
+                attach_ao_map(a, cache[key], 1.0)
         if tint:
             _assimp_pbr(a, info, cache)
             if info.get("emissive_color") and not info.get("emissive"):
@@ -1315,7 +1323,7 @@ class _Transp:
     colours, or an unneeded BLEND mode), which shows the mesh see-through. We start every
     model solid and keep what is needed to restore the real material on demand."""
 
-    def __init__(self, a: vtkActor, ds, shared=None):
+    def __init__(self, a: vtkActor, ds, shared=None, opaque_material: bool = False):
         self._shared = shared if shared is not None else {}      # original alpha per texture, for parts that share one
         self.opacity = a.GetProperty().GetOpacity()
         self.force_opaque = bool(a.GetForceOpaque())
@@ -1346,6 +1354,13 @@ class _Transp:
         self.has_effect = (self.opacity < 0.99 or self.force_translucent or was_translucent
                            or any(o.size and float(np.mean(o < 250)) >= ALPHA_SIGNIFICANT
                                   for _a, _w, _v, o in self.layers))
+        # A glTF material in OPAQUE mode (the default) ignores the alpha of its texture, whatever the picture holds: Blender
+        # and others often leave a stray alpha channel in a baked colour map (Shortland.glb loaded see-through). A cut-out
+        # texture or a part with a real opacity below 1 keeps what it has.
+        self.opaque_material = bool(opaque_material and self.layers and not self.cutout and self.opacity >= 0.99)
+        if self.opaque_material:
+            self.stray_alpha, self.has_effect = True, False
+            self.force_translucent = False
 
     def _add(self, arr, owners):
         try:
@@ -1390,12 +1405,12 @@ class _Transp:
             m.Modified()
 
 
-def _prepare_transparency(a: vtkActor, ds, shared=None):
+def _prepare_transparency(a: vtkActor, ds, shared=None, opaque_material: bool = False):
     """Remember the original material, then make the actor solid (the default). `shared` is one dict for all the parts of
     a model: parts that use the same texture (leaves and wings share an atlas) would otherwise find its alpha already
     made solid by the part before them, and lose their transparency."""
     try:
-        info = _Transp(a, ds, shared)
+        info = _Transp(a, ds, shared, opaque_material)
         a._tr = info
         info.apply(a, solid=True)
     except Exception:                           # last resort: plain opaque, not reversible
@@ -1625,6 +1640,8 @@ def attach_mtl_material(a, mat: dict, cache: dict) -> list:
     rough = load(maps["roughness"]) if "roughness" in maps else None
     metal = load(maps["metallic"]) if "metallic" in maps else None
     occ = load(maps["occlusion"]) if "occlusion" in maps else None
+    if occ is not None and attach_ao_map(a, occ, 1.0):
+        done.append("ambient occlusion")
     if rough is not None or metal is not None or occ is not None:
         h = max(x.shape[0] for x in (rough, metal, occ) if x is not None)
         w = max(x.shape[1] for x in (rough, metal, occ) if x is not None)
@@ -1745,21 +1762,104 @@ def _drop_dummy_uvs(ds) -> None:
         pass
 
 
+def _gltf_document(path: str):
+    """(json document, offset of the GLB binary chunk's data or None) of a glTF/GLB file."""
+    with open(path, "rb") as f:
+        head = f.read(4)
+        f.seek(0)
+        if head != b"glTF":
+            return json.load(f), None
+        f.seek(12)
+        ln, _typ = struct.unpack("<II", f.read(8))
+        doc = json.loads(f.read(ln).decode("utf-8"))
+        pos = 20 + ln
+        f.seek(pos)
+        while True:
+            ch = f.read(8)
+            if len(ch) < 8:
+                return doc, None
+            cl, typ = struct.unpack("<II", ch)
+            if typ == 0x004E4942:                  # BIN
+                return doc, pos + 8
+            f.seek(cl, 1)
+            pos += 8 + cl
+
+
+def gltf_image_file(path: str, doc: dict, bin_at, image: int):
+    """The picture of glTF image number `image` as a file path (an external uri) or bytes (embedded or a data: uri), or None."""
+    try:
+        im = doc["images"][image]
+        uri = im.get("uri")
+        if uri:
+            if uri.startswith("data:"):
+                import base64
+                return base64.b64decode(uri.split(",", 1)[1])
+            from urllib.parse import unquote
+            cand = os.path.join(os.path.dirname(path), unquote(uri))
+            return cand if os.path.isfile(cand) else None
+        bv = doc["bufferViews"][im["bufferView"]]
+        if bin_at is None:
+            return None
+        with open(path, "rb") as f:
+            f.seek(bin_at + int(bv.get("byteOffset", 0)))
+            return f.read(int(bv["byteLength"]))
+    except Exception:
+        return None
+
+
+def _uv_matrix(info):
+    """The 3x3 matrix of a glTF textureInfo's KHR_texture_transform (identity when it has none)."""
+    m = np.eye(3)
+    t = ((info or {}).get("extensions") or {}).get("KHR_texture_transform")
+    if t:
+        ox, oy = (list(t.get("offset", [0, 0])) + [0, 0])[:2]
+        sx, sy = (list(t.get("scale", [1, 1])) + [1, 1])[:2]
+        r = float(t.get("rotation", 0.0))
+        T = np.array([[1, 0, ox], [0, 1, oy], [0, 0, 1]], float)
+        R = np.array([[np.cos(r), np.sin(r), 0], [-np.sin(r), np.cos(r), 0], [0, 0, 1]], float)
+        S = np.array([[sx, 0, 0], [0, sy, 0], [0, 0, 1]], float)
+        m = T @ R @ S
+    return m
+
+
+def uv_correction(material: dict, which: str):
+    """Six numbers (a, b, c, d, e, f) giving the texture coordinates a map needs, from the ones the mesh carries, or None.
+    VTK's importer applies the colour map's KHR_texture_transform (SheenWoodLeatherSofa.glb tiles it 5 to 30 times) to the
+    mesh's texture coordinates themselves, so a map that has no such transform of its own (the packed occlusion/roughness/
+    metallic picture) has to be given the original coordinates back: uv = own transform( inverse(colour transform) (mesh uv) )."""
+    try:
+        pbr = material.get("pbrMetallicRoughness", {})
+        base = _uv_matrix(pbr.get("baseColorTexture") or material.get("normalTexture"))
+        own = _uv_matrix(material.get("occlusionTexture") if which == "ao" else pbr.get("metallicRoughnessTexture"))
+        m = own @ np.linalg.inv(base)
+        if np.allclose(m, np.eye(3), atol=1e-6):
+            return None
+        return tuple(float(x) for x in (m[0, 0], m[0, 1], m[0, 2], m[1, 0], m[1, 1], m[1, 2]))
+    except Exception:
+        return None
+
+
+def _primitive_faces(doc: dict, pr: dict):
+    """Triangle count of a glTF primitive (from its index or position accessor), or None."""
+    try:
+        if int(pr.get("mode", 4)) != 4:
+            return None
+        acc = doc["accessors"]
+        n = acc[pr["indices"]]["count"] if "indices" in pr else acc[pr["attributes"]["POSITION"]]["count"]
+        return int(n) // 3
+    except Exception:
+        return None
+
+
 def gltf_primitive_materials(path: str) -> list:
     """One entry per mesh primitive of a glTF/GLB, in scene order: {'color': base colour rgb, 'emissive': flat emissive rgb
-    or None}. 'emissive' is set only for a material whose emissive colour is not black and has no emissive map: VTK's
-    importer drops that colour (it only keeps the factor together with a map), so it is read here. Empty on any problem."""
+    or None, 'occlusion': (image number, strength) or None}. 'emissive' is set only for a material whose emissive colour is
+    not black and has no emissive map: VTK's importer drops that colour (it only keeps the factor together with a map), so it
+    is read here. VTK's importer also drops an occlusion map that is a picture of its own. Empty on any problem."""
     try:
-        with open(path, "rb") as f:
-            head = f.read(4)
-            f.seek(0)
-            if head == b"glTF":
-                f.seek(12)
-                ln, _typ = struct.unpack("<II", f.read(8))
-                doc = json.loads(f.read(ln).decode("utf-8"))
-            else:
-                doc = json.load(f)
+        doc, _bin = _gltf_document(path)
         mats, meshes, nodes = doc.get("materials", []), doc.get("meshes", []), doc.get("nodes", [])
+        textures = doc.get("textures", [])
         scenes = doc.get("scenes") or []
         roots = (scenes[doc.get("scene", 0)].get("nodes", []) if scenes else
                  [i for i in range(len(nodes)) if not any(i in n.get("children", []) for n in nodes)])
@@ -1768,10 +1868,10 @@ def gltf_primitive_materials(path: str) -> list:
             i = stack.pop()
             n = nodes[i]
             if "mesh" in n:
-                order += [pr.get("material") for pr in meshes[n["mesh"]].get("primitives", [])]
+                order += [(pr.get("material"), _primitive_faces(doc, pr)) for pr in meshes[n["mesh"]].get("primitives", [])]
             stack += list(reversed(n.get("children", [])))
         out = []
-        for mi in order:
+        for mi, faces in order:
             m = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else {}
             col = [float(x) for x in (m.get("pbrMetallicRoughness", {}).get("baseColorFactor") or [1, 1, 1, 1])[:3]]
             em = None
@@ -1779,24 +1879,85 @@ def gltf_primitive_materials(path: str) -> list:
             if f and m.get("emissiveTexture") is None and max(float(x) for x in f) > 0.0:
                 k = float((m.get("extensions", {}).get("KHR_materials_emissive_strength") or {}).get("emissiveStrength", 1.0))
                 em = tuple(min(max(float(x) * k, 0.0), 1.0) for x in f[:3])
-            out.append({"color": tuple(col), "emissive": em})
+            occ = None
+            ot = m.get("occlusionTexture")
+            if ot and int(ot.get("texCoord", 0)) == 0:       # the importer keeps only the first set of texture coordinates
+                try:
+                    occ = (int(textures[ot["index"]]["source"]), min(max(float(ot.get("strength", 1.0)), 0.0), 1.0))
+                except Exception:
+                    occ = None
+            out.append({"color": tuple(col), "emissive": em, "occlusion": occ,
+                        "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces,
+                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr")})
         return out
     except Exception:
         return []
 
 
-def match_flat_emissive(color, prims: list, index: int):
-    """The flat emissive colour for the importer's actor number `index` whose base colour is `color`: by base colour when that
-    is enough to tell the materials apart, otherwise by position when the actor and primitive lists line up."""
+def match_primitive(color, prims: list, index: int, faces=None):
+    """The glTF primitive (see gltf_primitive_materials) for the importer's actor number `index` whose base colour is `color`:
+    by base colour when that is enough to tell the materials apart, then by the number of triangles, and by position only
+    when the primitives carry no triangle counts. VTK's importer does not return the parts in the file's order (the sofa's
+    come back reversed), so a position alone must not be trusted when the colours tie."""
     if not prims:
         return None
     sig = tuple(round(float(c), 3) for c in color)
+
+    def what(p):
+        return (p["emissive"], p.get("occlusion"), p.get("alpha_mode"))
     same = [p for p in prims if tuple(round(c, 3) for c in p["color"]) == sig]
-    if same and all(p["emissive"] == same[0]["emissive"] for p in same):
-        return same[0]["emissive"]
+    if same and all(what(p) == what(same[0]) for p in same):
+        return same[0]
+    if faces is not None:
+        hit = [p for p in same if p.get("faces") == faces]
+        if hit and all(what(p) == what(hit[0]) for p in hit):
+            return hit[0]
+        if any(p.get("faces") for p in same):
+            return None
     if 0 <= index < len(prims) and tuple(round(c, 3) for c in prims[index]["color"]) == sig:
-        return prims[index]["emissive"]
+        return prims[index]
     return None
+
+
+def match_flat_emissive(color, prims: list, index: int, faces=None):
+    """The flat emissive colour for the importer's actor number `index` whose base colour is `color` (see match_primitive)."""
+    p = match_primitive(color, prims, index, faces)
+    return p["emissive"] if p else None
+
+
+def attach_ao_map(a, rows, strength: float = 1.0) -> bool:
+    """Give an actor an ambient occlusion map as the property texture 'aoTex' (one channel, white = open, black = occluded).
+    The environment shader multiplies the ambient light by it (see env_shader_code); VTK declares the sampler by name."""
+    try:
+        arr = np.ascontiguousarray(np.asarray(rows)[:, :, :1])
+        tex = _rows_to_texture(arr)
+        a.GetProperty().SetTexture("aoTex", tex)
+        a._ao_k = float(strength)
+        return True
+    except Exception:
+        return False
+
+
+def _ao_rows_from(src):
+    """One-channel rows (H, W, 1) from a picture given as a file path or as encoded bytes, or None."""
+    try:
+        if isinstance(src, (bytes, bytearray)):
+            ext = ".png" if bytes(src[:4]) == b"\x89PNG" else ".jpg"
+            fd, tmp = tempfile.mkstemp(suffix=ext)
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(src)
+                rows = _read_image_rows(tmp)
+            finally:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        else:
+            rows = _read_image_rows(src)
+        return None if rows is None else np.ascontiguousarray(rows[:, :, :1])
+    except Exception:
+        return None
 
 
 def _import_actors(path: str, ext: str) -> list:
@@ -1837,6 +1998,7 @@ def _import_actors(path: str, ext: str) -> list:
     found = [col.GetNextActor() for _ in range(col.GetNumberOfItems())]
     out, seen, shared_alpha = [], [], {}
     gprims = gltf_primitive_materials(path) if ext in (".gltf", ".glb") else []
+    gdoc, ao_cache = None, {}
     for fi, a in enumerate(found):
         a._obj_out = fi                           # which importer output this actor came from
         ren.RemoveActor(a)
@@ -1853,10 +2015,19 @@ def _import_actors(path: str, ext: str) -> list:
             if ext in (".gltf", ".glb"):
                 mark_uv_v_down(ds)
             _phongify(a)
-            if gprims and a.GetProperty().GetTexture("emissiveTex") is None:
-                flat = match_flat_emissive(a.GetProperty().GetColor(), gprims, fi)
-                if flat:
-                    a._emis_flat = flat           # a plain emissive colour (a flame, an LED) with no map
+            prim = match_primitive(a.GetProperty().GetColor(), gprims, fi, a._faces) if gprims else None
+            if prim is not None:
+                a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
+                if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:
+                    a._emis_flat = prim["emissive"]       # a plain emissive colour (a flame, an LED) with no map
+                if prim.get("occlusion"):
+                    image, k = prim["occlusion"]
+                    if ("ao", image) not in ao_cache:
+                        if gdoc is None:
+                            gdoc = _gltf_document(path)
+                        ao_cache[("ao", image)] = _ao_rows_from(gltf_image_file(path, gdoc[0], gdoc[1], image))
+                    if ao_cache[("ao", image)] is not None:
+                        attach_ao_map(a, ao_cache[("ao", image)], k)
             tex = a.GetTexture()
             if tex is not None:
                 seen.append(tex)                  # keep the wrapper alive so id() stays unique
@@ -1867,7 +2038,7 @@ def _import_actors(path: str, ext: str) -> list:
             elif m.GetScalarVisibility() and _color_array(ds)[0] is not None:
                 a._vcol = True                    # glTF multiplies COLOR_0 into the colour map; often stray or baked shading
                 m.ScalarVisibilityOff()           # off by default (the viewer's Look menu can turn it on)
-            _prepare_transparency(a, ds, shared_alpha)
+            _prepare_transparency(a, ds, shared_alpha, bool(prim is not None and prim.get("alpha_mode") == "OPAQUE"))
             out.append(a)
     if ext == ".obj":
         try:

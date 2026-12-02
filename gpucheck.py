@@ -264,7 +264,7 @@ def _emissive_view(v, channel=False, preset=None):
 def _state(v) -> str:
     """The transparency state of the shown parts, for a failure report."""
     try:
-        bits = [f"respect transparency={v.transparent}"]
+        bits = [f"respect transparency={v.transparent} grid={v.grid_on} axes={v.axes_on} info={v.info_on} bg={v.bg_idx} edges={v.edges_on} ao={v.ao_map_on} size={tuple(v.rw.GetSize())} parallel={bool(v.renderer.GetActiveCamera().GetParallelProjection())} angle={v.renderer.GetActiveCamera().GetViewAngle():.0f}"]
         for a in v.actors:
             t = getattr(a, "_tr", None)
             bits.append(f"[cutout={getattr(a, '_cutout', None)} opaque={bool(a.GetForceOpaque())} translucent={bool(a.GetForceTranslucent())} "
@@ -273,6 +273,88 @@ def _state(v) -> str:
         return " ".join(bits)
     except Exception as e:
         return f"state unavailable ({type(e).__name__})"
+
+
+def build_ao_scene() -> list:
+    """Two plain light-grey panels side by side; the left one carries an ambient occlusion map (a dark chequer pattern, set
+    the way the loaders do), the right one has none and must stay evenly lit."""
+    from vtkmodules.vtkFiltersSources import vtkPlaneSource
+    from vtkmodules.vtkFiltersCore import vtkTriangleFilter
+    from formats import attach_ao_map, make_actor
+
+    n = 128
+    ys, xs = np.mgrid[0:n, 0:n]
+    ao = np.where(((xs // 16 + ys // 16) % 2) == 0, 255, 25).astype(np.uint8)[:, :, None]
+    actors = []
+    for i, x0 in enumerate((-2.1, 0.1)):
+        panel = vtkPlaneSource()
+        panel.SetOrigin(x0, 0.2, 0.0)
+        panel.SetPoint1(x0 + 2.0, 0.2, 0.0)
+        panel.SetPoint2(x0, 2.2, 0.0)
+        panel.Update()
+        t = vtkTriangleFilter()
+        t.SetInputConnection(panel.GetOutputPort())
+        t.Update()
+        a = make_actor(t.GetOutput())
+        a.GetProperty().SetColor(0.8, 0.8, 0.8)
+        if i == 0:
+            attach_ao_map(a, ao, 1.0)
+        actors.append(a)
+    return actors
+
+
+def _ao_view(v):
+    """Show the panels under Photo Studio light and make sure the map darkened the left one (the right one is the control)."""
+    v.show_model(build_ao_scene(), "gpucheck ao", "")
+    v.set_view("front")
+    v.apply_builtin_preset("Photo Studio")
+    v.rw.Render()
+    arr = _to_array(v.grab_image()).astype(np.float32)
+    w = arr.shape[1]
+    lum = arr.mean(axis=2)
+    h0, h1 = lum.shape[0] // 4, 3 * lum.shape[0] // 4
+    left, right = lum[h0:h1, w // 8: 3 * w // 8], lum[h0:h1, 5 * w // 8: 7 * w // 8]
+    if left.std() < 8.0 or left.mean() > right.mean() - 8.0:
+        raise RuntimeError(f"the occlusion map did not darken the panel (left mean {left.mean():.0f} spread {left.std():.0f}, "
+                           f"right mean {right.mean():.0f}; ao map {v._ao_map_of(v.actors[0])})")
+
+
+def _lantern_pair_view(v):
+    """The synthetic lantern (make_lantern_fixture.py) loaded from its GLB and its FBX, side by side: the two files carry the
+    same model, so they have to look alike (textures, solid parts, glow). Fails if one half is much darker than the other."""
+    import formats
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gpu_fixtures")
+    paths = [os.path.join(folder, "lantern_synth" + e) for e in (".glb", ".fbx")]
+    for p in paths:
+        if not os.path.isfile(p):
+            raise RuntimeError(f"missing {os.path.basename(p)}: make it with Blender and make_lantern_fixture.py")
+    both = []
+    for i, p in enumerate(paths):
+        parts = formats.load_scene(p)
+        if not parts:
+            raise RuntimeError(f"{os.path.basename(p)} gave nothing to draw")
+        lo, hi = [1e9] * 3, [-1e9] * 3
+        for a in parts:                                    # fit each file to the same size, so a unit difference cannot hide
+            b = a.GetBounds()
+            for k in range(3):
+                lo[k], hi[k] = min(lo[k], b[2 * k]), max(hi[k], b[2 * k + 1])
+        size = max(hi[k] - lo[k] for k in range(3)) or 1.0
+        s = 2.0 / size
+        centre = [(lo[k] + hi[k]) / 2.0 for k in range(3)]
+        for a in parts:
+            a.SetScale(s, s, s)
+            a.SetPosition((-1.6 if i == 0 else 1.6) - centre[0] * s, -centre[1] * s, -centre[2] * s)
+        both += parts
+    v.show_model(both, "gpucheck lantern", "")
+    v.set_view("front")
+    v.rw.Render()
+    arr = _to_array(v.grab_image()).astype(np.float32)
+    lum = arr.mean(axis=2)
+    w = lum.shape[1]
+    halves = [lum[:, : w // 2], lum[:, w // 2:]]
+    means = [float(h[h > 12].mean()) if (h > 12).any() else 0.0 for h in halves]
+    if min(means) < 5 or abs(means[0] - means[1]) > 30:
+        raise RuntimeError(f"the GLB and the FBX do not look alike (mean brightness of the model: GLB {means[0]:.0f}, FBX {means[1]:.0f})")
 
 
 def _cutout_view(v):
@@ -372,6 +454,8 @@ CASES = [
     ("emissive", "emissive glow added to the shaded look", lambda v: _emissive_view(v), None),
     ("emissive_env", "emissive glow with Photo Studio lighting", lambda v: _emissive_view(v, preset="Photo Studio"), None),
     ("emissive_view", "Emissive view channel (the map alone)", lambda v: _emissive_view(v, channel=True), None),
+    ("ao_env", "ambient occlusion map with Photo Studio lighting", lambda v: _ao_view(v), None),
+    ("lantern_pair", "synthetic lantern: GLB (left) and FBX (right)", lambda v: _lantern_pair_view(v), None),
     ("map_depth", "control map: depth", _map("depth"), None),
     ("map_normal", "control map: normal", _map("normal"), None),
     ("map_canny", "control map: Canny lines", _map("canny"), None),
@@ -461,7 +545,7 @@ def run(argv: list) -> int:
 
     say(f"Gleek3Deek GPU check, {time.strftime('%Y-%m-%d %H:%M')}")
     try:
-        gl = v.rw.GetRenderWindow().ReportCapabilities().splitlines()
+        gl = v.rw.ReportCapabilities().splitlines()
         say("Graphics: " + "; ".join(x.strip() for x in gl if x.strip().startswith(("OpenGL renderer", "OpenGL vendor", "OpenGL version")))[:300])
     except Exception:
         pass
@@ -484,6 +568,11 @@ def run(argv: list) -> int:
                 v._sync_transp_action(True)
                 v.emissive_on, v.emissive_strength, v._emis_broken, v.vertex_tint = True, 1.0, False, False
                 v.set_background(PINNED_BACKGROUND, announce=False)
+                v.set_grid(True)                      # the references were made with the ground grid on; it, the axes widget, axes widget and info panel are drawn into the picture too
+                v.set_axes(True)
+                v.set_info_visible(True)
+                v.ao_map_on = True
+                v.env["fake_ao"], v.env["ao_strength"] = True, 0.6   # presets keep these two from the app's last use; the references were made with Fake AO on
             except Exception:
                 pass
             pos = _log_size()

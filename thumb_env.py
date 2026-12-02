@@ -88,6 +88,16 @@ class ThumbEnv:
             return None
         return mr
 
+    def _ao_map_of(self, a) -> float:
+        """Strength of the actor's ambient occlusion map ('aoTex', needs texture coordinates), 0 when it has none."""
+        try:
+            pd = _mapper_data(a.GetMapper())
+            if pd is None or pd.GetPointData().GetTCoords() is None or a.GetProperty().GetTexture("aoTex") is None:
+                return 0.0
+        except Exception:
+            return 0.0
+        return float(getattr(a, "_ao_k", 1.0))
+
     def _takes_reflection(self, a) -> bool:
         return bool(self.pano is not None and self.pano.get("refl") is not None and takes_reflection_map(a))
 
@@ -97,7 +107,7 @@ class ThumbEnv:
             sh = (self.pano["sh"], pano_frame_matrix(up, self.env["yaw"]), self.pano.get("sh_rad"))
         sun = sun_dir_frame(math.radians(self.env["sun_az"]), math.radians(self.env["sun_el"]))
         return env_shader_code(self.env, sun, False, False, sh, up, pbr_values(a), self._takes_reflection(a) and sh is not None,
-                               self._mr_of(a))
+                               self._mr_of(a), self._ao_map_of(a), getattr(a, "_ao_xf", None), getattr(a, "_mr_xf", None))
 
     # ---- the renderer
     def _reflection_texture(self):

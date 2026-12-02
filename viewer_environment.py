@@ -58,7 +58,33 @@ class EnvironmentMixin:
         tex = bool(pbr is not None and sh is not None and self._refl_wanted() and self._takes_refl(a))
         mr = self._mr_of(a) if pbr is not None else None
         return env_shader_code(self.env, self._sun_frame_dir(), self._env_view_locked, self._ao_wanted(),
-                               sh, self.up_axis, pbr, tex, mr)
+                               sh, self.up_axis, pbr, tex, mr, self._ao_map_of(a),
+                               getattr(a, "_ao_xf", None), getattr(a, "_mr_xf", None))
+
+    def _ao_map_of(self, a) -> float:
+        """Strength of this actor's ambient occlusion map when the shader may use it (0 = not): the map is a property texture
+        'aoTex', the mesh has texture coordinates, and the switch is on."""
+        if a is None or not self.ao_map_on or self._aomap_broken or self._env_view_locked:
+            return 0.0
+        try:
+            pd = _mapper_data(a.GetMapper())
+            if pd is None or pd.GetPointData().GetTCoords() is None or a.GetProperty().GetTexture("aoTex") is None:
+                return 0.0
+        except Exception:
+            return 0.0
+        return float(getattr(a, "_ao_k", 1.0))
+
+    def _has_ao_map(self) -> bool:
+        return any(a.GetProperty().GetTexture("aoTex") is not None for a in self.actors)
+
+    def set_ao_map(self, on: bool):
+        self.ao_map_on = bool(on)
+        self.settings.setValue("ao_map_on", "true" if on else "false")
+        if self.actors and not self._has_ao_map():
+            self.message.emit("This model has no ambient occlusion map")
+        else:
+            self.message.emit("Ambient occlusion map: on (darkens the ambient light)" if on else "Ambient occlusion map: off")
+        self._env_refresh()
 
     def _mr_of(self, a):
         """(metallic, roughness) factors when this actor's metallic-roughness map can be read per pixel, else None."""
@@ -420,7 +446,18 @@ class EnvironmentMixin:
             self.rw.Render()
 
     def _env_failed(self):
-        """The environment shader didn't compile: drop the panorama reflections first, then PBR, then Fake AO, then follow the camera instead, then switch off."""
+        """The environment shader didn't compile: drop the occlusion map first, then the panorama reflections, then PBR, then Fake AO, then follow the camera instead, then switch off."""
+        if self.ao_map_on and not self._aomap_broken and any(self._ao_map_of(a) for a in self.actors):
+            self._aomap_broken = True
+            after = _log_size()
+            try:
+                self._install_env()
+                self.rw.Render()
+            except Exception:
+                pass
+            if not _shader_error_since(after):
+                self.message.emit("This GPU rejected the ambient occlusion map, so it is not used")
+                return
         if self._pbr_wanted() and not self._mr_broken and any(self._mr_of(a) for a in self.actors):
             self._mr_broken = True
             after = _log_size()

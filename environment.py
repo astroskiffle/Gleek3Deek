@@ -487,8 +487,17 @@ PBR_REFLECTION_GAIN = 1.8        # brightness of the colourless reflection and h
 PBR_METAL_TINT_GAIN = 1.2        # brightness of the part of the reflection tinted by the material (metals)
 
 
+def _uv_glsl(xf) -> str:
+    """GLSL for a map's texture coordinates: the mesh's, or corrected by six numbers (see formats.uv_correction)."""
+    if not xf:
+        return "tcoordVCVSOutput"
+    a, b, c, d, e, f = (float(x) for x in xf)
+    return (f"vec2({a:.6f} * tcoordVCVSOutput.x + {b:.6f} * tcoordVCVSOutput.y + {c:.6f}, "
+            f"{d:.6f} * tcoordVCVSOutput.x + {e:.6f} * tcoordVCVSOutput.y + {f:.6f})")
+
+
 def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = False,
-                    sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None) -> str:
+                    sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None, ao_map: float = 0.0, ao_xf=None, mr_xf=None) -> str:
     """Hemispheric ambient + one sun, as GLSL for the 'Light::Impl' slot (literals only).
     World-up and the sun come from two VTK scene lights (lightDirectionVC0 / 1), so they stay
     fixed in the world as the camera orbits. view_locked=True is the fallback that keeps them
@@ -500,7 +509,9 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     tex_refl = the actor carries the small reflection map as a texture named 'gkRefl' (VTK declares the sampler):
     smooth surfaces then reflect the real panorama, and rough ones fade to the nine-number blur.
     mr = (metallic factor, roughness factor) of a material whose metallic-roughness map ('materialTex', green =
-    roughness, blue = metallic) is read per pixel instead of using the map's average (needs texture coordinates)."""
+    roughness, blue = metallic) is read per pixel instead of using the map's average (needs texture coordinates).
+    ao_map = strength (0..1) of an ambient occlusion map carried as a texture named 'aoTex' (red channel): it darkens the
+    AMBIENT light (and the ambient reflection) only, never the sun, the glow or the sun highlight (needs texture coordinates)."""
     amb = env["ambient"]
 
     def col(key):
@@ -535,6 +546,8 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     ao_code = (f"  float envAO = (1.0 - {s:.4f} * gkAOv.x) * "
                f"(1.0 - 0.5 * {s:.4f} * (1.0 - gkAOv.y) * (1.0 - gkAOv.y));\n"
                "  envAmb *= envAO;\n") if ao else ""
+    ao_map_code = (f"  float envAOmap = mix(1.0, clamp(texture(aoTex, {_uv_glsl(ao_xf)}).r, 0.0, 1.0), {min(max(float(ao_map), 0.0), 1.0):.4f});\n"
+                   "  envAmb *= envAOmap;\n") if ao_map > 0.0 else ""
     head = f"""
   vec3 envN = normalize(normalVCVSOutput);
   if (!gl_FrontFacing) envN = -envN;
@@ -542,7 +555,7 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
   vec3 envSun = {sun_src};
   float envH = dot(envN, envUp);
   vec3 envAmb = mix(mix({col('equator')}, {col('sky')}, max(envH, 0.0)), {col('ground')}, max(-envH, 0.0));
-{sh_code}{ao_code}"""
+{sh_code}{ao_code}{ao_map_code}"""
     if not use_pbr:
         return head + f"""  float envNL = max(dot(envN, envSun), 0.0);
   vec3 envHalf = normalize(envSun + vec3(0.0, 0.0, 1.0));
@@ -584,13 +597,14 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
                    f"  envRefl = mix(envRefl, {col('equator')}, {0.6 * rough * rough:.4f});\n"))
     spec_ao = "  envSpecAO = envAO;\n" if ao else ""
     if pix:
-        rough_metal = ("  vec3 envMR = texture(materialTex, tcoordVCVSOutput).rgb;\n"
+        rough_metal = (f"  vec3 envMR = texture(materialTex, {_uv_glsl(mr_xf)}).rgb;\n"
                        f"  float envRough = clamp({min(max(float(mr[1]), 0.0), 1.0):.4f} * envMR.g, {PBR_MIN_ROUGHNESS:.4f}, 1.0);\n"
                        f"  float envMetal = clamp({min(max(float(mr[0]), 0.0), 1.0):.4f} * envMR.b, 0.0, 1.0);")
     else:
         rough_metal = f"  float envRough = {rough:.4f};\n  float envMetal = {metal:.4f};"
+    spec_map = "  envSpecAO *= envAOmap;\n" if ao_map > 0.0 else ""
     return head + f"""  float envSpecAO = 1.0;
-{spec_ao}  float envNL = max(dot(envN, envSun), 0.0);
+{spec_ao}{spec_map}  float envNL = max(dot(envN, envSun), 0.0);
 {rough_metal}
   vec3 envF0 = mix(vec3(0.04), diffuseColor, envMetal);
   vec3 envDiff = diffuseColor * (1.0 - envMetal);

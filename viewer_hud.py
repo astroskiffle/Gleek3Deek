@@ -49,6 +49,11 @@ class HudMixin:
         self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
                                   "vertex colours that make them look dark, so they are off by default.")
         self.act_vtint.toggled.connect(self.set_vertex_tint)
+        self.act_aomap = QAction("Ambient occlusion map", self, checkable=True)
+        self.act_aomap.setChecked(self.ao_map_on)
+        self.act_aomap.setToolTip("Darken the ambient light of the environment where the material's occlusion map says so "
+                                  "(creases, crevices). The sun, the glow and reflections are not affected.")
+        self.act_aomap.toggled.connect(self.set_ao_map)
         self.m_emissive = QMenu("Emissive strength", self)
         egroup = QActionGroup(self.m_emissive)
         for name, k in EMISSIVE_STRENGTHS:
@@ -169,6 +174,7 @@ class HudMixin:
         menu.addAction(self.act_emissive)
         menu.addMenu(self.m_emissive)
         menu.addAction(self.act_vtint)
+        menu.addAction(self.act_aomap)
         menu.addSeparator()
         menu.addAction(self.act_split)
         menu.addMenu(self.m_split_style)

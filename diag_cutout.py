@@ -52,7 +52,7 @@ for i, a in enumerate(actors):
         names = [prop.GetTextureName(k) if hasattr(prop, 'GetTextureName') else '?' for k in range(0)]
     except Exception:
         names = []
-    for tn in ("albedoTex", "materialTex", "normalTex", "emissiveTex", "occlusionTex", "ormTex", "anisotropyTex", "coatTex"):
+    for tn in ("albedoTex", "materialTex", "normalTex", "emissiveTex", "aoTex", "occlusionTex", "ormTex", "anisotropyTex", "coatTex"):
         try:
             say(f"  property texture {tn}: {'yes' if prop.GetTexture(tn) is not None else 'no'}")
         except Exception:
@@ -76,7 +76,9 @@ for i, a in enumerate(actors):
     if tr is None:
         say("  _tr: none (no transparency record)")
     else:
-        say(f"  _tr: has_effect {tr.has_effect}, cutout {getattr(tr, 'cutout', '?')}, layers {len(tr.layers)}, saved opacity {tr.opacity:.3f}")
+        say(f"  _tr: has_effect {tr.has_effect}, cutout {getattr(tr, 'cutout', '?')}, layers {len(tr.layers)}, saved opacity {tr.opacity:.3f}, stray alpha {getattr(tr, 'stray_alpha', '?')}, opaque material {getattr(tr, 'opaque_material', '?')}")
+        for _i, (_arr, _own, _view, _orig) in enumerate(tr.layers):
+            say(f"  original alpha of layer {_i}: min {int(_orig.min())}, share below 250: {float((_orig < 250).mean()):.4f}")
         tr.apply(a, solid=False)
         say(f"  after 'respect transparency': _cutout {getattr(a, '_cutout', '?')}, force opaque {bool(a.GetForceOpaque())}, "
             f"force translucent {bool(a.GetForceTranslucent())}, opacity {prop.GetOpacity():.3f}")

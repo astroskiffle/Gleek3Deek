@@ -173,3 +173,34 @@ def test_stray_alpha_is_ignored_so_solid_parts_are_not_blended():
 
 def test_the_alpha_share_that_counts_is_small_but_not_zero():
     assert 0 < formats.ALPHA_SIGNIFICANT <= 0.05
+
+
+def _make_transp(monkeypatch, alpha, opaque_material, opacity=1.0, translucent=False):
+    """A real _Transp built over one texture with the given alpha column, without VTK."""
+    tex = np.zeros((1000, 4), np.uint8)
+    tex[:, 3] = alpha
+    monkeypatch.setattr(formats, "numpy_support", types.SimpleNamespace(vtk_to_numpy=lambda arr: tex))
+    monkeypatch.setattr(formats, "_color_array", lambda ds: (None, None))
+    img = types.SimpleNamespace(GetPointData=lambda: types.SimpleNamespace(GetScalars=lambda: FakeArr(1000)))
+    texture = types.SimpleNamespace(GetInput=lambda: img)
+    a = types.SimpleNamespace(
+        GetProperty=lambda: types.SimpleNamespace(GetOpacity=lambda: opacity),
+        GetForceOpaque=lambda: False, GetForceTranslucent=lambda: translucent,
+        HasTranslucentPolygonalGeometry=lambda: translucent, GetTexture=lambda: texture)
+    return formats._Transp(a, None, {}, opaque_material)
+
+
+def test_an_opaque_gltf_material_ignores_its_textures_alpha(monkeypatch):
+    """Shortland.glb: a baked colour map with real alpha in it, in a material that says OPAQUE, loaded see-through."""
+    alpha = np.full(1000, 255, np.uint8)
+    alpha[:400] = 90
+    assert _make_transp(monkeypatch, alpha, False).has_effect                     # without the material's say-so: translucent
+    t = _make_transp(monkeypatch, alpha, True, translucent=True)
+    assert t.opaque_material and not t.has_effect and not t.force_translucent
+
+
+def test_an_opaque_material_still_keeps_a_cutout_or_a_real_opacity(monkeypatch):
+    mask = np.full(1000, 255, np.uint8)
+    mask[:200] = 0
+    assert not _make_transp(monkeypatch, mask, True).opaque_material
+    assert not _make_transp(monkeypatch, np.full(1000, 255, np.uint8), True, opacity=0.5).opaque_material

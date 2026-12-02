@@ -545,3 +545,38 @@ def test_the_vertex_colour_switch_says_so_when_no_part_has_any():
     v = _with_vcol(make_viewer("Y"), [False, False])
     v.set_vertex_tint(True)
     assert "no vertex colours" in v.message.emit.call_args[0][0]
+
+
+# ---------- ambient occlusion map ---------------------------------------------------------------------------------------
+def _ao_actor(has_map=True, has_uv=True, k=0.7):
+    a = MagicMock()
+    a.GetProperty().GetTexture.side_effect = lambda n: object() if (has_map and n == "aoTex") else None
+    a._ao_k = k
+    return a
+
+
+@needs_stubs
+def test_the_occlusion_map_needs_the_switch_a_map_and_texture_coordinates(monkeypatch):
+    import viewer_environment
+    v = make_viewer("Y")
+    v._env_view_locked, v._aomap_broken, v.ao_map_on = False, False, True
+    pd = MagicMock()
+    monkeypatch.setattr(viewer_environment, "_mapper_data", lambda m: pd)
+    assert v._ao_map_of(_ao_actor()) == 0.7
+    assert v._ao_map_of(_ao_actor(has_map=False)) == 0.0
+    v.ao_map_on = False
+    assert v._ao_map_of(_ao_actor()) == 0.0
+    v.ao_map_on, v._aomap_broken = True, True
+    assert v._ao_map_of(_ao_actor()) == 0.0
+    v._aomap_broken = False
+    pd.GetPointData().GetTCoords.return_value = None
+    assert v._ao_map_of(_ao_actor()) == 0.0
+
+
+@needs_stubs
+def test_the_occlusion_switch_says_so_when_there_is_no_map():
+    v = make_viewer("Y")
+    v.actors, v.message, v.settings, v._env_refresh = [_ao_actor(has_map=False)], MagicMock(), MagicMock(), MagicMock()
+    v.set_ao_map(True)
+    assert "no ambient occlusion map" in v.message.emit.call_args[0][0]
+    v._env_refresh.assert_called_once()
