@@ -996,7 +996,12 @@ class MaterialsPanel(QWidget):
         self.uv_part_box.addItem("All parts")
         for i, a in enumerate(v.actors):
             self.uv_part_box.addItem(getattr(a, "_name", "") or f"Part {i + 1}")
-        self.uv_part_box.setCurrentIndex(v.uv_part + 1 if -1 <= v.uv_part < len(v.actors) else 0)
+        chosen = v._uv_chosen()
+        if len(chosen) > 1:                                  # several parts: an entry that says so (choosing it changes nothing)
+            self.uv_part_box.addItem(f"{len(chosen)} selected parts")
+            self.uv_part_box.setCurrentIndex(self.uv_part_box.count() - 1)
+        else:
+            self.uv_part_box.setCurrentIndex(chosen[0] + 1 if chosen else 0)
         self.uv_part_box.blockSignals(False)
         self.uv_wire_cb.blockSignals(True)
         self.uv_wire_cb.setChecked(bool(v.part_wire_on))

@@ -175,7 +175,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._bake_groups: list = []              # actor indices behind each baked picture
         self._atlas_id, self._uvgen_shared = 0, False   # parts whose generated UVs share one layout
         self._ao_cav, self._ao_task, self._ao_token, self._ao_on = None, None, 0, False   # Fake AO
-        self.uv_part = -1                          # -1 = all parts
+        self.uv_parts: list = []                   # parts chosen in the UV tab (empty = all parts)
         self.part_wire_on = False                  # wireframe overlay of the part chosen in the UV tab (Q)
         self._pwire = []                           # overlay actors
         self.sel_parts: list = []                  # parts selected in the Parts list (shown as wireframe)
@@ -360,7 +360,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._sync_axes()
         self._place_hud()
         self._update_info()
-        self.uv_part = -1
+        self.uv_parts = []
         self.uv_refresh()
         if self.section_on:
             self._section_apply()

@@ -27,9 +27,22 @@ class UvMixin:
                 data.append(None)
         return data
 
+    @property
+    def uv_part(self) -> int:
+        """The single part chosen in the UV tab, or -1 when none or several are (all parts)."""
+        return self.uv_parts[0] if len(self.uv_parts) == 1 else -1
+
+    @uv_part.setter
+    def uv_part(self, idx: int):
+        self.uv_parts = [int(idx)] if int(idx) >= 0 else []
+
+    def _uv_chosen(self) -> list:
+        return sorted({i for i in self.uv_parts if 0 <= i < len(self.actors)})
+
     def _uv_selected(self) -> list:
-        if 0 <= self.uv_part < len(self._uv_data):
-            return [self.uv_part]
+        chosen = [i for i in self._uv_chosen() if i < len(self._uv_data)]
+        if chosen:
+            return chosen
         return [i for i, d in enumerate(self._uv_data) if d is not None]
 
     def uv_counts(self) -> dict:
@@ -180,18 +193,21 @@ class UvMixin:
         idx = [i for i in idx if self._uv_data[i] is not None]        # a part without UVs has nothing to draw
         parts = [{"uv": self._uv_data[i]["uv"], "tris": self._uv_data[i]["tris"],
                   "flags": self._uv_data[i]["flags"], "heat": self._uv_heat_colors(i)} for i in idx]
-        if not names:                                                  # picked a part before the UV tests were run
-            names = [getattr(self.actors[self.uv_part], "_name", "") or f"Part {self.uv_part + 1}"] \
-                if 0 <= self.uv_part < len(self.actors) else []
-        title = names[0] if (len(names) == 1 or 0 <= self.uv_part < len(self.actors)) and names else f"All parts ({len(names)})"
+        sel = self._uv_chosen()
+        if not names:                                                  # picked parts before the UV tests were run
+            names = [getattr(self.actors[i], "_name", "") or f"Part {i + 1}" for i in sel]
+        if sel:
+            title = names[0] if len(sel) == 1 and names else f"{len(sel)} selected parts"
+        else:
+            title = f"All parts ({len(names)})"
         c = self.uv_counts()
         if not self.actors:
             summary = "Open a model to see its UV layout."
         elif not self._uv_ready:
             summary = "Press “Run UV tests” in the UV tab of the Materials panel to analyse the UVs."
         elif not c["has_uv"]:
-            summary = ("This part has no UV coordinates." if self.uv_part >= 0
-                       else "This model has no UV coordinates.")
+            summary = ("This part has no UV coordinates." if len(sel) == 1 else
+                       "These parts have no UV coordinates." if sel else "This model has no UV coordinates.")
         else:
             bits = [f"{c['tris']:,} triangles"]
             bits += [f"{c[k]:,} {label.lower()}" for k, label, _t, _c in UV_TESTS if k in self.uv_tests]
@@ -353,7 +369,22 @@ class UvMixin:
                 self._uv_recolor()
 
     def set_uv_part(self, idx: int):
-        self.uv_part = int(idx)
+        """Choose one part in the UV tab, or all parts (-1)."""
+        idx = int(idx)
+        if idx >= len(self.actors):                    # the Part box's "N selected parts" entry: nothing to change
+            return
+        self._set_uv_parts([idx] if idx >= 0 else [])
+
+    def toggle_uv_part(self, idx: int):
+        """Add a part to the UV tab's choice, or take it out; with none left the choice is all parts."""
+        if not 0 <= idx < len(self.actors):
+            return
+        cur = set(self._uv_chosen())
+        cur.symmetric_difference_update({idx})
+        self._set_uv_parts(sorted(cur))
+
+    def _set_uv_parts(self, idxs: list):
+        self.uv_parts = list(idxs)
         self._uv_update_layout()
         self._pwire_update()
         self.uv_changed.emit()
@@ -368,8 +399,8 @@ class UvMixin:
         """Parts to draw as a wireframe: the Parts-list selection, else the UV tab's part when Q is on."""
         if self.sel_parts:
             idxs = list(self.sel_parts)
-        elif self.part_wire_on and 0 <= self.uv_part < len(self.actors):
-            idxs = [self.uv_part]
+        elif self.part_wire_on:
+            idxs = self._uv_chosen()
         else:
             idxs = []
         return [i for i in idxs if i < len(self.actors) and self.actors[i].GetVisibility()]
@@ -407,7 +438,7 @@ class UvMixin:
 
     def set_part_wire(self, on: bool):
         self.part_wire_on = bool(on)
-        if self.part_wire_on and not 0 <= self.uv_part < len(self.actors):
+        if self.part_wire_on and not self._uv_chosen():
             self.message.emit("Part wireframe on: choose a part in the UV tab's Part box, or click one in the 3D view")
         self._pwire_update()
         self.uv_changed.emit()
@@ -445,20 +476,22 @@ class UvMixin:
         return -1
 
     def click_choose_part(self, x: float, y: float, add: bool = False):
-        """A click on the model chooses that part: in the Parts list while that tab shows (Ctrl+click adds to the
-        selection), otherwise in the UV tab while the part wireframe is on (Ctrl+click goes back to all parts)."""
-        if add and not self.parts_pick_on:             # Ctrl+click in the UV tab: back to all parts
-            if self.uv_part != -1:
-                self.set_uv_part(-1)
-                self.message.emit("UV tab: all parts")
-            return
+        """A click on the model chooses that part: in the Parts list while that tab shows, otherwise in the UV tab
+        while the part wireframe is on. Ctrl+click adds the part to the selection or takes it out (none left = all)."""
         i = self._pick_part(x, y)
         if i < 0:
             return
         if self.parts_pick_on:
             self.part_picked.emit(i, bool(add))
             return
-        if i == self.uv_part:
+        if add:                                        # Ctrl+click in the UV tab adds or removes a part
+            self.toggle_uv_part(i)
+            n = len(self._uv_chosen())
+            self.message.emit("UV tab: all parts" if n == 0 else
+                              "UV tab: " + (getattr(self.actors[i], "_name", "") or f"Part {i + 1}") if n == 1 else
+                              f"UV tab: {n} selected parts")
+            return
+        if self._uv_chosen() == [i]:
             return
         self.set_uv_part(i)
         self.message.emit("Part: " + (getattr(self.actors[i], "_name", "") or f"Part {i + 1}"))

@@ -783,13 +783,35 @@ def test_the_measure_overlay_is_a_second_layer_sharing_the_camera_and_is_made_on
 
 
 @needs_stubs
-def test_ctrl_click_in_the_uv_tab_goes_back_to_all_parts():
-    v = _wire_viewer(3)
+def test_ctrl_click_in_the_uv_tab_builds_a_selection_and_none_left_means_all_parts():
+    v = _wire_viewer(4)
     v._pwire_update = MagicMock()
     v._pick_part = MagicMock(return_value=1)
-    v.set_uv_part(2)
-    v.click_choose_part(5.0, 5.0, add=True)
-    assert v.uv_part == -1
-    v._pick_part.assert_not_called()                                 # works even when the click misses the model
-    v.click_choose_part(5.0, 5.0, add=True)                          # already all parts: nothing changes
-    assert v.uv_part == -1
+    v.click_choose_part(5.0, 5.0)                                    # plain click: just that part
+    assert v.uv_parts == [1] and v.uv_part == 1
+    v._pick_part = MagicMock(return_value=3)
+    v.click_choose_part(5.0, 5.0, add=True)                          # Ctrl+click adds
+    assert v.uv_parts == [1, 3] and v.uv_part == -1
+    v._pick_part = MagicMock(return_value=1)
+    v.click_choose_part(5.0, 5.0, add=True)                          # Ctrl+click on a chosen part takes it out
+    assert v.uv_parts == [3]
+    v._pick_part = MagicMock(return_value=3)
+    v.click_choose_part(5.0, 5.0, add=True)                          # the last one out: back to all parts
+    assert v.uv_parts == []
+    v._pick_part = MagicMock(return_value=-1)
+    v.click_choose_part(5.0, 5.0, add=True)                          # a miss changes nothing
+    assert v.uv_parts == []
+
+
+@needs_stubs
+def test_several_uv_parts_all_get_the_wireframe_and_the_selected_entry_is_inert():
+    v = _wire_viewer(4)
+    v._pwire_update = MagicMock()
+    v.part_wire_on = True
+    v.toggle_uv_part(0)
+    v.toggle_uv_part(2)
+    assert v._pwire_indices() == [0, 2]
+    v.set_uv_part(4)                                                 # the Part box's "N selected parts" entry
+    assert v.uv_parts == [0, 2]
+    v.set_uv_part(-1)
+    assert v.uv_parts == [] and v.uv_part == -1
