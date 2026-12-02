@@ -360,17 +360,25 @@ class UvMixin:
 
     # ----- wireframe of the part chosen in the UV tab (Q), and click-to-choose ------------
     def _pwire_clear(self):
-        pw = getattr(self, "_pwire", None)
-        if pw is not None:
-            self.renderer.RemoveActor(pw)
-            self._pwire = None
+        for ov in getattr(self, "_pwire", None) or []:
+            self.renderer.RemoveActor(ov)
+        self._pwire = []
+
+    def _pwire_indices(self) -> list:
+        """Parts to draw as a wireframe: the Parts-list selection, else the UV tab's part when Q is on."""
+        if self.sel_parts:
+            idxs = list(self.sel_parts)
+        elif self.part_wire_on and 0 <= self.uv_part < len(self.actors):
+            idxs = [self.uv_part]
+        else:
+            idxs = []
+        return [i for i in idxs if i < len(self.actors) and self.actors[i].GetVisibility()]
 
     def _pwire_update(self, render: bool = True):
-        """Draw (or remove) the wireframe overlay of the part the UV tab's Part box has chosen."""
-        had = getattr(self, "_pwire", None) is not None
+        """Draw (or remove) the wireframe overlay of the chosen part(s)."""
+        had = bool(getattr(self, "_pwire", None))
         self._pwire_clear()
-        idx = self.uv_part
-        if self.part_wire_on and 0 <= idx < len(self.actors) and self.actors[idx].GetVisibility():
+        for idx in self._pwire_indices():
             a = self.actors[idx]
             try:
                 m = vtkPolyDataMapper()
@@ -391,11 +399,10 @@ class UvMixin:
                 ov.UseBoundsOff()
                 ov.SetPickable(False)
                 self.renderer.AddActor(ov)
-                self._pwire = ov
-                had = True
+                self._pwire.append(ov)
             except Exception:
-                self._pwire = None
-        if render and had and self.actors:
+                pass
+        if render and (had or self._pwire) and self.actors:
             self.rw.Render()
 
     def set_part_wire(self, on: bool):
@@ -434,10 +441,16 @@ class UvMixin:
             pass
         return -1
 
-    def click_choose_part(self, x: float, y: float):
-        """A click on the model chooses that part in the UV tab (only while the part wireframe is on)."""
+    def click_choose_part(self, x: float, y: float, add: bool = False):
+        """A click on the model chooses that part: in the Parts list while that tab shows (Ctrl+click adds to the
+        selection), otherwise in the UV tab (while the part wireframe is on)."""
         i = self._pick_part(x, y)
-        if i < 0 or i == self.uv_part:
+        if i < 0:
+            return
+        if self.parts_pick_on:
+            self.part_picked.emit(i, bool(add))
+            return
+        if i == self.uv_part:
             return
         self.set_uv_part(i)
         self.message.emit("Part: " + (getattr(self.actors[i], "_name", "") or f"Part {i + 1}"))

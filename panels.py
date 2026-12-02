@@ -535,6 +535,7 @@ class MaterialsPanel(QWidget):
         self.parts = PartsList()
         self.parts.itemChanged.connect(self._part_toggled)
         self.parts.itemSelectionChanged.connect(lambda: viewer.highlight_parts(self._selected_rows()))
+        viewer.part_picked.connect(self._on_part_picked)
         self.parts.toggle_selected.connect(self._toggle_selected)
         self.parts.setContextMenuPolicy(Qt.CustomContextMenu)
         self.parts.customContextMenuRequested.connect(self._parts_menu)
@@ -872,6 +873,7 @@ class MaterialsPanel(QWidget):
         viewer.measure_changed.connect(self._measure_sync)
         viewer.lod_changed.connect(self._lod_sync)
         self.tabs.currentChanged.connect(lambda _i: viewer.highlight_part(None))
+        self.tabs.currentChanged.connect(lambda _i: self._pick_sync())
         self.tabs.currentChanged.connect(lambda _i: self._mesh_sync())
 
         self.parts.setMinimumHeight(180)
@@ -880,11 +882,28 @@ class MaterialsPanel(QWidget):
 
     def hideEvent(self, e):
         self.viewer.highlight_part(None)
+        self._pick_sync()
         super().hideEvent(e)
 
     def showEvent(self, e):
         self.refresh()
+        self._pick_sync()
         super().showEvent(e)
+
+    def _pick_sync(self):
+        """Clicking a part in the 3D view selects it in the Parts list while the Parts tab is showing."""
+        self.viewer.parts_pick_on = bool(self.isVisible() and self.tabs.currentIndex() == 0)
+
+    def _on_part_picked(self, idx: int, add: bool):
+        item = self.parts.item(idx)
+        if item is None:
+            return
+        if add:
+            item.setSelected(not item.isSelected())
+        else:
+            self.parts.clearSelection()
+            item.setSelected(True)
+        self.parts.scrollToItem(item)
 
     def refresh(self):
         v = self.viewer
@@ -919,6 +938,7 @@ class MaterialsPanel(QWidget):
         if 0 <= row < self.parts.count():
             self.parts.setCurrentRow(row)
         self.parts.blockSignals(False)
+        v.highlight_parts(self._selected_rows())         # the rebuilt list may have lost its selection
 
         self.tex_list.clear()
         held = {k: st["tex"] for k, st in getattr(v, "_uv_saved", {}).items() if st.get("tex") is not None}

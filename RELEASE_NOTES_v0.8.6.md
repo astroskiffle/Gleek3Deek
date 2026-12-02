@@ -5,5 +5,6 @@
 - **UV panel: see the chosen part in 3D.** Press `Q` (or tick "Show the chosen part as a wireframe in the 3D view") to draw the part picked in the Part box as an amber wireframe over the model. While it is on, clicking a part in the 3D view chooses it and the Part box follows.
 
 ## Changed
+- **Parts tab: wireframe instead of a box.** Selected parts are drawn as an amber wireframe, not a bounding box, and clicking a part in the 3D view selects it in the Parts list (`Ctrl`+click adds to the selection).
 
 ## Fixed

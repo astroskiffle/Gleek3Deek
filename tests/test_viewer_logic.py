@@ -650,3 +650,42 @@ def test_clicking_a_part_chooses_it_and_a_miss_changes_nothing():
     v._pick_part = MagicMock(return_value=-1)
     v.click_choose_part(10.0, 20.0)
     assert v.uv_part == 2                                             # a click on empty space keeps the choice
+
+
+@needs_stubs
+def test_the_parts_list_selection_drives_the_wireframe_and_beats_the_uv_part():
+    v = _wire_viewer(4)
+    v._pwire_update = MagicMock()
+    v.highlight_parts([2, 0, 9])                                     # sorted, out-of-range dropped
+    assert v.sel_parts == [0, 2]
+    v._pwire_update.assert_called_once()
+    assert v._pwire_indices() == [0, 2]
+    v.part_wire_on, v.uv_part = True, 3
+    assert v._pwire_indices() == [0, 2]                              # the Parts selection wins while there is one
+    v.highlight_parts([])
+    assert v._pwire_indices() == [3]                                 # then the UV tab's part with Q on
+    v.part_wire_on = False
+    assert v._pwire_indices() == []
+
+
+@needs_stubs
+def test_hidden_parts_are_not_drawn():
+    v = _wire_viewer(3)
+    v.sel_parts = [0, 1]
+    v.actors[1].GetVisibility.return_value = False
+    assert v._pwire_indices() == [0]
+
+
+@needs_stubs
+def test_a_click_selects_in_the_parts_list_while_that_tab_shows():
+    v = _wire_viewer(3)
+    v.part_picked = MagicMock()
+    v._pick_part = MagicMock(return_value=1)
+    v.parts_pick_on = True
+    v.click_choose_part(5.0, 5.0, add=True)
+    v.part_picked.emit.assert_called_once_with(1, True)
+    assert v.uv_part == -1                                           # the UV part is left alone
+    v._pick_part = MagicMock(return_value=-1)
+    v.part_picked.reset_mock()
+    v.click_choose_part(5.0, 5.0)
+    v.part_picked.emit.assert_not_called()                           # a miss selects nothing

@@ -212,40 +212,16 @@ class SceneMixin:
             self._outline_added = False
 
     def highlight_part(self, idx):
-        """Outline one part with a bounding box (None clears it)."""
+        """Show one part (None clears it) as a wireframe."""
         self.highlight_parts([] if idx is None else [idx])
 
     def highlight_parts(self, idxs):
-        """Outline each of the given parts with its own bounding box (an empty list clears the outlines)."""
-        idxs = [i for i in (idxs or []) if 0 <= i < len(self.actors)]
-        if not idxs:
-            if self._outline_added:
-                self._remove_outline()
-                self.rw.Render()
+        """Show each of the given parts as a wireframe over the model (an empty list clears them)."""
+        idxs = sorted({i for i in (idxs or []) if 0 <= i < len(self.actors)})
+        if idxs == self.sel_parts:
             return
-        if self._outline is None:
-            self._outline_src = vtkAppendPolyData()
-            m = vtkPolyDataMapper()
-            m.SetInputConnection(self._outline_src.GetOutputPort())
-            self._outline = vtkActor()
-            self._outline.SetMapper(m)
-            prop = self._outline.GetProperty()
-            prop.SetColor(0.42, 0.66, 0.91)
-            prop.SetLineWidth(2.0)
-            prop.LightingOff()
-            self._outline.UseBoundsOff()
-            self._outline.SetPickable(False)
-        self._outline_src.RemoveAllInputs()
-        for i in idxs:
-            box = vtkOutlineSource()
-            box.SetBounds(*self.actors[i].GetBounds())
-            box.Update()
-            self._outline_src.AddInputData(box.GetOutput())
-        self._outline_src.Update()
-        if not self._outline_added:
-            self.renderer.AddActor(self._outline)
-            self._outline_added = True
-        self.rw.Render()
+        self.sel_parts = idxs
+        self._pwire_update()
 
     def materials_panel(self):
         if self._materials_panel is None:

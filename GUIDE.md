@@ -226,7 +226,7 @@ Press **V** to cycle the view through **Shaded**, **Albedo**, **Normals** and **
 
 **Parts tab**
 - Every separate object in the file is listed with a colour swatch, its face count, and whether it is textured. FBX, DAE and the other formats read through Assimp show the part's own name when the file has one.
-- Untick a part to hide it. Selecting a part outlines it in the view. **Show all**, **Invert** and **Isolate selected** speed things up.
+- Untick a part to hide it. Selecting one or more parts draws them as an amber wireframe over the model. While the Parts tab is showing, clicking a part in the 3D view (without dragging) selects it in this list, and `Ctrl`+click adds it to or removes it from the selection; drags still orbit. **Show all**, **Invert** and **Isolate selected** speed things up.
 - Hidden parts are ignored by the ground grid, the shadow, **Fit view**, the Model info panel (which says how many are hidden) and **Export / convert**, so you can export just the pieces you want.
 
 **Textures tab**

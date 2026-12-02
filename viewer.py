@@ -69,6 +69,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
 
     uv_changed = Signal()                 # UV analysis or UV view settings changed
 
+    part_picked = Signal(int, bool)        # a part was clicked in the 3D view (index, add to selection)
     mesh_changed = Signal()               # mesh analysis or mesh test selection changed
 
     analysis_progress = Signal(str, str)  # ("uv" | "mesh", text) while an analysis runs in the background
@@ -173,7 +174,9 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._ao_cav, self._ao_task, self._ao_token, self._ao_on = None, None, 0, False   # Fake AO
         self.uv_part = -1                          # -1 = all parts
         self.part_wire_on = False                  # wireframe overlay of the part chosen in the UV tab (Q)
-        self._pwire = None
+        self._pwire = []                           # overlay actors
+        self.sel_parts: list = []                  # parts selected in the Parts list (shown as wireframe)
+        self.parts_pick_on = False                 # the Parts tab is showing: a click on the model selects in its list
         self._pwire_press = None
         self.uv_backdrop_on = True
         self.uv_tile_on = str(self.settings.value("uv_tile", "false")).lower() in ("1", "true")   # texture repeated across the layout
@@ -313,6 +316,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._remove_floor()
         self._remove_ground()
         self._remove_outline()
+        self.sel_parts = []
         self._pwire_clear()
         self._sync_env_lights()
         if getattr(self, "info_panel", None) is not None:
@@ -378,7 +382,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
             # W = wireframe, P = pick, E/Q = exit, ...) must never reach the scene: they changed the
             # ground grid and could alter other props.
             return True
-        if self.part_wire_on and not self.measure_on and self.actors and not self.split_on:
+        if (self.part_wire_on or self.parts_pick_on) and not self.measure_on and self.actors and not self.split_on:
             # a click without a drag chooses the part under the cursor (drags still orbit, pan and zoom)
             if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
                 self._pwire_press = (ev.position().x(), ev.position().y())
@@ -386,7 +390,8 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
                 x0, y0 = self._pwire_press
                 self._pwire_press = None
                 if math.hypot(ev.position().x() - x0, ev.position().y() - y0) < 5.0:
-                    self.click_choose_part(ev.position().x(), ev.position().y())
+                    self.click_choose_part(ev.position().x(), ev.position().y(),
+                                           add=bool(ev.modifiers() & Qt.ControlModifier))
         if self.measure_on and self.actors:
             # a click without a drag picks a point; drags still orbit, pan and zoom as normal
             if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
