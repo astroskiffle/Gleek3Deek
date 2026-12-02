@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
 from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts
 from formats import _mapper_data
@@ -14,6 +14,16 @@ from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 from vtkmodules.vtkFiltersSources import vtkLineSource, vtkSphereSource
 from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper
 from viewer_helpers import vtkBillboardTextActor3D
+
+
+def nearest_marker(disp, x: float, y: float, radius: float = 12.0) -> int:
+    """Index of the screen point (display pixels, one (x, y) per row) closest to (x, y) within `radius`, else -1."""
+    best, best_d = -1, float(radius)
+    for i, p in enumerate(disp):
+        d = float(np.hypot(p[0] - x, p[1] - y))
+        if d <= best_d:
+            best, best_d = i, d
+    return best
 
 
 class MeasureMixin:
@@ -55,10 +65,12 @@ class MeasureMixin:
     def set_measure_mode(self, on: bool):
         self.measure_on = bool(on)
         if not self.measure_on:
+            self._meas_drag, self._meas_hover = None, False
+            self.vtk_widget.unsetCursor()
             self._measure_clear()
         else:
             self.message.emit("Measure: click 2 or 3 points on the model (distance, then the angle at the middle point). "
-                              "Drag still orbits. Shift+R to stop.")
+                              "Drag a marker to move it; drag elsewhere still orbits. Shift+R to stop.")
         self.measure_changed.emit()
 
     def toggle_measure_mode(self):
@@ -67,10 +79,11 @@ class MeasureMixin:
             return
         self.set_measure_mode(not self.measure_on)
 
-    def _measure_pick(self, x: float, y: float):
+    def _surface_point(self, x: float, y: float):
+        """World point on the visible model under the view position (x, y), or None."""
         vis = [a for a in self.actors if a.GetVisibility()]
         if not vis:
-            return
+            return None
         try:
             pk = vtkCellPicker()
             pk.SetTolerance(0.0005)
@@ -81,17 +94,84 @@ class MeasureMixin:
             _w, h = self._view_px()
             ok = pk.Pick(x * dpr, h - y * dpr, 0, self.renderer)
             if not ok or pk.GetCellId() < 0:
-                self.message.emit("No surface there: click on the model")
-                return
-            pos = np.array(pk.GetPickPosition(), float)
+                return None
+            return np.array(pk.GetPickPosition(), float)
         except Exception:
-            self.message.emit("That point could not be picked")
+            return None
+
+    def _measure_pick(self, x: float, y: float):
+        if not any(a.GetVisibility() for a in self.actors):
+            return
+        pos = self._surface_point(x, y)
+        if pos is None:
+            self.message.emit("No surface there: click on the model")
             return
         if len(self._meas_pts) >= 3:
             self._measure_clear(render=False)
         self._meas_pts.append(pos)
         self._measure_rebuild()
         self.measure_changed.emit()
+
+    def _marker_display(self) -> list:
+        """The placed points as view pixels (x from the left, y from the top) for hit-testing."""
+        dpr = self.vtk_widget.devicePixelRatioF()
+        _w, h = self._view_px()
+        out = []
+        for q in self._meas_pts:
+            self.renderer.SetWorldPoint(float(q[0]), float(q[1]), float(q[2]), 1.0)
+            self.renderer.WorldToDisplay()
+            dx, dy, _dz = self.renderer.GetDisplayPoint()
+            out.append((dx / dpr, (h - dy) / dpr))
+        return out
+
+    def _measure_hit(self, x: float, y: float) -> int:
+        """Which placed point (if any) is under the view position (x, y)."""
+        if not self._meas_pts:
+            return -1
+        try:
+            return nearest_marker(self._marker_display(), x, y)
+        except Exception:
+            return -1
+
+    def _measure_drag_to(self, x: float, y: float):
+        """Move the point being dragged to the surface under the cursor (it stays put if the cursor is off the model)."""
+        i = self._meas_drag
+        pos = self._surface_point(x, y)
+        if i is None or pos is None or not 0 <= i < len(self._meas_pts):
+            return
+        self._meas_pts[i] = pos
+        self._measure_rebuild()
+        self.measure_changed.emit()
+
+    def _measure_mouse(self, ev, t) -> bool:
+        """Dragging a placed point moves it; returns True when the event was used."""
+        x, y = ev.position().x(), ev.position().y()
+        if self._meas_drag is not None:
+            if t == QEvent.MouseMove:
+                self._measure_drag_to(x, y)
+                return True
+            if t == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
+                self._meas_drag = None
+                self.vtk_widget.unsetCursor()
+                return True
+            return False
+        if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton and not (
+                ev.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)):
+            i = self._measure_hit(x, y)
+            if i >= 0:
+                self._meas_drag = i
+                self._meas_press = None                     # not a click that places a new point
+                self.vtk_widget.setCursor(Qt.ClosedHandCursor)
+                return True
+        elif t == QEvent.MouseMove and not ev.buttons():
+            over = self._measure_hit(x, y) >= 0
+            if over != self._meas_hover:
+                self._meas_hover = over
+                if over:
+                    self.vtk_widget.setCursor(Qt.OpenHandCursor)
+                else:
+                    self.vtk_widget.unsetCursor()
+        return False
 
     def measure_readout(self):
         """Raw numbers (model units) for the picked points, or None."""

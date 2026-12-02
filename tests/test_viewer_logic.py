@@ -689,3 +689,65 @@ def test_a_click_selects_in_the_parts_list_while_that_tab_shows():
     v.part_picked.reset_mock()
     v.click_choose_part(5.0, 5.0)
     v.part_picked.emit.assert_not_called()                           # a miss selects nothing
+
+
+# ---------- dragging the placed measure points ------------------------------------------------------------------
+def test_the_nearest_marker_must_be_within_the_radius():
+    from viewer_measure import nearest_marker
+    pts = [(100.0, 100.0), (110.0, 100.0), (300.0, 40.0)]
+    assert nearest_marker(pts, 108.0, 100.0) == 1                   # the closer of two overlapping markers
+    assert nearest_marker(pts, 100.0, 113.0) == -1                  # 13 px away: miss
+    assert nearest_marker(pts, 296.0, 43.0) == 2
+    assert nearest_marker([], 1.0, 1.0) == -1
+
+
+class _NoMods:
+    def __and__(self, _other):
+        return 0                                                     # no modifier key held (the Qt flags are stubs here)
+
+
+class _Ev:
+    def __init__(self, x, y, button=None, buttons=False, mods=None):
+        self._p, self._b, self._bs, self._m = (x, y), button, buttons, mods or _NoMods()
+    def position(self):
+        return MagicMock(x=lambda: self._p[0], y=lambda: self._p[1])
+    def button(self):
+        return self._b
+    def buttons(self):
+        return self._bs
+    def modifiers(self):
+        return self._m
+
+
+@needs_stubs
+def test_dragging_a_placed_point_moves_it_and_keeps_the_others():
+    from PySide6.QtCore import QEvent, Qt
+    v = make_viewer("Y")
+    v.vtk_widget = MagicMock()
+    v.measure_changed = MagicMock()
+    v._measure_rebuild = MagicMock()
+    v._meas_pts = [np.array([0.0, 0, 0]), np.array([1.0, 0, 0]), np.array([1.0, 1, 0])]
+    v._marker_display = MagicMock(return_value=[(10.0, 10.0), (50.0, 10.0), (50.0, 60.0)])
+    v._surface_point = MagicMock(return_value=np.array([2.0, 2, 2]))
+    # grabbing a marker is used up by the drag (no new point, no orbit)
+    assert v._measure_mouse(_Ev(51.0, 12.0, Qt.LeftButton), QEvent.MouseButtonPress) is True
+    assert v._meas_drag == 1
+    assert v._measure_mouse(_Ev(70.0, 30.0, buttons=True), QEvent.MouseMove) is True
+    assert np.allclose(v._meas_pts[1], [2, 2, 2])
+    assert np.allclose(v._meas_pts[0], [0, 0, 0]) and np.allclose(v._meas_pts[2], [1, 1, 0])
+    v._surface_point = MagicMock(return_value=None)                  # cursor off the model: the point stays put
+    v._measure_mouse(_Ev(500.0, 500.0, buttons=True), QEvent.MouseMove)
+    assert np.allclose(v._meas_pts[1], [2, 2, 2])
+    assert v._measure_mouse(_Ev(500.0, 500.0, Qt.LeftButton), QEvent.MouseButtonRelease) is True
+    assert v._meas_drag is None
+
+
+@needs_stubs
+def test_a_press_away_from_the_markers_is_left_to_the_normal_click_and_orbit():
+    from PySide6.QtCore import QEvent, Qt
+    v = make_viewer("Y")
+    v.vtk_widget = MagicMock()
+    v._meas_pts = [np.array([0.0, 0, 0])]
+    v._marker_display = MagicMock(return_value=[(10.0, 10.0)])
+    assert v._measure_mouse(_Ev(200.0, 200.0, Qt.LeftButton), QEvent.MouseButtonPress) is False
+    assert v._meas_drag is None

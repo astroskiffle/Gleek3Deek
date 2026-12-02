@@ -155,6 +155,8 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._meas_pts: list = []                  # picked world points (A, B, C)
         self._meas_props: list = []
         self._meas_press = None
+        self._meas_drag = None                     # index of the placed point being dragged
+        self._meas_hover = False
         self.section_on = False
         self.section_axis = 2
         self.section_pos = 0.5
@@ -393,7 +395,10 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
                     self.click_choose_part(ev.position().x(), ev.position().y(),
                                            add=bool(ev.modifiers() & Qt.ControlModifier))
         if self.measure_on and self.actors:
-            # a click without a drag picks a point; drags still orbit, pan and zoom as normal
+            # a click without a drag picks a point; drags still orbit, pan and zoom as normal;
+            # dragging a placed marker moves it
+            if self._measure_mouse(ev, t):
+                return True
             if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
                 self._meas_press = (ev.position().x(), ev.position().y())
             elif t == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton and self._meas_press is not None:
