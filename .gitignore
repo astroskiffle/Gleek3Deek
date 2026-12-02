@@ -9,3 +9,4 @@ dist/
 # build environment and personal data
 .venv-build/
 gleek3deek-library.json*
+diag_bloom_out/
