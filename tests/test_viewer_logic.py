@@ -987,7 +987,7 @@ def test_pow2_and_the_readout_text():
     assert uv_need_text(None) == ""
     t = uv_need_text({"target": 10.0, "typical_px": 2048, "worst_px": 4096, "ideal_px": 1024, "coverage": 0.5,
                       "valid_share": 1.0, "current_px": 2048, "current_typ": 9.5, "current_low": 2.0})
-    assert "2,048²" in t and "4,096²" in t and "2× the size" in t and "50%" in t and "9.5 px per cm" in t
+    assert "2048 × 2048" in t and "4096 × 4096" in t and "2× the size" in t and "50%" in t and "9.5 px per cm" in t
 
 
 @needs_stubs

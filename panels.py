@@ -509,22 +509,27 @@ class TexturePreview(QDialog):
         self.view.setPixmap(pm.scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
+def _px(n: int) -> str:
+    """A square map size the way texture tools write it: 2048 × 2048."""
+    return f"{int(n)} × {int(n)}"
+
+
 def uv_need_text(r) -> str:
     """The texture-size readout for uv_texture_estimate() (empty without one)."""
     if not r:
         return ""
-    t = f"For {r['target']:g} px per cm you need about {r['typical_px']:,}² for most of the surface"
+    t = f"For {r['target']:g} px per cm you need about {_px(r['typical_px'])} for most of the surface"
     if r["worst_px"] > r["typical_px"]:
-        t += f" and {r['worst_px']:,}² to cover the thinnest 10% of it"
+        t += f" and {_px(r['worst_px'])} to cover the thinnest 10% of it"
     t += "."
     if r["typical_px"] > r["ideal_px"]:
-        t += f" Stretch costs {r['typical_px'] // r['ideal_px']}× the size on a side; without it {r['ideal_px']:,}² would do."
+        t += f" Stretch costs {r['typical_px'] // r['ideal_px']}× the size on a side; without it {_px(r['ideal_px'])} would do."
     t += f" The triangles fill {min(r['coverage'], 1.0) * 100:.0f}% of the 0–1 square"
     if r["coverage"] < 0.6:
         t += " (a tighter pack could use a smaller map)"
     t += "."
     if r.get("current_px"):
-        t += (f" Your {r['current_px']:,}² map gives about {r['current_typ']:.1f} px per cm for most of it and "
+        t += (f" Your {_px(r['current_px'])} map gives about {r['current_typ']:.1f} px per cm for most of it and "
               f"{r['current_low']:.1f} at the low end.")
     if r["valid_share"] < 0.99:
         t += f" ({(1 - r['valid_share']) * 100:.0f}% of triangles have unusable UVs and are left out.)"
@@ -706,7 +711,8 @@ class MaterialsPanel(QWidget):
         self.uv_target_sp.setValue(float(getattr(viewer, "uv_target", 10.0)))
         self.uv_target_sp.setToolTip("How sharp the texture should be on the surface. The estimate below gives the "
                                      "map size that reaches it. It uses the model's units (set on the Measure tab), "
-                                     "so check those are right.")
+                                     "so check those are right. Each step up in map size (1024, 2048, 4096) "
+                                     "has four times the pixels, so four times the memory.")
         self.uv_target_sp.valueChanged.connect(viewer.set_uv_target)
         trow.addStretch(1)
         trow.addWidget(self.uv_target_sp)

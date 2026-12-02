@@ -381,7 +381,7 @@ Open **Materials** and go to the **UV** tab, then press **Run UV tests**. The an
   - **Stretch (distortion):** how much the UVs distort the surface. 1 means no distortion; scale, rotation and mirroring do not count, only squashing and shearing. Green is 1, yellow half way and red at the warning value (default 2, adjustable).
   - A colour bar in the layout pane shows the scale, and the tab and the layout footer give the share of triangles outside the thresholds.
   - Density compares triangles on the model as stored, so a part scaled differently by its node transform in the file can read differently from how it looks.
-- **Texture size for … px per cm:** a box under the heatmap settings. Set how sharp the texture should be on the surface (default 10 px per cm, remembered) and the tab says what map size the chosen parts need, one square side in pixels rounded up to a power of two.
+- **Texture size for … px per cm:** a box under the heatmap settings. Set how sharp the texture should be on the surface (default 10 px per cm, remembered) and the tab says what map size the chosen parts need, written the way texture tools do, such as 2048 × 2048 (a square map, rounded up to a power of two).
   - *Most of the surface* is the size that suits half of the surface area; *the thinnest 10%* is the size that suits nine tenths, so the sparsest regions are not left blurry.
   - Stretch is counted: a distorted triangle is only as sharp as its weaker direction. The text says how many times larger the side must be because of stretch, and what size would do without it.
   - The fill figure is how much of the 0 to 1 square the triangles cover (overlapping UVs count twice, so it can read high). A low figure means a tighter pack could use a smaller map.
