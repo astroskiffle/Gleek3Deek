@@ -277,6 +277,17 @@ def _bloom_view(v):
         raise RuntimeError(f"bloom added no light around the glow (largest change {int(diff.max())} of 255)")
     if diff.min() < -3:
         raise RuntimeError(f"bloom darkened part of the picture (by {int(-diff.min())})")
+    before = float((v._bloom_glow(1).max(axis=2) > 16).mean())         # the ground floor and grid must not glow
+    old_floor = v.env.get("floor")
+    v.env["floor"] = True
+    v._sync_floor()
+    v._sync_ground()
+    v.rw.Render()
+    with_floor = float((v._bloom_glow(1).max(axis=2) > 16).mean())
+    v.env["floor"] = old_floor
+    v._sync_floor()
+    if with_floor > before + 0.002:
+        raise RuntimeError(f"the ground floor took part in the glow picture ({with_floor * 100:.1f}% of it lit, {before * 100:.1f}% without the floor)")
     v.set_bloom(True)                    # the reference picture shows the halo as the screenshot gets it
 
 

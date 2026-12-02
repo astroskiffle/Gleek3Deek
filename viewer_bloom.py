@@ -154,7 +154,16 @@ class BloomMixin:
             ann.SetDraw(0)
         if not swap:
             rw.SwapBuffersOff()
+        hidden = []                                  # everything but the model (floor disc, grid, shadows, markers) stays out of the glow
         try:
+            keep = {id(a) for a in self.actors}
+            props = r.GetViewProps()
+            props.InitTraversal()
+            for _ in range(props.GetNumberOfItems()):
+                pr = props.GetNextProp()
+                if pr is not None and id(pr) not in keep and pr.GetVisibility():
+                    pr.SetVisibility(0)
+                    hidden.append(pr)
             r.SetBackground(0, 0, 0)
             r.SetBackground2(0, 0, 0)
             r.SetGradientBackground(False)
@@ -176,6 +185,8 @@ class BloomMixin:
         except Exception:
             return None
         finally:
+            for pr in hidden:
+                pr.SetVisibility(1)
             r.SetBackground(*bg)
             r.SetBackground2(*bg2)
             r.SetGradientBackground(grad)
