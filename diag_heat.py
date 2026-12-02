@@ -23,6 +23,13 @@ def say(t=""):
     lines.append(str(t))
 
 
+def _nrep(sp):
+    try:
+        return sp.GetNumberOfShaderReplacements()
+    except Exception:
+        return "?"
+
+
 def main():
     path = sys.argv[1]
     from PySide6.QtCore import QSettings, Qt
@@ -95,7 +102,7 @@ def main():
             f"point scalars {None if pdsc is None else (pdsc.GetName(), pdsc.GetNumberOfComponents())}")
         say(f"   opacity {prop.GetOpacity():.2f}, lighting {prop.GetLighting()}, interpolation {prop.GetInterpolation()}, "
             f"texture {'yes' if a.GetTexture() is not None else 'no'}, force translucent {bool(a.GetForceTranslucent())}, "
-            f"translucent geometry {bool(a.HasTranslucentPolygonalGeometry())}, fragment replacements {sp.GetNumberOfFragmentShaderReplacements()}")
+            f"translucent geometry {bool(a.HasTranslucentPolygonalGeometry())}, shader replacements {_nrep(sp)}")
         say(f"   cutout {getattr(a, '_cutout', False)}, emissive k {getattr(a, '_emis_k', 0)}, emissive only {getattr(a, '_emis_only', False)}, "
             f"vertex colours {getattr(a, '_vcol', False)}, AO map xf {getattr(a, '_ao_xf', None) is not None}, AO arr {getattr(a, '_ao_arr', None) is not None}")
         v.isolate_part(i)
