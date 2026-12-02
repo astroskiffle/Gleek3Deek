@@ -88,7 +88,7 @@ def main(argv: list) -> int:
         with np.load(argv[0]) as z:
             meshes, size, padding = unpack_job(z)
         print("@stage generate", flush=True)
-        res = run_job(meshes, size, padding, verbose=os.environ.get("GLEEK_XATLAS_VERBOSE", "1") != "0")
+        res = run_job(meshes, size, padding, verbose=os.environ.get("GLEEK_XATLAS_VERBOSE", "0") == "1")
         print("@stage done", flush=True)
         np.savez(argv[1], **pack_result(res))
         return 0

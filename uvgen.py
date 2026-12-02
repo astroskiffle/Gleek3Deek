@@ -445,6 +445,9 @@ def _xatlas_atlas(items, size, padding, cancel):
 # ---------------------------------------------------------------------------------------------------------
 # xatlas in its own process
 # ---------------------------------------------------------------------------------------------------------
+# xatlas (as wrapped for Python) prints only a short summary when it finishes, never percentages (see diag_xatlas.bat), so
+# this stays empty in normal use and the bar uses the time-based guess. The reader is kept for builds that do print progress
+# (switch it on with the environment variable GLEEK_XATLAS_VERBOSE=1).
 # What the running xatlas says about itself, for the UV tab: {"stage": text, "frac": 0..1 over the whole run or None}.
 # It is written by the thread that watches the worker and read by the viewer's once-a-second timer.
 PROGRESS = {"stage": "", "frac": None}
@@ -516,7 +519,7 @@ def run_xatlas(meshes: list, size: int, padding: int, cancel=None, env: dict | N
     try:
         return _run_worker(xw, meshes, size, padding, cancel, env or {})
     except _SilentCrash as first:
-        quiet = dict(env or {}, GLEEK_XATLAS_VERBOSE="0", GLEEK_XATLAS_UNBUFFER="0")
+        quiet = dict(env or {}, GLEEK_XATLAS_VERBOSE="0", GLEEK_XATLAS_UNBUFFER="0")   # (already the default; this also overrides an env from the caller)
         try:
             res = _run_worker(xw, meshes, size, padding, cancel, quiet)
         except _SilentCrash:

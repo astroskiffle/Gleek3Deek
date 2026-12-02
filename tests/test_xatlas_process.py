@@ -82,13 +82,14 @@ def test_the_worker_main_runs_a_job_with_a_stand_in_xatlas(monkeypatch, tmp_path
             self.idx = np.asarray(idx)
 
         def generate(self, chart_options=None, pack_options=None, verbose=False):
-            assert verbose is True                                   # the worker asks xatlas to report progress
+            assert verbose is False                                  # xatlas's printout is off unless asked for
 
         def get_mesh(self, i):
             n = len(self.idx)
             return self.idx.reshape(-1), np.arange(n * 3, dtype=np.uint32).reshape(n, 3), np.zeros((n * 3, 2), np.float32)
     m.Atlas, m.ChartOptions, m.PackOptions = Atlas, Opt, Opt
     monkeypatch.setitem(sys.modules, "xatlas", m)
+    monkeypatch.delenv("GLEEK_XATLAS_VERBOSE", raising=False)
     np.savez(tmp_path / "j.npz", **xw.pack_job(MESH, 256, 4))
     assert xw.main([str(tmp_path / "j.npz"), str(tmp_path / "r.npz")]) == 0
     with np.load(tmp_path / "r.npz") as z:
@@ -153,7 +154,7 @@ def test_the_worker_command_for_a_script_and_for_the_packaged_exe(monkeypatch):
 
 def test_a_silent_crash_is_retried_once_without_progress_output(monkeypatch, tmp_path):
     body = GOOD.format(root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    crashy = "import os\nif os.environ.get('GLEEK_XATLAS_VERBOSE') != '0':\n    os._exit(3221225477 & 0xFF)\n" + textwrap.dedent(body)
+    crashy = "import os\nif os.environ.get('GLEEK_XATLAS_VERBOSE') != '0':\n    os._exit(3)\n" + textwrap.dedent(body)
     _use(monkeypatch, _script(tmp_path, crashy))
     res = uvgen.run_xatlas(MESH, 256, 4)
     assert res["charts"] == 7 and res["retried_quiet"] is True
