@@ -1,0 +1,452 @@
+"""Gleek3Deek dialogs: export, UV generation, colour baking, tags, transfer and batch rename.
+"""
+from __future__ import annotations
+
+import html
+import os
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QPushButton, QSlider
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QSpinBox
+from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QVBoxLayout
+from analysis import EXPORT_FORMATS
+
+
+class ExportDialog(QDialog):
+    def __init__(self, parent, name: str, tris: int, fmt_idx: int, simplify: bool, keep_pct: int,
+                 materials: bool = True):
+        super().__init__(parent)
+        self.setWindowTitle("Export / convert")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        self.tris = tris
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        head = QLabel(f"<b>{html.escape(name)}</b><br>{tris:,} triangles")
+        head.setTextFormat(Qt.RichText)
+        root.addWidget(head)
+        form = QFormLayout()
+        self.fmt = QComboBox()
+        self.fmt.addItems([f[0] for f in EXPORT_FORMATS])
+        self.fmt.setCurrentIndex(max(0, min(fmt_idx, len(EXPORT_FORMATS) - 1)))
+        form.addRow("Format", self.fmt)
+        root.addLayout(form)
+        self.mats = QCheckBox("Write materials and textures (.mtl and PNG images)")
+        self.mats.setChecked(materials)
+        root.addWidget(self.mats)
+        self.fmt.currentIndexChanged.connect(self._refresh)
+        self.simp = QCheckBox("Simplify mesh (reduce the number of faces)")
+        self.simp.setChecked(simplify)
+        self.simp.toggled.connect(self._refresh)
+        self.mats.toggled.connect(self._refresh)
+        root.addWidget(self.simp)
+        row = QHBoxLayout()
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(1, 100)
+        self.slider.setValue(max(1, min(keep_pct, 100)))
+        self.slider.valueChanged.connect(self._refresh)
+        self.keep_label = QLabel("")
+        self.keep_label.setMinimumWidth(190)
+        row.addWidget(self.slider, 1)
+        row.addWidget(self.keep_label)
+        root.addLayout(row)
+        self.warn = QLabel("")
+        self.warn.setObjectName("barLabel")
+        self.warn.setWordWrap(True)
+        root.addWidget(self.warn)
+        self.note = note = QLabel("")
+        note.setObjectName("barLabel")
+        note.setWordWrap(True)
+        root.addWidget(note)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        go = QPushButton("Export…")
+        go.setDefault(True)
+        go.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(go)
+        root.addLayout(buttons)
+        self._refresh()
+
+    def _refresh(self, *_):
+        on, pct = self.simp.isChecked(), self.slider.value()
+        self.slider.setEnabled(on and EXPORT_FORMATS[self.fmt.currentIndex()][2] != "glb")
+        self.keep_label.setText(f"Keep {pct}%  (about {int(self.tris * pct / 100):,} triangles)"
+                                if on else "Keeps every face")
+        kind = EXPORT_FORMATS[self.fmt.currentIndex()][2]
+        is_glb = kind == "glb"
+        is_obj = kind == "obj"
+        self.simp.setEnabled(not is_glb)
+        if is_glb and self.simp.isChecked():
+            self.simp.setChecked(False)
+            return
+        on = on and not is_glb
+        is_ply = EXPORT_FORMATS[self.fmt.currentIndex()][2] == "ply"
+        self.mats.setEnabled((is_obj or is_glb) and not on)
+        self.mats.setText("Write materials and textures (embedded in the file)" if is_glb
+                          else "Write materials and textures (.mtl and PNG images)")
+        if is_glb:
+            txt = ("GLB keeps each part as its own mesh with UVs, normals and vertex colours, and embeds "
+                   "the textures (Base Color, Metallic-Roughness, Normal, Emissive). Polygons are split into "
+                   "triangles and loose edges are left out. Vertex groups are not stored, because the viewer "
+                   "does not load skinning data.")
+        elif is_obj and not on:
+            txt = ("OBJ keeps each part as its own object, with quads and n-gons, UVs, normals and vertex colours. "
+                   + ("The .mtl file and a textures folder (Base Color, Roughness, Metallic, Normal, Emissive) "
+                      "are written beside it. " if self.mats.isChecked() else "")
+                   + "Vertex groups cannot be stored in OBJ.")
+        elif is_obj:
+            txt = "Simplifying merges everything into one triangle mesh, so parts, materials and UVs seams are not kept."
+        elif is_ply:
+            txt = "PLY keeps vertex colours and the face layout without simplifying. Materials are not stored in PLY."
+        else:
+            txt = "STL stores triangle geometry only (no colours, UVs or materials)."
+        self.note.setText("Exports the geometry as it is shown, including its placement; hidden parts are left out. " + txt)
+        msgs = []
+        if on and self.tris > 500_000:
+            msgs.append("This is a large model, so simplifying may take a while.")
+        if on and pct < 10:
+            msgs.append("Very strong simplification can change the shape noticeably.")
+        self.warn.setText(" ".join(msgs))
+
+    def values(self):
+        """(format index, fraction of faces to keep or None)."""
+        return self.fmt.currentIndex(), (self.slider.value() / 100.0 if self.simp.isChecked() else None)
+
+    def write_materials(self) -> bool:
+        return self.mats.isEnabled() and self.mats.isChecked()
+
+
+class UVGenDialog(QDialog):
+    """Options for making UVs on parts that have none."""
+
+    def __init__(self, parent, parts: int, without: int, have_xatlas: bool, size: int = 2048, padding: int = 4,
+                 method: str = "auto", replace: bool = False, shared: bool = False):
+        super().__init__(parent)
+        self.setWindowTitle("Generate UVs")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        head = QLabel(f"{without} of {parts} part{'s' if parts != 1 else ''} "
+                      f"{'has' if without == 1 else 'have'} no UVs.")
+        root.addWidget(head)
+        form = QFormLayout()
+        self.method = QComboBox()
+        self.method.addItem("Automatic (xatlas if installed)" if have_xatlas else "Automatic (built-in box method)", "auto")
+        self.method.addItem("xatlas (better islands)" + ("" if have_xatlas else " – not installed"), "xatlas")
+        self.method.addItem("Built-in box method (fast)", "box")
+        self.method.setCurrentIndex(max(0, self.method.findData(method)))
+        form.addRow("Method", self.method)
+        self.size = QComboBox()
+        for s in (512, 1024, 2048, 4096, 8192):
+            self.size.addItem(f"{s} × {s}", s)
+        self.size.setCurrentIndex(max(0, self.size.findData(size)))
+        self.size.setToolTip("The texture size the layout is packed for. It only sets how wide the gaps between "
+                             "islands are; any texture size can be used later.")
+        form.addRow("Texture size", self.size)
+        self.pad = QSpinBox()
+        self.pad.setRange(0, 64)
+        self.pad.setValue(padding)
+        self.pad.setSuffix(" px")
+        self.pad.setToolTip("Gap between islands, so colour does not bleed across seams. 4 px suits 2048; use more for 4096+.")
+        form.addRow("Gap between islands", self.pad)
+        root.addLayout(form)
+        self.shared = QCheckBox("One shared texture for all parts (a single layout)")
+        self.shared.setChecked(shared and parts > 1)
+        self.shared.setEnabled(parts > 1)
+        self.shared.setToolTip("All parts are packed into one 0–1 layout, with the same texel density, so one picture "
+                               "can cover the whole model. Without it every part gets its own full layout and needs its own texture.")
+        root.addWidget(self.shared)
+        self.replace = QCheckBox("Also replace the UVs of parts that already have them")
+        self.replace.setChecked(replace)
+        root.addWidget(self.replace)
+        note = QLabel("Parts are changed in the viewer only and can be put back with “Revert generated UVs”. "
+                      "Export / convert writes the new UVs (OBJ, GLB or PLY) as a new file; your original file is "
+                      "never changed. Polygons become triangles and vertices are split along the new seams. Existing "
+                      "textures only look right on the UVs they were made for, so parts that have textures are best left alone.")
+        note.setObjectName("barLabel")
+        note.setWordWrap(True)
+        root.addWidget(note)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        go = QPushButton("Generate")
+        go.setDefault(True)
+        go.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(go)
+        root.addLayout(buttons)
+
+    def values(self) -> dict:
+        return {"method": self.method.currentData(), "size": int(self.size.currentData()),
+                "padding": int(self.pad.value()), "replace": self.replace.isChecked(),
+                "shared": self.shared.isChecked() and self.shared.isEnabled()}
+
+
+class BakeDialog(QDialog):
+    """Options for painting colours onto the UV layout as a texture."""
+
+    def __init__(self, parent, size: int = 2048, parts: int = 1, sources=(), source: str = "auto",
+                 atlas_parts: int = 0):
+        super().__init__(parent)
+        self.setWindowTitle("Bake colours to texture")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        self.parts = max(1, parts)
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        form = QFormLayout()
+        self.src = QComboBox()
+        for key, label in sources:
+            self.src.addItem(label, key)
+        self.src.setCurrentIndex(max(0, self.src.findData(source)))
+        form.addRow("Colour from", self.src)
+        self.size = QComboBox()
+        for s in (256, 512, 1024, 2048, 4096, 8192):
+            self.size.addItem(f"{s} × {s}", s)
+        self.size.setCurrentIndex(max(0, self.size.findData(size)))
+        self.size.currentIndexChanged.connect(self._mem)
+        form.addRow("Texture size", self.size)
+        root.addLayout(form)
+        self.atlas_parts = atlas_parts
+        self.share = QCheckBox(f"One shared picture for the {atlas_parts} parts that share a layout")
+        self.share.setChecked(True)
+        self.share.setVisible(atlas_parts >= 2)
+        self.share.toggled.connect(self._mem)
+        root.addWidget(self.share)
+        self.mem = QLabel("")
+        self.mem.setObjectName("barLabel")
+        self.mem.setWordWrap(True)
+        root.addWidget(self.mem)
+        note = QLabel("Paints each part's colours onto its UVs and puts the result on the model as its colour "
+                      "texture. Every part with UVs gets its own picture. Vertex colours are blended smoothly "
+                      "between vertices; face colours stay flat and sharp; part colour fills each part with its "
+                      "material colour (useful as a starting point for painting or AI editing, because the "
+                      "material colour alone cannot be edited). The picture is kept in the viewer: use Export / "
+                      "convert (OBJ or GLB) to write it to a file. “Revert baked textures” puts the previous look back.")
+        note.setObjectName("barLabel")
+        note.setWordWrap(True)
+        root.addWidget(note)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        go = QPushButton("Bake")
+        go.setDefault(True)
+        go.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(go)
+        root.addLayout(buttons)
+        self._mem()
+
+    def _mem(self, *_):
+        s = int(self.size.currentData())
+        n = self.parts - self.atlas_parts + 1 if (self.atlas_parts >= 2 and self.share.isChecked()) else self.parts
+        mb = n * s * s * 3 / 1048576.0
+        txt = f"{n} picture{'s' if n != 1 else ''} × {s} × {s}: about {mb:,.0f} MB"
+        if mb > 600:
+            txt += ". That is a lot for a graphics card; choose a smaller size."
+        self.mem.setText(txt)
+
+    def value(self) -> int:
+        return int(self.size.currentData())
+
+    def source(self) -> str:
+        return self.src.currentData()
+
+    def shared(self) -> bool:
+        return self.atlas_parts >= 2 and self.share.isChecked()
+
+
+class TagsDialog(QDialog):
+    """Edit the tags of one or several files. Shows the tags every selected file shares; files keep their own extra tags."""
+
+    def __init__(self, parent, count: int, shared: list, known: list):
+        super().__init__(parent)
+        self.setWindowTitle("Tags")
+        self.setMinimumWidth(360)
+        lay = QVBoxLayout(self)
+        what = "this file" if count == 1 else f"all {count} selected files"
+        lay.addWidget(QLabel(f"Tags for {what} (separate with commas):"))
+        self.edit = QLineEdit(", ".join(shared))
+        self.edit.setPlaceholderText("rock, hard surface, wip …")
+        self.edit.setClearButtonEnabled(True)
+        lay.addWidget(self.edit)
+        if count > 1:
+            note = QLabel("Only tags shared by every selected file are shown. Other tags on each file are kept.")
+            note.setWordWrap(True)
+            note.setObjectName("barLabel")
+            lay.addWidget(note)
+        if known:
+            lay.addWidget(QLabel("Existing tags (double-click to add):"))
+            self.known = QListWidget()
+            self.known.setMaximumHeight(120)
+            for t, n in known:
+                self.known.addItem(f"{t}   ({n})")
+                self.known.item(self.known.count() - 1).setData(Qt.UserRole, t)
+            self.known.itemDoubleClicked.connect(self._add_known)
+            lay.addWidget(self.known)
+        box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        lay.addWidget(box)
+        self.edit.setFocus()
+
+    def _add_known(self, item):
+        t = item.data(Qt.UserRole)
+        have = [x.strip() for x in self.edit.text().split(",") if x.strip()]
+        if t.lower() not in [h.lower() for h in have]:
+            have.append(t)
+        self.edit.setText(", ".join(have))
+
+    def tags(self) -> list:
+        return [x for x in self.edit.text().split(",")]
+
+
+
+class TransferDialog(QDialog):
+    """Choose the folder to copy or move files to: type or browse, or pick one of the folders used last."""
+
+    def __init__(self, parent, move: bool, count: int, recent: list, start: str, companions: bool):
+        super().__init__(parent)
+        verb = "Move" if move else "Copy"
+        self.setWindowTitle(f"{verb} to")
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        what = "the selected file" if count == 1 else f"the {count} selected files"
+        lay.addWidget(QLabel(f"{verb} {what} to this folder:"))
+        row = QHBoxLayout()
+        self.edit = QLineEdit(start)
+        self.edit.setClearButtonEnabled(True)
+        row.addWidget(self.edit, 1)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        row.addWidget(browse)
+        lay.addLayout(row)
+        self.recent = QListWidget()
+        if recent:
+            lay.addWidget(QLabel("Folders used before (double-click to choose):"))
+            self.recent.setMaximumHeight(130)
+            for p in recent:
+                self.recent.addItem(p)
+            self.recent.itemClicked.connect(lambda it: self.edit.setText(it.text()))
+            self.recent.itemDoubleClicked.connect(lambda it: (self.edit.setText(it.text()), self._ok()))
+            lay.addWidget(self.recent)
+        self.companions_box = QCheckBox("Include the files a model needs (an OBJ's .mtl and textures, a glTF's .bin and images)")
+        self.companions_box.setChecked(companions)
+        lay.addWidget(self.companions_box)
+        note = QLabel("Nothing is overwritten: a model whose name is taken gets a number. "
+                      "Files that other models also use are copied, not moved away from them. Local drives only.")
+        note.setWordWrap(True)
+        note.setObjectName("barLabel")
+        lay.addWidget(note)
+        box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        box.button(QDialogButtonBox.Ok).setText(verb)
+        box.accepted.connect(self._ok)
+        box.rejected.connect(self.reject)
+        lay.addWidget(box)
+        self.edit.setFocus()
+        self.edit.selectAll()
+
+    def _browse(self):
+        d = QFileDialog.getExistingDirectory(self, "Choose a folder", self.edit.text().strip() or "")
+        if d:
+            self.edit.setText(d)
+
+    def _ok(self):
+        if not os.path.isdir(self.folder()):
+            QMessageBox.warning(self, self.windowTitle(), "That folder does not exist.")
+            return
+        self.accept()
+
+    def folder(self) -> str:
+        return os.path.normpath(self.edit.text().strip().strip('"')) if self.edit.text().strip() else ""
+
+    def include_companions(self) -> bool:
+        return self.companions_box.isChecked()
+
+
+class BatchRenameDialog(QDialog):
+    """Rename several files with a pattern. Every old and new name is listed; the Rename button stays off
+    while any name has a problem."""
+
+    def __init__(self, parent, paths: list, pattern: str = "[name]_###"):
+        super().__init__(parent)
+        import fileops
+        self._fileops = fileops
+        self.paths = list(paths)
+        self.items: list = []
+        self.setWindowTitle("Batch rename")
+        self.setMinimumSize(620, 460)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(f"Rename the {len(paths)} selected files, in the order shown in the gallery."))
+        form = QFormLayout()
+        self.pattern = QLineEdit(pattern)
+        self.pattern.setClearButtonEnabled(True)
+        form.addRow("Pattern", self.pattern)
+        self.first = QSpinBox()
+        self.first.setRange(0, 999999)
+        self.first.setValue(1)
+        form.addRow("Start at", self.first)
+        lay.addLayout(form)
+        hint = QLabel("# is a number: ### gives 001, 002 …   [name] is the file's current name.   "
+                      "Extensions are kept.   Example: chair_## or [name]_final")
+        hint.setWordWrap(True)
+        hint.setObjectName("barLabel")
+        lay.addWidget(hint)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Current name", "New name", "Problem"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.NoSelection)
+        h = self.table.horizontalHeader()
+        h.setSectionResizeMode(0, QHeaderView.Stretch)
+        h.setSectionResizeMode(1, QHeaderView.Stretch)
+        h.setSectionResizeMode(2, QHeaderView.Stretch)
+        lay.addWidget(self.table, 1)
+        self.status = QLabel("")
+        lay.addWidget(self.status)
+        self.box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.box.button(QDialogButtonBox.Ok).setText("Rename")
+        self.box.accepted.connect(self.accept)
+        self.box.rejected.connect(self.reject)
+        lay.addWidget(self.box)
+        self.pattern.textChanged.connect(self._update)
+        self.first.valueChanged.connect(self._update)
+        self._update()
+        self.pattern.setFocus()
+        self.pattern.selectAll()
+
+    def _update(self):
+        self.items = self._fileops.plan_batch_rename(self.paths, self.pattern.text(), self.first.value())
+        self.table.setRowCount(len(self.items))
+        bad = changed = 0
+        for r, it in enumerate(self.items):
+            cells = (os.path.basename(it.src), it.name if it.changed or it.problem else "(unchanged)", it.problem)
+            for c, text in enumerate(cells):
+                cell = QTableWidgetItem(text)
+                if it.problem:
+                    cell.setForeground(QColor("#e8913a"))
+                elif not it.changed:
+                    cell.setForeground(QColor("#808080"))
+                self.table.setItem(r, c, cell)
+            bad += bool(it.problem)
+            changed += bool(it.changed) and not it.problem
+        if bad:
+            self.status.setText(f"{bad} name{'s' if bad != 1 else ''} can't be used. Fix the pattern to continue.")
+        elif not changed:
+            self.status.setText("No file would change name.")
+        else:
+            self.status.setText(f"{changed} file{'s' if changed != 1 else ''} will be renamed.")
+        self.box.button(QDialogButtonBox.Ok).setEnabled(not bad and bool(changed))
+
+    def pattern_text(self) -> str:
+        return self.pattern.text()
+
+    def pairs(self) -> list:
+        return [(it.src, it.dst) for it in self.items if it.changed and not it.problem]
