@@ -6,6 +6,15 @@ import numpy as np
 import pytest
 
 import uvgen
+import xatlas_worker
+
+
+@pytest.fixture(autouse=True)
+def _xatlas_in_this_process(monkeypatch):
+    """The stand-in xatlas module below lives in this process, so these tests run it here; the separate process is
+    tested in test_xatlas_process.py."""
+    monkeypatch.setattr(uvgen, "run_xatlas",
+                        lambda meshes, size, padding, cancel=None: xatlas_worker.run_job(meshes, size, padding))
 
 
 def cube():

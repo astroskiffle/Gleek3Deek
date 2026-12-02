@@ -15,7 +15,13 @@ can be carried over with ``vmap``.
 from __future__ import annotations
 
 import math
+import os
+import re
+import subprocess
 import sys
+import tempfile
+import threading
+import time
 
 import numpy as np
 
@@ -239,37 +245,26 @@ def _orient_charts(new_idx, uvs):
 
 
 def xatlas_unwrap(points, tris, size: int = 2048, padding: int = 4, cancel=None):
-    import xatlas
     p = np.asarray(points, np.float64)
     weld = weld_ids(p)
     first = np.zeros(int(weld.max()) + 1, np.int64)
     first[weld[::-1]] = np.arange(len(weld))[::-1]               # one representative point per welded id
     pos = p[first].astype(np.float32)
     idx = weld[tris].astype(np.uint32)
-    atlas = xatlas.Atlas()
-    atlas.add_mesh(pos, idx)
     _check(cancel)
-    chart_opt = xatlas.ChartOptions()
-    pack_opt = xatlas.PackOptions()
-    for k, v in (("resolution", int(size)), ("padding", int(padding)), ("bilinear", True),
-                 ("rotate_charts", True), ("create_image", False)):
-        if hasattr(pack_opt, k):
-            setattr(pack_opt, k, v)
-    atlas.generate(chart_options=chart_opt, pack_options=pack_opt, verbose=False)
-    _check(cancel)
-    vmapping, new_idx, uvs = atlas.get_mesh(0)
+    res = run_xatlas([(pos, idx)], size, padding, cancel)
+    vmapping, new_idx, uvs = res["meshes"][0]
     uvs = np.asarray(uvs, np.float64)
     new_idx = np.asarray(new_idx, np.int64).reshape(-1, 3)
     if len(new_idx) != len(tris):
         raise UVGenError("xatlas changed the triangle count")
-    w, h = float(getattr(atlas, "width", 0) or 0), float(getattr(atlas, "height", 0) or 0)
+    w, h = res["width"], res["height"]
     if uvs.size and uvs.max() > 1.0001 and w > 0 and h > 0:      # some builds return texel units
         uvs = uvs / np.array([w, h])
     if not np.array_equal(np.asarray(vmapping, np.int64)[new_idx], weld[tris]):
         raise UVGenError("xatlas reordered the triangles")
     uvs = _orient_charts(new_idx, uvs)
-    charts = int(getattr(atlas, "chart_count", 0) or 0)
-    return new_idx, uvs, charts
+    return new_idx, uvs, res["charts"]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -419,28 +414,19 @@ def _box_atlas(items, size, padding, cancel):
 
 
 def _xatlas_atlas(items, size, padding, cancel):
-    import xatlas
-    atlas = xatlas.Atlas()
-    welds = []
+    welds, meshes = [], []
     for _i, p, t, good in items:
         weld = weld_ids(p)
         first = np.zeros(int(weld.max()) + 1, np.int64)
         first[weld[::-1]] = np.arange(len(weld))[::-1]
-        atlas.add_mesh(p[first].astype(np.float32), weld[t[good]].astype(np.uint32))
+        meshes.append((p[first].astype(np.float32), weld[t[good]].astype(np.uint32)))
         welds.append(weld)
     _check(cancel)
-    chart_opt = xatlas.ChartOptions()
-    pack_opt = xatlas.PackOptions()
-    for k, v in (("resolution", int(size)), ("padding", int(padding)), ("bilinear", True),
-                 ("rotate_charts", True), ("create_image", False)):
-        if hasattr(pack_opt, k):
-            setattr(pack_opt, k, v)
-    atlas.generate(chart_options=chart_opt, pack_options=pack_opt, verbose=False)
-    _check(cancel)
-    w, h = float(getattr(atlas, "width", 0) or 0), float(getattr(atlas, "height", 0) or 0)
+    res = run_xatlas(meshes, size, padding, cancel)
+    w, h = res["width"], res["height"]
     per = []
     for m, (_i, p, t, good) in enumerate(items):
-        vmapping, new_idx, uvs = atlas.get_mesh(m)
+        vmapping, new_idx, uvs = res["meshes"][m]
         uvs = np.asarray(uvs, np.float64)
         new_idx = np.asarray(new_idx, np.int64).reshape(-1, 3)
         tg = t[good]
@@ -451,10 +437,118 @@ def _xatlas_atlas(items, size, padding, cancel):
         if not np.array_equal(np.asarray(vmapping, np.int64)[new_idx], welds[m][tg]):
             raise UVGenError("xatlas reordered the triangles")
         per.append((new_idx, _orient_charts(new_idx, uvs), 0))
-    total_charts = int(getattr(atlas, "chart_count", 0) or 0)
-    if per and total_charts:
-        per[0] = (per[0][0], per[0][1], total_charts)             # xatlas counts charts for the whole atlas
+    if per and res["charts"]:
+        per[0] = (per[0][0], per[0][1], res["charts"])            # xatlas counts charts for the whole atlas
     return per
+
+
+# ---------------------------------------------------------------------------------------------------------
+# xatlas in its own process
+# ---------------------------------------------------------------------------------------------------------
+# What the running xatlas says about itself, for the UV tab: {"stage": text, "frac": 0..1 over the whole run or None}.
+# It is written by the thread that watches the worker and read by the viewer's once-a-second timer.
+PROGRESS = {"stage": "", "frac": None}
+RAW_LOG = None            # set to a list to keep every line xatlas printed with its time (diag_xatlas.py does this)
+
+# xatlas's stages in order, with a rough share of the whole run (the charts take by far the longest). The shares are
+# a guess, so the bar is only a guide; a stage not recognised leaves the bar to the time-based guess.
+_STAGES = (("pack", 0.80, 0.97), ("output", 0.97, 1.0), ("build", 0.97, 1.0), ("chart", 0.03, 0.80), ("add", 0.0, 0.03))   # most specific first: "Packing charts" is a pack stage
+_PCT = re.compile(r"(\d{1,3})\s*%")
+
+
+def reset_progress():
+    PROGRESS["stage"], PROGRESS["frac"] = "", None
+
+
+def parse_progress(line: str):
+    """(stage text, share of the whole run 0-0.99 or None) from one line of xatlas's verbose output; (text, None)
+    when the line has no percentage or the stage is not one we know."""
+    text = re.sub(r"[\[\]#=\-._|]+|\d{1,3}\s*%", " ", line)
+    text = " ".join(text.split()).strip()
+    m = _PCT.search(line)
+    if not m:
+        return text, None
+    pct = min(100, int(m.group(1))) / 100.0
+    low = text.lower()
+    for key, lo, hi in _STAGES:
+        if key in low:
+            return text, min(0.99, lo + (hi - lo) * pct)
+    return text, None
+
+
+def _watch_output(stream):
+    """Read the worker's output as it arrives; a carriage return and a newline both end a progress line."""
+    buf = ""
+    while True:
+        chunk = stream.read1(256) if hasattr(stream, "read1") else stream.read(256)
+        if not chunk:
+            return
+        buf += chunk.decode("utf-8", "replace")
+        parts = re.split(r"[\r\n]+", buf)
+        buf = parts.pop()
+        for line in parts:
+            line = line.strip()
+            if not line or line.startswith("@stage"):
+                continue
+            if RAW_LOG is not None:
+                RAW_LOG.append((time.monotonic(), line))
+            stage, frac = parse_progress(line)
+            if stage:
+                PROGRESS["stage"] = stage
+            if frac is not None:
+                PROGRESS["frac"] = max(PROGRESS["frac"] or 0.0, frac)         # never goes backwards
+
+
+def _worker_command(job: str, result: str) -> list:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "xatlas-worker", job, result]
+    return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py"), "xatlas-worker", job, result]
+
+
+def run_xatlas(meshes: list, size: int, padding: int, cancel=None) -> dict:
+    """Run xatlas on [(positions float32, indices uint32)] in a separate process and return its result dict
+    ({"meshes": [(vmapping, indices, uvs)], "width", "height", "charts"}). The process is killed the moment `cancel()`
+    says so (UVGenError "cancelled"). If it cannot be started at all, xatlas runs in this process instead (no progress
+    and no early cancel). A worker that stops without a result raises UVGenError, so the caller falls back to the box method."""
+    import xatlas_worker as xw
+    reset_progress()
+    tmp = tempfile.mkdtemp(prefix="gleek_xatlas_")
+    job, out = os.path.join(tmp, "job.npz"), os.path.join(tmp, "result.npz")
+    try:
+        np.savez(job, **xw.pack_job(meshes, size, padding))
+        kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "stdin": subprocess.DEVNULL}
+        if os.name == "nt":
+            kw["creationflags"] = 0x08000000                      # CREATE_NO_WINDOW: no black console flash
+        try:
+            proc = subprocess.Popen(_worker_command(job, out), **kw)
+        except OSError:
+            return xw.run_job(meshes, size, padding)              # cannot start a process: do it here
+        err = []
+        t1 = threading.Thread(target=_watch_output, args=(proc.stdout,), daemon=True)
+        t2 = threading.Thread(target=lambda: err.append(proc.stderr.read().decode("utf-8", "replace")), daemon=True)
+        t1.start()
+        t2.start()
+        while proc.poll() is None:
+            if cancel is not None and cancel():
+                proc.kill()
+                proc.wait()
+                raise UVGenError("cancelled")
+            time.sleep(0.1)
+        t1.join(2.0)
+        t2.join(2.0)
+        if proc.returncode != 0 or not os.path.exists(out):
+            msg = (err[0].strip().splitlines() or [""])[-1] if err else ""
+            raise UVGenError(msg or f"the xatlas process stopped unexpectedly (exit code {proc.returncode})")
+        with np.load(out) as z:
+            return xw.unpack_result(z)
+    finally:
+        reset_progress()
+        try:
+            for f in os.listdir(tmp):
+                os.remove(os.path.join(tmp, f))
+            os.rmdir(tmp)
+        except OSError:
+            pass
 
 
 def summary(res: dict) -> str:

@@ -1043,3 +1043,24 @@ def test_target_from_view_sets_the_target_and_reports_problems():
     assert "behind" in v.target_from_view(1080, 1.0)
     act.GetVisibility.return_value = False
     assert "no visible part" in v.target_from_view(1080, 1.0)
+
+
+@needs_stubs
+def test_real_xatlas_progress_replaces_the_time_guess():
+    import time
+    import uvgen
+    v = make_viewer("Y")
+    v._uvgen_task = object()
+    v.uvgen_status = "Generating UVs …"
+    v._uvgen_t0 = time.monotonic() - 30
+    v._uvgen_expected = 600.0                                        # the guess says 5% done
+    try:
+        uvgen.PROGRESS.update(stage="Computing charts", frac=0.5)      # xatlas says half way after 30 s
+        el, exp, frac = v.uvgen_timing()
+        assert frac == pytest.approx(0.5) and exp == pytest.approx(60.0, abs=1.0)
+        note = v.uvgen_note()
+        assert "computing charts" in note and "30 s so far" in note and "from xatlas's progress" in note
+        uvgen.PROGRESS.update(frac=0.02)                             # too early to trust: back to the guess
+        assert v.uvgen_timing()[1] == 600.0 and "rough guess" in v.uvgen_note()
+    finally:
+        uvgen.reset_progress()

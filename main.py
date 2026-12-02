@@ -19,6 +19,11 @@ import sys
 import tempfile
 import traceback
 from pathlib import Path
+
+if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator's separate xatlas process: no window, no Qt
+    from xatlas_worker import main as _xatlas_worker_main
+    sys.exit(_xatlas_worker_main(sys.argv[2:]))
+
 from PySide6.QtCore import (
     QByteArray, QDir, QEasingCurve, QEvent, QFile, QMimeData, QObject, QSettings, QStandardPaths, Qt,
     QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)

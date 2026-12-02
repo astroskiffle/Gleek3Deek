@@ -116,10 +116,14 @@ class UvGenMixin:
         self._uvgen_t0 = None
 
     def uvgen_timing(self):
-        """(elapsed seconds, expected seconds or None, fraction or None) of the run in progress, else None."""
+        """(elapsed seconds, expected seconds or None, fraction or None) of the run in progress, else None. When xatlas
+        itself reports progress (it runs in its own process), the fraction and the expected time come from that."""
         if self._uvgen_task is None or self._uvgen_t0 is None:
             return None
         elapsed = time.monotonic() - self._uvgen_t0
+        real = uvgen.PROGRESS.get("frac")
+        if real is not None and real >= 0.05:
+            return elapsed, elapsed / real, min(0.99, float(real))
         return elapsed, self._uvgen_expected, uvgen_fraction(elapsed, self._uvgen_expected)
 
     def uvgen_note(self) -> str:
@@ -128,9 +132,15 @@ class UvGenMixin:
         if t is None:
             return self.uvgen_status
         elapsed, expected, _frac = t
-        bits = [self.uvgen_status.rstrip(" .…") + " …" if self.uvgen_status else "Generating UVs …",
-                f"{fmt_duration(elapsed)} so far"]
-        if expected:
+        real = (uvgen.PROGRESS.get("frac") or 0.0) >= 0.05
+        stage = str(uvgen.PROGRESS.get("stage") or "")
+        bits = [self.uvgen_status.rstrip(" .…") + " …" if self.uvgen_status else "Generating UVs …"]
+        if stage:
+            bits.append("xatlas: " + stage.lower())
+        bits.append(f"{fmt_duration(elapsed)} so far")
+        if expected and real:
+            bits.append(f"about {fmt_duration(max(0.0, expected - elapsed))} to go (from xatlas's progress)")
+        elif expected:
             if elapsed <= expected:
                 bits.append(f"about {fmt_duration(expected - elapsed)} to go (rough guess)")
             else:
