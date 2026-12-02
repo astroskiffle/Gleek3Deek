@@ -572,6 +572,7 @@ def run(argv: list) -> int:
                 v.set_axes(True)
                 v.set_info_visible(True)
                 v.ao_map_on = True
+                v.show_dims = False                   # the size overlay (a Measure tab switch the app remembers) would draw labels into every picture
                 v.env["fake_ao"], v.env["ao_strength"] = True, 0.6   # presets keep these two from the app's last use; the references were made with Fake AO on
             except Exception:
                 pass
