@@ -881,9 +881,11 @@ class MaterialsPanel(QWidget):
         self.refresh()
 
     def _clear_part_selection(self):
-        """Leaving the Parts tab (or hiding the panel) drops the selection and its wireframe."""
+        """Changing tab (or hiding the panel) drops the Parts selection and the UV tab's wireframe."""
         self.parts.clearSelection()
         self.viewer.highlight_part(None)
+        if self.viewer.part_wire_on:                     # the UV tab's wireframe (Q) goes too
+            self.viewer.set_part_wire(False)
 
     def hideEvent(self, e):
         self._clear_part_selection()
