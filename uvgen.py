@@ -505,18 +505,39 @@ def _worker_command(job: str, result: str) -> list:
     return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py"), "xatlas-worker", job, result]
 
 
-def run_xatlas(meshes: list, size: int, padding: int, cancel=None) -> dict:
+def run_xatlas(meshes: list, size: int, padding: int, cancel=None, env: dict | None = None) -> dict:
     """Run xatlas on [(positions float32, indices uint32)] in a separate process and return its result dict
     ({"meshes": [(vmapping, indices, uvs)], "width", "height", "charts"}). The process is killed the moment `cancel()`
     says so (UVGenError "cancelled"). If it cannot be started at all, xatlas runs in this process instead (no progress
-    and no early cancel). A worker that stops without a result raises UVGenError, so the caller falls back to the box method."""
+    and no early cancel). If the process dies without saying why (a crash inside xatlas), it is tried once more without
+    xatlas's progress output, which is the part that can differ from a plain run; a worker that fails with a message
+    raises UVGenError at once, so the caller falls back to the box method."""
     import xatlas_worker as xw
+    try:
+        return _run_worker(xw, meshes, size, padding, cancel, env or {})
+    except _SilentCrash as first:
+        quiet = dict(env or {}, GLEEK_XATLAS_VERBOSE="0", GLEEK_XATLAS_UNBUFFER="0")
+        try:
+            res = _run_worker(xw, meshes, size, padding, cancel, quiet)
+        except _SilentCrash:
+            raise UVGenError(str(first))
+        res["retried_quiet"] = True
+        return res
+
+
+class _SilentCrash(UVGenError):
+    """The worker process died with no message (so not an error xatlas reported)."""
+
+
+def _run_worker(xw, meshes, size, padding, cancel, env: dict) -> dict:
     reset_progress()
     tmp = tempfile.mkdtemp(prefix="gleek_xatlas_")
     job, out = os.path.join(tmp, "job.npz"), os.path.join(tmp, "result.npz")
     try:
         np.savez(job, **xw.pack_job(meshes, size, padding))
         kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "stdin": subprocess.DEVNULL}
+        if env:
+            kw["env"] = dict(os.environ, **env)
         if os.name == "nt":
             kw["creationflags"] = 0x08000000                      # CREATE_NO_WINDOW: no black console flash
         try:
@@ -538,7 +559,9 @@ def run_xatlas(meshes: list, size: int, padding: int, cancel=None) -> dict:
         t2.join(2.0)
         if proc.returncode != 0 or not os.path.exists(out):
             msg = (err[0].strip().splitlines() or [""])[-1] if err else ""
-            raise UVGenError(msg or f"the xatlas process stopped unexpectedly (exit code {proc.returncode})")
+            if msg:
+                raise UVGenError(msg)
+            raise _SilentCrash(f"the xatlas process stopped unexpectedly (exit code {proc.returncode})")
         with np.load(out) as z:
             return xw.unpack_result(z)
     finally:

@@ -17,7 +17,7 @@ import numpy as np
 
 
 def sphere(tri_target: int):
-    n = max(8, int((tri_target / 2) ** 0.5))
+    n = max(8, int((tri_target / 4) ** 0.5))
     m = 2 * n
     th = np.linspace(0, np.pi, n + 1)
     ph = np.linspace(0, 2 * np.pi, m, endpoint=False)
@@ -43,8 +43,25 @@ def main():
     if not uvgen.have_xatlas():
         print("xatlas is not installed for this Python.")
         return 1
+    # First a small mesh under each combination of the two optional tricks, to see which (if any) crashes the worker.
+    sp, si = sphere(20000)
+    print("Part 1: a 20,000-triangle sphere under each setting (a worker that crashes shows its exit code)")
+    for verbose in ("1", "0"):
+        for unbuf in ("0", "1"):
+            if verbose == "0" and unbuf == "1":
+                continue
+            t0 = time.monotonic()
+            try:
+                uvgen.reset_progress()
+                res = uvgen._run_worker(__import__("xatlas_worker"), [(sp, si)], 2048, 4, None,
+                                        {"GLEEK_XATLAS_VERBOSE": verbose, "GLEEK_XATLAS_UNBUFFER": unbuf})
+                out = f"ok, {res['charts']:,} charts"
+            except Exception as e:
+                out = f"FAILED: {e}"
+            print(f"  progress output {'on ' if verbose == '1' else 'off'}, unbuffered C output {'on ' if unbuf == '1' else 'off'}: "
+                  f"{out} ({time.monotonic() - t0:.1f} s)")
     pts, idx = sphere(tris)
-    print(f"Test sphere: {len(idx):,} triangles")
+    print(f"\nPart 2: the program's normal path on a {len(idx):,}-triangle sphere")
     uvgen.RAW_LOG = []
     seen = []
     stop = threading.Event()
@@ -59,10 +76,15 @@ def main():
             time.sleep(0.05)
     threading.Thread(target=watch, daemon=True).start()
     t0 = time.monotonic()
-    res = uvgen.run_xatlas([(pts, idx)], 2048, 4)
+    try:
+        res = uvgen.run_xatlas([(pts, idx)], 2048, 4)
+    except Exception as e:
+        stop.set()
+        print(f"FAILED: {e}")
+        return 1
     total = time.monotonic() - t0
     stop.set()
-    print(f"\nDone in {total:.1f} s, {res['charts']:,} charts.\n")
+    print(f"Done in {total:.1f} s, {res['charts']:,} charts" + (" (the first try crashed; the retry without progress output worked)" if res.get("retried_quiet") else "") + ".\n")
     print("Lines xatlas printed (seconds after the start):")
     for t, line in uvgen.RAW_LOG[:80]:
         print(f"  {t - t0:7.2f}  {line}")

@@ -83,11 +83,12 @@ def main(argv: list) -> int:
         print("usage: xatlas-worker <job.npz> <result.npz>", file=sys.stderr)
         return 2
     try:
-        _unbuffer_c_stdout()
+        if os.environ.get("GLEEK_XATLAS_UNBUFFER") == "1":      # off unless asked: it is the riskier of the two tricks
+            _unbuffer_c_stdout()
         with np.load(argv[0]) as z:
             meshes, size, padding = unpack_job(z)
         print("@stage generate", flush=True)
-        res = run_job(meshes, size, padding, verbose=True)
+        res = run_job(meshes, size, padding, verbose=os.environ.get("GLEEK_XATLAS_VERBOSE", "1") != "0")
         print("@stage done", flush=True)
         np.savez(argv[1], **pack_result(res))
         return 0

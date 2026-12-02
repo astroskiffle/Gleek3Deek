@@ -149,3 +149,24 @@ def test_the_worker_command_for_a_script_and_for_the_packaged_exe(monkeypatch):
     assert cmd[0] == sys.executable and cmd[1].endswith("main.py") and cmd[2:] == ["xatlas-worker", "j", "r"]
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert uvgen._worker_command("j", "r") == [sys.executable, "xatlas-worker", "j", "r"]
+
+
+def test_a_silent_crash_is_retried_once_without_progress_output(monkeypatch, tmp_path):
+    body = GOOD.format(root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    crashy = "import os\nif os.environ.get('GLEEK_XATLAS_VERBOSE') != '0':\n    os._exit(3221225477 & 0xFF)\n" + textwrap.dedent(body)
+    _use(monkeypatch, _script(tmp_path, crashy))
+    res = uvgen.run_xatlas(MESH, 256, 4)
+    assert res["charts"] == 7 and res["retried_quiet"] is True
+
+
+def test_a_crash_that_repeats_is_reported_and_a_message_is_not_retried(monkeypatch, tmp_path):
+    calls = tmp_path / "calls.txt"
+    _use(monkeypatch, _script(tmp_path, f"open({str(calls)!r}, 'a').write('x')\nimport os\nos._exit(3)\n"))
+    with pytest.raises(uvgen.UVGenError, match="exit code 3"):
+        uvgen.run_xatlas(MESH, 256, 4)
+    assert calls.read_text() == "xx"                                    # tried twice
+    calls.write_text("")
+    _use(monkeypatch, _script(tmp_path, f"open({str(calls)!r}, 'a').write('x')\nimport sys\nsys.stderr.write('bad mesh\\n')\nsys.exit(1)\n"))
+    with pytest.raises(uvgen.UVGenError, match="bad mesh"):
+        uvgen.run_xatlas(MESH, 256, 4)
+    assert calls.read_text() == "x"                                     # an error with a message is final
