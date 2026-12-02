@@ -761,3 +761,18 @@ def test_events_without_a_position_are_ignored_by_the_marker_drag():
     v._meas_pts = [np.array([0.0, 0, 0])]
     ev = MagicMock(spec=[])                                          # no position(): like QInputMethodQueryEvent
     assert v._measure_mouse(ev, QEvent.InputMethodQuery) is False
+
+
+@needs_stubs
+def test_the_measure_overlay_is_a_second_layer_sharing_the_camera_and_is_made_once():
+    v = make_viewer("Y")
+    v.rw = MagicMock()
+    v.rw.GetNumberOfLayers.return_value = 1
+    v._ann_ren = None
+    r = v._annotation_renderer()
+    r.SetLayer.assert_called_with(1)
+    r.SetInteractive.assert_called_with(False)                       # the mouse still reaches the model's renderer
+    r.SetActiveCamera.assert_called_with(v.renderer.GetActiveCamera())
+    v.rw.SetNumberOfLayers.assert_called_with(2)
+    assert v._annotation_renderer() is r
+    v.rw.AddRenderer.assert_called_once()

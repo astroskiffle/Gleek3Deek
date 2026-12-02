@@ -157,6 +157,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._meas_press = None
         self._meas_drag = None                     # index of the placed point being dragged
         self._meas_hover = False
+        self._ann_ren = None                       # overlay renderer for the measure markers (made when first needed)
         self.section_on = False
         self.section_axis = 2
         self.section_pos = 0.5

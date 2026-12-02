@@ -12,7 +12,7 @@ from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersCore import vtkCutter
 from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 from vtkmodules.vtkFiltersSources import vtkLineSource, vtkSphereSource
-from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper
+from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper, vtkRenderer
 from viewer_helpers import vtkBillboardTextActor3D
 
 
@@ -189,8 +189,9 @@ class MeasureMixin:
         return out
 
     def _measure_clear(self, render: bool = True):
+        ann = getattr(self, "_ann_ren", None) or self.renderer
         for pr in self._meas_props:
-            self.renderer.RemoveViewProp(pr)
+            ann.RemoveViewProp(pr)
         self._meas_props = []
         self._meas_pts = []
         if render and self.actors:
@@ -200,9 +201,24 @@ class MeasureMixin:
     def measure_clear_points(self):
         self._measure_clear()
 
+    def _annotation_renderer(self):
+        """A second layer over the model, sharing its camera: the depth buffer is not shared, so the measure
+        markers, lines and readouts are never hidden by the object."""
+        r = getattr(self, "_ann_ren", None)
+        if r is None:
+            r = vtkRenderer()
+            r.SetLayer(1)
+            r.SetInteractive(False)
+            r.SetActiveCamera(self.renderer.GetActiveCamera())
+            self.rw.SetNumberOfLayers(max(2, self.rw.GetNumberOfLayers()))
+            self.rw.AddRenderer(r)
+            self._ann_ren = r
+        return r
+
     def _measure_rebuild(self):
+        ann = self._annotation_renderer()
         for pr in self._meas_props:
-            self.renderer.RemoveViewProp(pr)
+            ann.RemoveViewProp(pr)
         self._meas_props = []
         pts = self._meas_pts
         if not pts or not self.actors:
@@ -225,7 +241,7 @@ class MeasureMixin:
             a.GetProperty().SetColor(*cols[i])
             a.GetProperty().LightingOff()
             a.PickableOff()
-            self.renderer.AddActor(a)
+            ann.AddActor(a)
             self._meas_props.append(a)
         k = unit_scale(self.unit_src, self.unit_disp)
         for i in range(len(pts) - 1):
@@ -240,7 +256,7 @@ class MeasureMixin:
             a.GetProperty().SetLineWidth(2.5)
             a.GetProperty().LightingOff()
             a.PickableOff()
-            self.renderer.AddActor(a)
+            ann.AddActor(a)
             self._meas_props.append(a)
             if vtkBillboardTextActor3D is not None:
                 try:
@@ -254,7 +270,7 @@ class MeasureMixin:
                     tp.SetBackgroundColor(0.0, 0.0, 0.0)
                     tp.SetBackgroundOpacity(0.55)
                     t.PickableOff()
-                    self.renderer.AddActor(t)
+                    ann.AddActor(t)
                     self._meas_props.append(t)
                 except Exception:
                     pass
