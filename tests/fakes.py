@@ -168,3 +168,12 @@ def actors(kind="good"):
     if kind == "hole":
         T = T[1:]
     return [Actor(PolyData(P, T, uv), Texture())]
+
+
+def patch_numpy_support(monkeypatch):
+    """The fake VTK arrays hold numpy data directly, so every analysis module that reads arrays uses this stand-in."""
+    import types
+    fake = types.SimpleNamespace(vtk_to_numpy=lambda x: x.arr if hasattr(x, "arr") else x)
+    import analysis_model, analysis_tasks, analysis_uv
+    for mod in (analysis_model, analysis_tasks, analysis_uv):
+        monkeypatch.setattr(mod, "numpy_support", fake)

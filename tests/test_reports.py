@@ -15,8 +15,7 @@ import fakes
 
 @pytest.fixture(autouse=True)
 def fake_vtk_arrays(monkeypatch):
-    monkeypatch.setattr(analysis, "numpy_support", types.SimpleNamespace(
-        vtk_to_numpy=lambda x: x.arr if hasattr(x, "arr") else x))
+    fakes.patch_numpy_support(monkeypatch)
 
 
 def go(argv):

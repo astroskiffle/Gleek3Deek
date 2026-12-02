@@ -48,13 +48,13 @@ def test_island_tests_are_skipped_only_above_the_triangle_limit(monkeypatch):
     import types
     import analysis
     import fakes
-    monkeypatch.setattr(analysis, "numpy_support", types.SimpleNamespace(
-        vtk_to_numpy=lambda x: x.arr if hasattr(x, "arr") else x))
+    fakes.patch_numpy_support(monkeypatch)
     assert analysis.UV_ISLAND_MAX_TRIS == 4_000_000
     ran = analysis.audit_model(fakes.actors("good"), "m.glb", {"uv"}, ("m", "m"))["uv"]["island_tests_ran"]
     assert ran is True
     import cli
-    monkeypatch.setattr(analysis, "UV_ISLAND_MAX_TRIS", 5)
+    import analysis_tasks
+    monkeypatch.setattr(analysis_tasks, "UV_ISLAND_MAX_TRIS", 5)
     monkeypatch.setattr(cli, "UV_ISLAND_MAX_TRIS", 5)         # cli keeps its own copy of the limit for the message
     skipped = analysis.audit_model(fakes.actors("good"), "m.glb", {"uv"}, ("m", "m"))["uv"]["island_tests_ran"]
     assert skipped is False
@@ -85,14 +85,14 @@ def test_run_parts_order_failures_progress_and_cancel():
     assert calls == ["a"]
 
 
-def test_cancel_stops_a_part_between_its_stages():
+def test_cancel_stops_a_part_between_its_stages(monkeypatch):
     import pytest
     import types
     import analysis
     import fakes
     from analysis import Cancelled, mesh_part_analysis, uv_collect_part
     pytest.importorskip("numpy")
-    analysis.numpy_support = types.SimpleNamespace(vtk_to_numpy=lambda x: x.arr if hasattr(x, "arr") else x)
+    fakes.patch_numpy_support(monkeypatch)
     pd = fakes.actors("good")[0].GetMapper().GetInput()
     assert uv_collect_part(pd)["m"] is not None and uv_collect_part(pd, cancel=lambda: False)["tris"] is not None
     assert mesh_part_analysis(pd, cancel=lambda: False)["stats"]["tris"] == 12
