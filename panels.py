@@ -872,7 +872,7 @@ class MaterialsPanel(QWidget):
         viewer.analysis_progress.connect(self._analysis_progress)
         viewer.measure_changed.connect(self._measure_sync)
         viewer.lod_changed.connect(self._lod_sync)
-        self.tabs.currentChanged.connect(lambda _i: viewer.highlight_part(None))
+        self.tabs.currentChanged.connect(lambda _i: self._clear_part_selection())
         self.tabs.currentChanged.connect(lambda _i: self._pick_sync())
         self.tabs.currentChanged.connect(lambda _i: self._mesh_sync())
 
@@ -880,8 +880,13 @@ class MaterialsPanel(QWidget):
         self.tex_list.setMinimumHeight(180)
         self.refresh()
 
-    def hideEvent(self, e):
+    def _clear_part_selection(self):
+        """Leaving the Parts tab (or hiding the panel) drops the selection and its wireframe."""
+        self.parts.clearSelection()
         self.viewer.highlight_part(None)
+
+    def hideEvent(self, e):
+        self._clear_part_selection()
         self._pick_sync()
         super().hideEvent(e)
 
@@ -938,6 +943,8 @@ class MaterialsPanel(QWidget):
         if 0 <= row < self.parts.count():
             self.parts.setCurrentRow(row)
         self.parts.blockSignals(False)
+        if self.tabs.currentIndex() != 0 or not self.isVisible():
+            self.parts.clearSelection()                  # only the Parts tab keeps a selection
         v.highlight_parts(self._selected_rows())         # the rebuilt list may have lost its selection
 
         self.tex_list.clear()
