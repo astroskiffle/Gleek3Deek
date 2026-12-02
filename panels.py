@@ -509,6 +509,28 @@ class TexturePreview(QDialog):
         self.view.setPixmap(pm.scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
+def uv_need_text(r) -> str:
+    """The texture-size readout for uv_texture_estimate() (empty without one)."""
+    if not r:
+        return ""
+    t = f"For {r['target']:g} px per cm you need about {r['typical_px']:,}² for most of the surface"
+    if r["worst_px"] > r["typical_px"]:
+        t += f" and {r['worst_px']:,}² to cover the thinnest 10% of it"
+    t += "."
+    if r["typical_px"] > r["ideal_px"]:
+        t += f" Stretch costs {r['typical_px'] // r['ideal_px']}× the size on a side; without it {r['ideal_px']:,}² would do."
+    t += f" The triangles fill {min(r['coverage'], 1.0) * 100:.0f}% of the 0–1 square"
+    if r["coverage"] < 0.6:
+        t += " (a tighter pack could use a smaller map)"
+    t += "."
+    if r.get("current_px"):
+        t += (f" Your {r['current_px']:,}² map gives about {r['current_typ']:.1f} px per cm for most of it and "
+              f"{r['current_low']:.1f} at the low end.")
+    if r["valid_share"] < 0.99:
+        t += f" ({(1 - r['valid_share']) * 100:.0f}% of triangles have unusable UVs and are left out.)"
+    return t
+
+
 class MaterialsPanel(QWidget):
     """Floating panel: pick a material view, hide or isolate parts, inspect textures."""
 
@@ -674,6 +696,25 @@ class MaterialsPanel(QWidget):
         self.uv_heat_stats.setObjectName("barLabel")
         self.uv_heat_stats.setWordWrap(True)
         ul.addWidget(self.uv_heat_stats)
+        trow = QHBoxLayout()
+        trow.addWidget(QLabel("Texture size for"))
+        self.uv_target_sp = QDoubleSpinBox()
+        self.uv_target_sp.setRange(0.1, 500.0)
+        self.uv_target_sp.setDecimals(1)
+        self.uv_target_sp.setSingleStep(1.0)
+        self.uv_target_sp.setSuffix(" px per cm")
+        self.uv_target_sp.setValue(float(getattr(viewer, "uv_target", 10.0)))
+        self.uv_target_sp.setToolTip("How sharp the texture should be on the surface. The estimate below gives the "
+                                     "map size that reaches it. It uses the model's units (set on the Measure tab), "
+                                     "so check those are right.")
+        self.uv_target_sp.valueChanged.connect(viewer.set_uv_target)
+        trow.addStretch(1)
+        trow.addWidget(self.uv_target_sp)
+        ul.addLayout(trow)
+        self.uv_need = QLabel("")
+        self.uv_need.setObjectName("barLabel")
+        self.uv_need.setWordWrap(True)
+        ul.addWidget(self.uv_need)
         ul.addWidget(QLabel("Tests (they colour the model and the layout)"))
         self.uv_checks, self.uv_count_labels = {}, {}
         for key, label, tip, col in UV_TESTS:
@@ -1082,6 +1123,10 @@ class MaterialsPanel(QWidget):
                                        f"{v.uv_th['stretch']:g} (red).")
         else:
             self.uv_heat_stats.setText("")
+        self.uv_target_sp.blockSignals(True)
+        self.uv_target_sp.setValue(float(v.uv_target))
+        self.uv_target_sp.blockSignals(False)
+        self.uv_need.setText(uv_need_text(v.uv_texture_estimate()) if ready else "")
         if not v.actors:
             self.uv_note.setText("Open a model to analyse its UVs.")
         elif running:

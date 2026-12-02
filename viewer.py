@@ -194,6 +194,10 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.uv_tile_on = str(self.settings.value("uv_tile", "false")).lower() in ("1", "true")   # texture repeated across the layout
         self.uv_heat = "off"                       # off | density | stretch
         self.uv_th = dict(UV_HEAT_DEFAULTS)
+        try:
+            self.uv_target = max(0.1, float(self.settings.value("uv_target_ppcm", 10.0) or 10.0))   # texture size estimate: px per cm
+        except (TypeError, ValueError):
+            self.uv_target = 10.0
         self._uv_ref = 0.0                         # reference texel density (area-weighted median)
         self._uv_data: list = []
         self._uv_ready = False                     # UV analysis runs only on request

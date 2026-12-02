@@ -1034,6 +1034,54 @@ def weighted_median(values, weights):
     return float(values[order][min(np.searchsorted(cum, cum[-1] / 2.0), len(values) - 1)])
 
 
+def weighted_percentile(values, weights, q: float):
+    """The value below which a share q (0-1) of the total weight lies."""
+    values, weights = np.asarray(values, float), np.asarray(weights, float)
+    if not len(values):
+        return 0.0
+    order = np.argsort(values)
+    cum = np.cumsum(weights[order])
+    return float(values[order][min(np.searchsorted(cum, cum[-1] * q), len(values) - 1)])
+
+
+def next_pow2(x: float, lo: int = 16) -> int:
+    """The smallest power of two that is at least x (and at least lo)."""
+    n = lo
+    while n < x and n < 1 << 20:
+        n *= 2
+    return n
+
+
+def uv_texture_need(metrics: list, target: float, worst_share: float = 0.9):
+    """Texture size needed to give every part of the surface `target` pixels per model unit, from uv_metrics()
+    results. A stretched triangle is only as sharp as its weaker direction, so that is what counts.
+    Returns None when nothing usable. Sizes are pixels along one side of a square map:
+      typical  - enough for half of the surface area            worst - enough for `worst_share` of it
+      ideal    - the same typical figure if there were no stretch (the cost of distortion is typical / ideal)
+    weak_typ / weak_low are the weaker-direction densities (UV units per model unit) at the median and at the
+    low end, for reporting what an existing map delivers; coverage is the share of the 0-1 square the triangles
+    fill (overlapping UVs count twice, so it can read high)."""
+    ms = [m for m in metrics if m is not None]
+    if not ms or target <= 0:
+        return None
+    n_all = sum(len(m["dens"]) for m in ms)
+    ok = np.concatenate([m["valid"] for m in ms])
+    if not ok.any():
+        return None
+    dens = np.concatenate([m["dens"] for m in ms])[ok]
+    stretch = np.clip(np.concatenate([m["stretch"] for m in ms])[ok], 1.0, 1000.0)
+    area = np.concatenate([m["area3"] for m in ms])[ok]
+    weak = dens / np.sqrt(stretch)
+    need = target / weak
+    typical = weighted_percentile(need, area, 0.5)
+    worst = weighted_percentile(need, area, worst_share)
+    ideal = weighted_percentile(target / dens, area, 0.5)
+    return {"typical": typical, "worst": worst, "ideal": ideal,
+            "typical_px": next_pow2(typical), "worst_px": next_pow2(worst), "ideal_px": next_pow2(ideal),
+            "weak_typ": weighted_percentile(weak, area, 0.5), "weak_low": weighted_percentile(weak, area, 1.0 - worst_share),
+            "coverage": float((dens * dens * area).sum()), "valid_share": float(ok.sum()) / max(n_all, 1)}
+
+
 def _ramp(u, stops):
     u = np.clip(np.asarray(u, float), 0.0, 1.0)
     xs = [x for x, _c in stops]

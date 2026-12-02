@@ -946,3 +946,64 @@ def test_the_note_says_how_long_a_run_has_taken_and_what_is_left():
     assert "longer than" in v.uvgen_note()
     v._uvgen_task = None                                             # not running: just the stored status
     assert v.uvgen_note() == "Generating UVs …"
+
+
+def _metrics(dens, stretch=1.0, area=1.0, n=4):
+    return {"dens": np.full(n, float(dens)), "stretch": np.full(n, float(stretch)),
+            "area3": np.full(n, float(area)), "valid": np.ones(n, bool)}
+
+
+def test_texture_need_follows_density_and_stretch():
+    from analysis import uv_texture_need
+    # 0.01 UV units per model unit: a 1024 map gives 10.24 px per unit
+    r = uv_texture_need([_metrics(0.01)], 10.0)
+    assert r["typical"] == pytest.approx(1000.0) and r["typical_px"] == 1024 and r["worst_px"] == 1024
+    assert r["ideal_px"] == 1024
+    # doubling the target doubles the map side; 4x the stretch halves the weaker direction (so doubles the side too)
+    assert uv_texture_need([_metrics(0.01)], 20.0)["typical"] == pytest.approx(2000.0)
+    s = uv_texture_need([_metrics(0.01, stretch=4.0)], 10.0)
+    assert s["typical"] == pytest.approx(2000.0) and s["ideal"] == pytest.approx(1000.0) and s["typical_px"] == 2048
+    # the weaker-direction density a map would deliver
+    assert r["weak_typ"] == pytest.approx(0.01)
+    # coverage = UV area share: dens^2 * area summed
+    assert uv_texture_need([_metrics(0.5, area=1.0, n=2)], 1.0)["coverage"] == pytest.approx(0.5)
+
+
+def test_texture_need_worst_case_and_unusable_triangles():
+    from analysis import uv_texture_need
+    m = {"dens": np.array([0.01] * 8 + [0.001] * 2), "stretch": np.ones(10), "area3": np.ones(10), "valid": np.ones(10, bool)}
+    r = uv_texture_need([m], 10.0)
+    assert r["typical_px"] == 1024 and r["worst_px"] == 16384         # the sparse 20% needs ten times the side (10,000 px)
+    bad = {"dens": np.zeros(4), "stretch": np.full(4, 1000.0), "area3": np.ones(4), "valid": np.zeros(4, bool)}
+    assert uv_texture_need([bad], 10.0) is None and uv_texture_need([], 10.0) is None and uv_texture_need([m], 0) is None
+    mixed = uv_texture_need([_metrics(0.01), bad], 10.0)
+    assert mixed["valid_share"] == pytest.approx(0.5)
+
+
+def test_pow2_and_the_readout_text():
+    from analysis import next_pow2
+    from panels import uv_need_text
+    assert [next_pow2(x) for x in (1, 17, 1024, 1025, 3000)] == [16, 32, 1024, 2048, 4096]
+    assert uv_need_text(None) == ""
+    t = uv_need_text({"target": 10.0, "typical_px": 2048, "worst_px": 4096, "ideal_px": 1024, "coverage": 0.5,
+                      "valid_share": 1.0, "current_px": 2048, "current_typ": 9.5, "current_low": 2.0})
+    assert "2,048²" in t and "4,096²" in t and "2× the size" in t and "50%" in t and "9.5 px per cm" in t
+
+
+@needs_stubs
+def test_viewer_estimate_uses_units_and_the_existing_map():
+    v = make_viewer("Y")
+    v.unit_src, v.uv_target = "m", 10.0                                  # 10 px per cm = 1000 px per metre
+    v._uv_ready, v.uv_parts = True, []
+    v._uv_data = [{"m": _metrics(0.001)}, None]                         # 0.001 UV per metre: 1000 px per metre needs a 1,000,000... per unit
+    tex = MagicMock()
+    tex.GetInput.return_value.GetDimensions.return_value = (2048, 2048, 1)
+    v.actors = [MagicMock(), MagicMock()]
+    v.actors[0].GetTexture.return_value = tex
+    r = v.uv_texture_estimate()
+    assert r["typical"] == pytest.approx(1000.0 / 0.001)
+    assert r["current_px"] == 2048 and r["current_typ"] == pytest.approx(0.001 * 2048 / 100.0)   # px per cm
+    v._uv_ready = False
+    assert v.uv_texture_estimate() is None
+    v.set_uv_target(0.0)
+    assert v.uv_target == 0.1

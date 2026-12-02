@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt, QThreadPool
 from analysis import (_HEAT_STOPS, _STRETCH_STOPS, texture_channel_rgb, texture_to_array, uv_collect_part,
-    UV_COLOR_OK, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, UV_TESTS, weighted_median)
+    UV_COLOR_OK, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, uv_texture_need, UV_TESTS, unit_scale, weighted_median)
 from formats import _mapper_data
 from panels import _rgb_to_qimage
 from vtkmodules.util import numpy_support
@@ -188,6 +188,37 @@ class UvMixin:
             elif self.uv_heat == "stretch":
                 bad += int((m["stretch"] > self.uv_th["stretch"]).sum())
         return {"n": n, "low": lo, "high": hi, "bad": bad}
+
+    def uv_texture_estimate(self):
+        """Texture size the chosen parts need for the target density (px per cm), or None. Includes what the
+        existing map (when all the chosen parts share one) delivers."""
+        if not self._uv_ready:
+            return None
+        idx = [i for i in self._uv_selected() if self._uv_data[i] is not None]
+        k = unit_scale(self.unit_src, "cm")                 # centimetres per model unit
+        res = uv_texture_need([self._uv_data[i]["m"] for i in idx], float(self.uv_target) * k)
+        if res is None:
+            return None
+        res["target"] = float(self.uv_target)
+        sizes = set()
+        for i in idx:
+            tex = self.actors[i].GetTexture()
+            img = tex.GetInput() if tex is not None else None
+            sizes.add(max(img.GetDimensions()[:2]) if img is not None else 0)
+        cur = sizes.pop() if len(sizes) == 1 else 0
+        res["current_px"] = cur
+        if cur:                                             # px per cm = (UV units per model unit) * map size / (cm per unit)
+            res["current_typ"] = res["weak_typ"] * cur / k
+            res["current_low"] = res["weak_low"] * cur / k
+        return res
+
+    def set_uv_target(self, value: float):
+        self.uv_target = max(0.1, float(value))
+        try:
+            self.settings.setValue("uv_target_ppcm", self.uv_target)
+        except Exception:
+            pass
+        self.uv_changed.emit()
 
     def _uv_update_layout(self):
         if not self.uv_on:
