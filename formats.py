@@ -1245,6 +1245,18 @@ def _phongify(a: vtkActor):
     p.SetAmbient(max(p.GetAmbient(), 0.15))
 
 
+def tame_obj_lighting(a: vtkActor):
+    """Give an OBJ part the same lighting strengths a glTF part gets. vtkOBJImporter leaves ambient and specular at full
+    strength and takes the shininess from the .mtl 'Ns', which is often 0: a specular power of 0 means the highlight
+    never falls off, so a constant grey veil (Ks x strength) lay over everything the light touched and the model looked
+    washed out beside the same model as a GLB. The .mtl's own colours (Ka, Kd, Ks) are kept; a real shininess is kept."""
+    p = a.GetProperty()
+    p.SetAmbient(0.15)
+    p.SetSpecular(0.2)
+    if p.GetSpecularPower() < 1.0:
+        p.SetSpecularPower(1.0)
+
+
 CUTOUT_THRESHOLD = 0.5                       # glTF's default alpha cut-off for 'MASK' materials
 ALPHA_SIGNIFICANT = 0.01                # share of texels below alpha 250 before a texture counts as transparent
 CUTOUT_SLOT = "//VTK::Picking::Impl"      # after VTK has multiplied in the texture, so fragOutput0.a is the texture's alpha
@@ -1562,14 +1574,74 @@ def _channel(arr, ch: int):
     return arr[:, :, min(ch, arr.shape[2] - 1)]
 
 
+def fan_triangles(offsets, conn):
+    """Triangles (K, 3) of point ids from polygon cells given as VTK offsets and connectivity: each polygon with three or
+    more points is fanned from its first point; points, lines and degenerate cells are left out."""
+    offsets = np.asarray(offsets, np.int64)
+    conn = np.asarray(conn, np.int64)
+    sizes = np.diff(offsets)
+    ok = sizes >= 3
+    if not ok.any():
+        return np.zeros((0, 3), np.int64)
+    cid = np.repeat(np.nonzero(ok)[0], sizes[ok] - 2)
+    first = np.cumsum(np.concatenate([[0], sizes[ok] - 2]))[:-1]
+    j = np.arange(len(cid)) - np.repeat(first, sizes[ok] - 2) + 1
+    start = offsets[cid]
+    return np.stack([conn[start], conn[start + j], conn[start + j + 1]], 1)
+
+
+def numpy_tangents(points, uv, tris, normals=None):
+    """Per-vertex tangents (N, 3) from the texture coordinates: the direction the u axis runs over the surface, added up
+    over each vertex's triangles, made perpendicular to the normal when there is one, and of length 1. Used when VTK's
+    own tangent filter refuses a mesh."""
+    P = np.asarray(points, np.float64)[:, :3]
+    uv = np.asarray(uv, np.float64)[:, :2]
+    t = np.asarray(tris, np.int64)
+    e1, e2 = P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]
+    d1, d2 = uv[t[:, 1]] - uv[t[:, 0]], uv[t[:, 2]] - uv[t[:, 0]]
+    det = d1[:, 0] * d2[:, 1] - d2[:, 0] * d1[:, 1]
+    ok = np.abs(det) > 1e-18
+    f = np.zeros(len(t))
+    f[ok] = 1.0 / det[ok]
+    tan = (e1 * d2[:, 1:2] - e2 * d1[:, 1:2]) * f[:, None]
+    acc = np.zeros_like(P)
+    for k in range(3):
+        np.add.at(acc, t[:, k], tan)
+    if normals is not None:
+        n = np.asarray(normals, np.float64)[:, :3]
+        acc = acc - n * (acc * n).sum(1, keepdims=True)
+    ln = np.linalg.norm(acc, axis=1, keepdims=True)
+    acc = np.where(ln > 1e-12, acc / np.maximum(ln, 1e-12), np.array([1.0, 0.0, 0.0]))
+    return acc.astype(np.float32)
+
+
+def _triangle_mesh(ds) -> vtkPolyData:
+    """The mesh as triangles only (polygons fanned, strips, lines and points dropped) with the same points and point data,
+    so a quad OBJ can go through the tangent filter, which accepts nothing else."""
+    polys = ds.GetPolys()
+    tris = fan_triangles(numpy_support.vtk_to_numpy(polys.GetOffsetsArray()),
+                         numpy_support.vtk_to_numpy(polys.GetConnectivityArray()))
+    cells = vtkCellArray()
+    cells.SetData(numpy_support.numpy_to_vtkIdTypeArray(np.arange(0, 3 * len(tris) + 1, 3, dtype=np.int64)),
+                  numpy_support.numpy_to_vtkIdTypeArray(tris.reshape(-1).astype(np.int64)))
+    out = vtkPolyData()
+    out.SetPoints(ds.GetPoints())
+    out.SetPolys(cells)
+    out.GetPointData().ShallowCopy(ds.GetPointData())
+    return out
+
+
 def ensure_tangents(a) -> bool:
     """Give an actor's mesh per-vertex tangents when it has a normal map.
 
     VTK builds the tangent-space basis for normal mapping from a point 'Tangents' array and does NOT fall back to
     screen-space derivatives. vtkGLTFImporter generates that array itself (vtkPolyDataTangents), vtkOBJImporter does
-    not, so a normal map re-imported from an .obj/.mtl rendered perfectly smooth. Returns True when tangents were added."""
+    not, so a normal map re-imported from an .obj/.mtl rendered perfectly smooth. VTK's filter takes triangles only and
+    logged "only supports triangles, triangulate first" on a quad OBJ even after vtkTriangleFilter, so the mesh is first
+    turned into plain triangles here and, if the filter still fails, the tangents are worked out from the UVs directly.
+    Returns True when tangents were added."""
     try:
-        from vtkmodules.vtkFiltersCore import vtkPolyDataNormals, vtkPolyDataTangents, vtkTriangleFilter
+        from vtkmodules.vtkFiltersCore import vtkPolyDataNormals, vtkPolyDataTangents
         m = a.GetMapper()
         ds = _mapper_data(m)
         if ds is None or not isinstance(ds, vtkPolyData) or ds.GetNumberOfPoints() == 0:
@@ -1577,20 +1649,37 @@ def ensure_tangents(a) -> bool:
         pd = ds.GetPointData()
         if pd.GetTangents() is not None or pd.GetTCoords() is None:
             return False
-        tri = vtkTriangleFilter()
-        tri.SetInputData(ds)
-        src = tri
+        mesh = _triangle_mesh(ds)
+        if mesh.GetNumberOfCells() == 0:
+            return False
         if pd.GetNormals() is None:
             nrm = vtkPolyDataNormals()
-            nrm.SetInputConnection(tri.GetOutputPort())
+            nrm.SetInputData(mesh)
             nrm.SplittingOff()
-            src = nrm
-        tan = vtkPolyDataTangents()
-        tan.SetInputConnection(src.GetOutputPort())
-        tan.Update()
+            nrm.Update()
+            mesh = nrm.GetOutput()
         out = vtkPolyData()
-        out.ShallowCopy(tan.GetOutput())
+        try:
+            tan = vtkPolyDataTangents()
+            tan.SetInputData(mesh)
+            tan.Update()
+            out.ShallowCopy(tan.GetOutput())
+        except Exception:
+            out = vtkPolyData()
         if out.GetNumberOfPoints() != ds.GetNumberOfPoints() or out.GetPointData().GetTangents() is None:
+            out = vtkPolyData()                                   # the filter refused: work them out from the UVs
+            out.ShallowCopy(mesh)
+            cells = out.GetPolys()
+            tris = np.asarray(numpy_support.vtk_to_numpy(cells.GetConnectivityArray()), np.int64).reshape(-1, 3)
+            nm = out.GetPointData().GetNormals()
+            arr = numpy_tangents(numpy_support.vtk_to_numpy(out.GetPoints().GetData()),
+                                 numpy_support.vtk_to_numpy(out.GetPointData().GetTCoords()), tris,
+                                 numpy_support.vtk_to_numpy(nm) if nm is not None else None)
+            vt = numpy_support.numpy_to_vtk(arr, deep=True)
+            vt.SetName("Tangents")
+            out.GetPointData().SetTangents(vt)
+            a._tangents_numpy = True
+        if out.GetNumberOfPoints() != ds.GetNumberOfPoints():
             return False
         m.SetInputData(out)
         a._tangents_made = True
@@ -2015,6 +2104,8 @@ def _import_actors(path: str, ext: str) -> list:
             if ext in (".gltf", ".glb"):
                 mark_uv_v_down(ds)
             _phongify(a)
+            if ext == ".obj":
+                tame_obj_lighting(a)
             prim = match_primitive(a.GetProperty().GetColor(), gprims, fi, a._faces) if gprims else None
             if prim is not None:
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction

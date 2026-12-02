@@ -649,7 +649,7 @@ python main.py render --help
 
 Any file whose thumbnail can't be generated keeps the generic cube icon. Thumbnails are skipped outright for `.blend`, motion-capture and the closed formats, and for files over 200 MB (change with the `GLEEK_THUMB_MAX_MB` environment variable).
 
-**OBJ and its `.mtl`.** The colour (`map_Kd`), normal (`map_Bump` / `norm`), roughness, metallic, emissive and occlusion maps named in the `.mtl` are read, including texture folders with spaces in their names. Normal maps need tangents, which are generated for you. Parts of an OBJ that have no texture coordinates are still shown (a plain importer would drop them).
+**OBJ and its `.mtl`.** The colour (`map_Kd`), normal (`map_Bump` / `norm`), roughness, metallic, emissive and occlusion maps named in the `.mtl` are read, including texture folders with spaces in their names. Normal maps need tangents, which are generated for you. Parts of an OBJ that have no texture coordinates are still shown (a plain importer would drop them). **Lighting:** an OBJ part is lit with the same strengths as a glTF part (ambient 0.15, specular 0.2), keeping the `.mtl`'s colours (`Ka`, `Kd`, `Ks`). A highlight width `Ns` below 1 (many exporters write 0, which never fades) is raised to 1, and a real `Ns` is kept; before this an OBJ could look washed out beside the same model as a GLB. Normal maps work on quad meshes too: the mesh is turned into triangles first and, if VTK's tangent filter still refuses it, the tangents are worked out from the UVs. `diag_obj.bat model.obj model.glb` prints the lighting numbers each ends up with.
 
 ## Building the Windows .exe
 

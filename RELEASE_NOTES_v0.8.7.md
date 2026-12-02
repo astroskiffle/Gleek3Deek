@@ -8,4 +8,6 @@
 ## Changed
 
 ## Fixed
+- **OBJ models no longer look washed out beside the same GLB.** vtkOBJImporter left ambient and specular at full strength and often takes a highlight width of 0 from the `.mtl` (`Ns 0`), which never fades and laid a constant grey veil over everything lit. OBJ parts now get the glTF strengths (ambient 0.15, specular 0.2), keep the `.mtl` colours, and a highlight width below 1 becomes 1.
+- **Normal maps on quad OBJ files.** VTK's tangent filter refused a quad mesh ("only supports triangles") and the map was dropped. The mesh is now turned into triangles first, and if the filter still fails the tangents are worked out from the UVs.
 - **Generate UVs (xatlas): layouts are no longer stretched.** xatlas packs into a rectangle that is rarely square (a cube came back 2251 × 1525) and returns the UVs divided by its width and height separately, so every shape was stretched by that ratio when used on a square texture (a cube's square faces read as stretch 1.48 in the heatmap). The UVs are now scaled by the longer side, so shapes stay true and the shorter side keeps an empty strip.
