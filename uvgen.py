@@ -244,6 +244,20 @@ def _orient_charts(new_idx, uvs):
     return out
 
 
+def square_uvs(uvs, w: float, h: float):
+    """UVs for a square texture from what xatlas returned for its w x h atlas. xatlas packs into a rectangle that is
+    rarely square (a cube came back 2251 x 1525) and the Python package returns UVs divided by the width and the height
+    separately, so using them as they are stretches every shape by w/h. Go back to pixels and divide both axes by the
+    longer side: shapes stay true and the shorter side is left with an empty strip. UVs already in pixels (some builds)
+    are only divided by the longer side."""
+    uvs = np.asarray(uvs, np.float64)
+    if not uvs.size or w <= 0 or h <= 0:
+        return uvs
+    if uvs.max() > 1.0001:
+        return uvs / max(w, h)
+    return uvs * np.array([w, h]) / max(w, h)
+
+
 def xatlas_unwrap(points, tris, size: int = 2048, padding: int = 4, cancel=None):
     p = np.asarray(points, np.float64)
     weld = weld_ids(p)
@@ -259,8 +273,7 @@ def xatlas_unwrap(points, tris, size: int = 2048, padding: int = 4, cancel=None)
     if len(new_idx) != len(tris):
         raise UVGenError("xatlas changed the triangle count")
     w, h = res["width"], res["height"]
-    if uvs.size and uvs.max() > 1.0001 and w > 0 and h > 0:      # some builds return texel units
-        uvs = uvs / np.array([w, h])
+    uvs = square_uvs(uvs, w, h)
     if not np.array_equal(np.asarray(vmapping, np.int64)[new_idx], weld[tris]):
         raise UVGenError("xatlas reordered the triangles")
     uvs = _orient_charts(new_idx, uvs)
@@ -432,8 +445,7 @@ def _xatlas_atlas(items, size, padding, cancel):
         tg = t[good]
         if len(new_idx) != len(tg):
             raise UVGenError("xatlas changed the triangle count")
-        if uvs.size and uvs.max() > 1.0001 and w > 0 and h > 0:
-            uvs = uvs / np.array([w, h])
+        uvs = square_uvs(uvs, w, h)
         if not np.array_equal(np.asarray(vmapping, np.int64)[new_idx], welds[m][tg]):
             raise UVGenError("xatlas reordered the triangles")
         per.append((new_idx, _orient_charts(new_idx, uvs), 0))

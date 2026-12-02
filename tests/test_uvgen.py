@@ -354,3 +354,36 @@ def test_orient_charts_mirrors_clockwise_islands():
     area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
     assert (area > 0).all()
     assert out[3:, 0].min() == 0.5 and out[3:, 0].max() == 0.7
+
+
+def test_a_non_square_atlas_keeps_the_shape_of_the_surface():
+    # xatlas's Python package returns uv / [width, height]: a unit square drawn 200 x 100 px comes back as (1, 1) corners
+    px = np.array([[0, 0], [200, 0], [200, 100], [0, 100]], float)
+    out = uvgen.square_uvs(px / [200.0, 100.0], 200.0, 100.0)
+    assert np.allclose(out, px / 200.0)                                    # 2 : 1 stays 2 : 1, the short side keeps a gap
+    assert out.max() == 1.0 and out[:, 1].max() == 0.5
+    assert np.allclose(uvgen.square_uvs(px, 200.0, 100.0), px / 200.0)    # builds that return pixels
+    assert np.allclose(uvgen.square_uvs(px / 64.0, 0.0, 0.0), px / 64.0)  # no atlas size: left alone
+
+
+def test_the_generated_cube_has_no_stretch_even_from_a_non_square_atlas(monkeypatch):
+    # the cube's faces are squares; the stand-in atlas is 2 : 1, so only a correct conversion keeps stretch at 1
+    v, f = cube()
+    f = np.asarray(f)
+
+    def fake_run(meshes, size, padding, cancel=None):
+        pos, idx = meshes[0]
+        n = len(idx)
+        ni = np.arange(n * 3, dtype=np.int64).reshape(n, 3)
+        vmap = np.asarray(idx).reshape(-1)
+        uv = np.zeros((n * 3, 2))
+        for k in range(n):                                              # each triangle: its own right-angled corner, 1 unit legs
+            uv[3 * k:3 * k + 3] = [[0, 0], [1, 0], [0, 1]] if k % 2 == 0 else [[1, 1], [0, 1], [1, 0]]
+            uv[3 * k:3 * k + 3] += [(k // 2) * 1.5, 0]
+        w, h = 1.5 * (n // 2), 1.0                                      # a long thin atlas in pixels
+        return {"meshes": [(vmap, ni, uv / [w, h])], "width": w, "height": h, "charts": n // 2}
+    monkeypatch.setattr(uvgen, "run_xatlas", fake_run)
+    res = uvgen.generate_uvs(v, f, "xatlas", 256, 4)
+    from analysis import uv_metrics
+    m = uv_metrics(v[res["vmap"]], res["uv"], res["tris"])
+    assert np.allclose(m["stretch"], 1.0, atol=1e-6)
