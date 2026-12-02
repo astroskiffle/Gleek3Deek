@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QMenu, QProgressBar
 from formats import _cells, human_size
 from analysis import LOD_LEVELS, MESH_TESTS, UNITS, UV_HEAT_DEFAULTS, UV_HEAT_MODES, UV_ISLAND_TESTS, UV_ISLAND_MAX_TRIS, UV_TESTS, collect_textures, fmt_num, material_summary, texture_channel_rgb, texture_facts, texture_fingerprint, texture_to_array, unit_scale
 from panels_scene import PartsList, VIEW_CHANNELS
+from panels_widgets import CollapsibleSection, NoteLabel
 
 
 def _rgb_to_qimage(rgb: np.ndarray) -> QImage:
@@ -173,6 +174,8 @@ class MaterialsPanel(QWidget):
                                "automatically, so models open quickly. It runs in the background and can be cancelled.")
         self.uv_run.clicked.connect(lambda: viewer.uv_run_or_cancel())
         ul.addWidget(self.uv_run)
+        sec_gen = CollapsibleSection('Generate UVs and bake colours', 'uv_gen', viewer.settings, expanded=False)
+        gl = sec_gen.body_layout
         grow = QHBoxLayout()
         self.uv_gen = QPushButton("Generate UVs…")
         self.uv_gen.setToolTip("Make UVs for parts that have none (STL, PLY, scans, CAD). The result can be checked "
@@ -182,7 +185,7 @@ class MaterialsPanel(QWidget):
         self.uv_gen_revert.clicked.connect(lambda: viewer.uvgen_revert())
         grow.addWidget(self.uv_gen)
         grow.addWidget(self.uv_gen_revert)
-        ul.addLayout(grow)
+        gl.addLayout(grow)
         brow = QHBoxLayout()
         self.uv_bake = QPushButton("Bake colours to texture…")
         self.uv_bake.setToolTip("Paint the vertex colours onto the UV layout as a texture (parts with UVs and colours).")
@@ -191,10 +194,9 @@ class MaterialsPanel(QWidget):
         self.uv_bake_revert.clicked.connect(lambda: viewer.bake_revert())
         brow.addWidget(self.uv_bake)
         brow.addWidget(self.uv_bake_revert)
-        ul.addLayout(brow)
-        self.uv_gen_note = QLabel("")
-        self.uv_gen_note.setObjectName("barLabel")
-        self.uv_gen_note.setWordWrap(True)
+        gl.addLayout(brow)
+        ul.addWidget(sec_gen)
+        self.uv_gen_note = NoteLabel()
         ul.addWidget(self.uv_gen_note)
         self.uv_gen_bar = QProgressBar()
         self.uv_gen_bar.setTextVisible(False)
@@ -208,6 +210,8 @@ class MaterialsPanel(QWidget):
         self.uv_part_box.currentIndexChanged.connect(lambda i: viewer.set_uv_part(i - 1))
         prow.addWidget(self.uv_part_box, 1)
         ul.addLayout(prow)
+        sec_heat = CollapsibleSection('Heatmap', 'uv_heat', viewer.settings, expanded=True)
+        hl = sec_heat.body_layout
         hrow = QHBoxLayout()
         hrow.addWidget(QLabel("Heatmap"))
         self.uv_heat_box = QComboBox()
@@ -218,7 +222,7 @@ class MaterialsPanel(QWidget):
                                     "surface (1 = none; scale and rotation do not count).")
         self.uv_heat_box.currentIndexChanged.connect(lambda _i: viewer.set_uv_heat(self.uv_heat_box.currentData()))
         hrow.addWidget(self.uv_heat_box, 1)
-        ul.addLayout(hrow)
+        hl.addLayout(hrow)
         self.uv_spins = {}
         for key, label, lo, hi, step, tip in (
                 ("dens_low", "Density is too low below ×", 0.05, 0.95, 0.05, "Triangles with less than this share of the median density turn blue"),
@@ -235,12 +239,13 @@ class MaterialsPanel(QWidget):
             sp.valueChanged.connect(lambda val, k=key: viewer.set_uv_threshold(k, val))
             r.addStretch(1)
             r.addWidget(sp)
-            ul.addLayout(r)
+            hl.addLayout(r)
             self.uv_spins[key] = sp
-        self.uv_heat_stats = QLabel("")
-        self.uv_heat_stats.setObjectName("barLabel")
-        self.uv_heat_stats.setWordWrap(True)
-        ul.addWidget(self.uv_heat_stats)
+        self.uv_heat_stats = NoteLabel()
+        hl.addWidget(self.uv_heat_stats)
+        ul.addWidget(sec_heat)
+        sec_size = CollapsibleSection('Texture size estimate', 'uv_size', viewer.settings, expanded=True, tip='How big the texture map needs to be for the sharpness you want')
+        tl = sec_size.body_layout
         trow = QHBoxLayout()
         trow.addWidget(QLabel("Texture size for"))
         self.uv_target_sp = QDoubleSpinBox()
@@ -256,7 +261,7 @@ class MaterialsPanel(QWidget):
         self.uv_target_sp.valueChanged.connect(viewer.set_uv_target)
         trow.addStretch(1)
         trow.addWidget(self.uv_target_sp)
-        ul.addLayout(trow)
+        tl.addLayout(trow)
         vrow = QHBoxLayout()
         self.uv_view_res = QComboBox()
         for label, h in (("720p", 720), ("1080p", 1080), ("1440p", 1440), ("4K", 2160)):
@@ -276,16 +281,14 @@ class MaterialsPanel(QWidget):
         vrow.addWidget(self.uv_view_res)
         vrow.addWidget(self.uv_view_sharp, 1)
         vrow.addWidget(self.uv_view_btn)
-        ul.addLayout(vrow)
-        self.uv_view_note = QLabel("")
-        self.uv_view_note.setObjectName("barLabel")
-        self.uv_view_note.setWordWrap(True)
-        ul.addWidget(self.uv_view_note)
-        self.uv_need = QLabel("")
-        self.uv_need.setObjectName("barLabel")
-        self.uv_need.setWordWrap(True)
-        ul.addWidget(self.uv_need)
-        ul.addWidget(QLabel("Tests (they colour the model and the layout)"))
+        tl.addLayout(vrow)
+        self.uv_view_note = NoteLabel()
+        tl.addWidget(self.uv_view_note)
+        self.uv_need = NoteLabel()
+        tl.addWidget(self.uv_need)
+        ul.addWidget(sec_size)
+        sec_tests = CollapsibleSection('Tests (they colour the model and the layout)', 'uv_tests', viewer.settings, expanded=True)
+        sl = sec_tests.body_layout
         self.uv_checks, self.uv_count_labels = {}, {}
         for key, label, tip, col in UV_TESTS:
             row = QHBoxLayout()
@@ -301,8 +304,11 @@ class MaterialsPanel(QWidget):
             row.addWidget(sw)
             row.addWidget(cb, 1)
             row.addWidget(cnt)
-            ul.addLayout(row)
+            sl.addLayout(row)
             self.uv_checks[key], self.uv_count_labels[key] = cb, cnt
+        ul.addWidget(sec_tests)
+        sec_disp = CollapsibleSection('Layout display', 'uv_display', viewer.settings, expanded=False)
+        dl = sec_disp.body_layout
         self.uv_tex_cb = QCheckBox("Show the texture behind the layout")
         self.uv_tex_cb.setChecked(True)
         self.uv_tex_cb.toggled.connect(viewer.set_uv_backdrop)
@@ -314,10 +320,11 @@ class MaterialsPanel(QWidget):
         self.uv_wire_cb.toggled.connect(viewer.set_part_wire)
         self.uv_below_cb = QCheckBox("Put the layout below the model instead of beside it")
         self.uv_below_cb.toggled.connect(viewer.set_uv_below)
-        ul.addWidget(self.uv_tex_cb)
-        ul.addWidget(self.uv_tile_cb)
-        ul.addWidget(self.uv_wire_cb)
-        ul.addWidget(self.uv_below_cb)
+        dl.addWidget(self.uv_tex_cb)
+        dl.addWidget(self.uv_tile_cb)
+        dl.addWidget(self.uv_wire_cb)
+        dl.addWidget(self.uv_below_cb)
+        ul.addWidget(sec_disp)
         self.uv_note = QLabel("")
         self.uv_note.setObjectName("barLabel")
         self.uv_note.setWordWrap(True)
