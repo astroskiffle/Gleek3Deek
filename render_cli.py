@@ -230,10 +230,8 @@ def run(argv: list) -> int:
     os.makedirs(out_dir, exist_ok=True)
 
     # the viewer remembers things in QSettings; keep a throw-away copy so this mode never changes the user's settings
-    from PySide6.QtCore import QSettings
-    tmp = tempfile.mkdtemp(prefix="gleek_render_")
-    QSettings.setDefaultFormat(QSettings.IniFormat)
-    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tmp)
+    from settings_isolation import isolate_settings
+    isolate_settings("gleek_render_")
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QApplication

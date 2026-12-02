@@ -521,9 +521,9 @@ def run(argv: list) -> int:
     if args.update:
         os.makedirs(ref_dir, exist_ok=True)
 
-    from PySide6.QtCore import QSettings, Qt
-    QSettings.setDefaultFormat(QSettings.IniFormat)
-    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp(prefix="gleek_gpucheck_"))
+    from PySide6.QtCore import Qt
+    from settings_isolation import isolate_settings
+    settings_dir = isolate_settings("gleek_gpucheck_")
     from PySide6.QtWidgets import QApplication
     from formats import _log_size, _shader_error_since
     from viewer import Viewer
@@ -549,6 +549,7 @@ def run(argv: list) -> int:
         say("Graphics: " + "; ".join(x.strip() for x in gl if x.strip().startswith(("OpenGL renderer", "OpenGL vendor", "OpenGL version")))[:300])
     except Exception:
         pass
+    say(f"Settings: temporary and empty ({settings_dir}), so your own settings do not affect the pictures")
     say(f"References: {ref_dir}")
     say("")
     for n, what, setup, mode in CASES:

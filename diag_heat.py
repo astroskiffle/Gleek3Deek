@@ -32,9 +32,9 @@ def _nrep(sp):
 
 def main():
     path = sys.argv[1]
-    from PySide6.QtCore import QSettings, Qt
-    QSettings.setDefaultFormat(QSettings.IniFormat)
-    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp(prefix="gleek_diagheat_"))
+    from PySide6.QtCore import Qt
+    from settings_isolation import isolate_settings
+    settings_dir = isolate_settings("gleek_diagheat_")
     from PySide6.QtWidgets import QApplication
     import formats
     from gpucheck import _save_png, _to_array, _wait

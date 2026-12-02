@@ -1,0 +1,64 @@
+name: render check
+
+# Draws the GPU-check test scene in the real viewer with a software OpenGL (Mesa llvmpipe) on a virtual display and
+# compares every picture with the references in gpu_reference_ci/. These are made by this job itself, because the
+# pictures in gpu_reference/ come from a real graphics card and differ slightly.
+#
+# First run: there are no references yet, so the job makes them and uploads them as the "gpu_reference_ci" artifact.
+# Look at the pictures, unpack them into gpu_reference_ci/ in the repository and commit. After that every push is
+# compared against them. While it is new, a failure does not turn the whole run red (continue-on-error): once the
+# pictures are steady, remove that line to make it a gate.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    env:
+      QT_QPA_PLATFORM: xcb
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      MESA_GL_VERSION_OVERRIDE: "4.5"
+      MESA_GLSL_VERSION_OVERRIDE: "450"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System packages for Qt, OpenGL and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1 libdbus-1-3 libfontconfig1 libxrender1
+      - name: Python packages (versions are fixed so the pictures stay comparable)
+        run: python -m pip install PySide6==6.7.2 vtk==9.3.1 numpy
+      - name: Are there references yet?
+        id: refs
+        run: |
+          if ls gpu_reference_ci/*.png >/dev/null 2>&1; then echo "have=yes" >> "$GITHUB_OUTPUT"; else echo "have=no" >> "$GITHUB_OUTPUT"; fi
+      - name: Make the references (first run only)
+        if: steps.refs.outputs.have == 'no'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" python main.py gpucheck --update --ref gpu_reference_ci --out gpucheck_out
+          echo "::notice::No references in gpu_reference_ci/ yet. Download the gpu_reference_ci artifact, check the pictures and commit them."
+      - name: Compare with the references
+        if: steps.refs.outputs.have == 'yes'
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" python main.py gpucheck --ref gpu_reference_ci --out gpucheck_out
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpucheck_out
+          path: gpucheck_out
+          if-no-files-found: ignore
+      - name: Keep the new references
+        if: always() && steps.refs.outputs.have == 'no'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu_reference_ci
+          path: gpu_reference_ci
+          if-no-files-found: ignore

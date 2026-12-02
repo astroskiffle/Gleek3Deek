@@ -39,3 +39,10 @@ class _Stub(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 _stubbed = [r for r in ("vtkmodules", "PySide6") if _missing(r)]
 if _stubbed:
     sys.meta_path.insert(0, _Stub(_stubbed))
+
+if not _stubbed or "PySide6" not in _stubbed:      # real Qt: the tests must never read or change the user's own settings
+    try:
+        from settings_isolation import isolate_settings
+        isolate_settings("gleek_tests_")
+    except Exception:
+        pass

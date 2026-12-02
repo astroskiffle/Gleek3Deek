@@ -124,9 +124,9 @@ def run(argv: list) -> int:
         return 2
     os.makedirs(args.out, exist_ok=True)
 
-    from PySide6.QtCore import QSettings, Qt
-    QSettings.setDefaultFormat(QSettings.IniFormat)
-    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp(prefix="gleek_memcheck_"))
+    from PySide6.QtCore import Qt
+    from settings_isolation import isolate_settings
+    settings_dir = isolate_settings("gleek_memcheck_")
     from PySide6.QtWidgets import QApplication
     import gpucheck
     from formats import load_scene
