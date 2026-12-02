@@ -9,6 +9,7 @@
 - **Measure tool: size on the model and corner snapping.** A tick box in the Measure tab draws the model's X, Y and Z size on it (coloured lines with labels), and measure points can snap to the nearest triangle corner for exact vertex-to-vertex distances.
 - **Generate UVs shows how long it is taking.** The UV tab shows the time so far, a progress bar and, after a first run, a rough guess of the time left (a curve fitted to your earlier runs, because the time does not grow in step with the triangle count), because xatlas reports no progress itself.
 - **UV panel: texture size estimate.** Set a target (pixels per cm) in the UV tab and it works out the map size the chosen parts need, from their texel density and stretch: enough for most of the surface, enough for the thinnest 10%, what stretch costs, how much of the 0–1 square the triangles fill and, when the parts share one map, what that map delivers now.
+- **UV panel: texture target from the camera.** *Set from view* sets the target pixels per cm from the current view: choose the render height (720p to 4K) and 1 or 2 texels per pixel, orbit to the closest the object will come, and the target follows, so the size estimate answers "how big for this shot".
 
 ## Changed
 - **Parts tab: wireframe instead of a box.** Selected parts are drawn as an amber wireframe, not a bounding box, and clicking a part in the 3D view selects it in the Parts list (`Ctrl`+click adds to the selection).

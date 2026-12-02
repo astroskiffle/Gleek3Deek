@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt, QThreadPool
 from analysis import (_HEAT_STOPS, _STRETCH_STOPS, texture_channel_rgb, texture_to_array, uv_collect_part,
-    UV_COLOR_OK, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, uv_texture_need, UV_TESTS, unit_scale, weighted_median)
+    UV_COLOR_OK, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, uv_texture_need, UV_TESTS, unit_scale, weighted_median, nearest_depth, view_pixels_per_cm)
 from formats import _mapper_data
 from panels import _rgb_to_qimage
 from vtkmodules.util import numpy_support
@@ -211,6 +211,34 @@ class UvMixin:
             res["current_typ"] = res["weak_typ"] * cur / k
             res["current_low"] = res["weak_low"] * cur / k
         return res
+
+    def target_from_view(self, render_height: float, sharpness: float = 1.0) -> str:
+        """Set the texture target from the current camera: the pixels per cm the chosen parts cover at their closest
+        to the camera in a render `render_height` pixels tall. Returns a sentence for the tab."""
+        idx = [i for i in self._uv_selected() if i < len(self.actors) and self.actors[i].GetVisibility()]
+        if not idx:
+            return "There is no visible part to measure from."
+        cam = self.renderer.GetActiveCamera()
+        pos, fp = np.array(cam.GetPosition()), np.array(cam.GetFocalPoint())
+        fwd = fp - pos
+        n = float(np.linalg.norm(fwd))
+        if n <= 0:
+            return "The camera has no direction to measure from."
+        fwd = fwd / n
+        corners = []
+        for i in idx:
+            b = self.actors[i].GetBounds()
+            corners += [(x, y, z) for x in b[0:2] for y in b[2:4] for z in b[4:6]]
+        ortho = bool(cam.GetParallelProjection())
+        depth = nearest_depth(corners, pos, fwd)
+        ppc = view_pixels_per_cm(render_height, depth, cam.GetViewAngle(), unit_scale(self.unit_src, "cm"),
+                                 cam.GetParallelScale() if ortho else 0.0, sharpness)
+        if ppc <= 0:
+            return "The chosen parts are behind the camera: turn to face them and try again."
+        self.set_uv_target(min(ppc, 2000.0))
+        where = "in this view" if ortho else "at their closest to the camera in this view"
+        return (f"{ppc:.1f} px per cm {where}, for a render {int(render_height)} px tall"
+                f"{'' if sharpness == 1 else f' with {sharpness:g} texels per pixel'}.")
 
     def set_uv_target(self, value: float):
         self.uv_target = max(0.1, float(value))

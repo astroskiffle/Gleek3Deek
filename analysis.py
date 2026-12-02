@@ -1052,6 +1052,30 @@ def next_pow2(x: float, lo: int = 16) -> int:
     return n
 
 
+def view_pixels_per_cm(render_height: float, depth: float, fov_deg: float, cm_per_unit: float,
+                       ortho_scale: float = 0.0, sharpness: float = 1.0) -> float:
+    """Pixels per cm a surface covers in a render `render_height` pixels tall, times `sharpness` (texels wanted per
+    pixel). depth is the distance along the view from the camera in model units; fov_deg is the vertical view
+    angle. A parallel view (ortho_scale > 0, half the visible height in model units) has no distance effect.
+    0 when the numbers cannot give one."""
+    if render_height <= 0 or cm_per_unit <= 0 or sharpness <= 0:
+        return 0.0
+    if ortho_scale > 0:
+        visible = 2.0 * ortho_scale
+    else:
+        if depth <= 0 or not 0.0 < fov_deg < 180.0:
+            return 0.0
+        visible = 2.0 * depth * float(np.tan(np.radians(fov_deg) / 2.0))
+    return float(render_height) / (visible * cm_per_unit) * float(sharpness)
+
+
+def nearest_depth(corners, cam_pos, view_dir) -> float:
+    """Smallest distance along the view direction to any of the points (0 or less when all are behind the camera)."""
+    d = (np.asarray(corners, float) - np.asarray(cam_pos, float)) @ np.asarray(view_dir, float)
+    d = d[d > 0]
+    return float(d.min()) if len(d) else 0.0
+
+
 def uv_texture_need(metrics: list, target: float, worst_share: float = 0.9):
     """Texture size needed to give every part of the surface `target` pixels per model unit, from uv_metrics()
     results. A stretched triangle is only as sharp as its weaker direction, so that is what counts.

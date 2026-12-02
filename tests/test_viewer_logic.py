@@ -1007,3 +1007,39 @@ def test_viewer_estimate_uses_units_and_the_existing_map():
     assert v.uv_texture_estimate() is None
     v.set_uv_target(0.0)
     assert v.uv_target == 0.1
+
+
+def test_view_density_from_the_camera():
+    from analysis import nearest_depth, view_pixels_per_cm
+    # 90 degree view: the visible height equals twice the distance. 1 m away = 200 cm tall, so 1080 px / 200 cm
+    assert view_pixels_per_cm(1080, 1.0, 90.0, 100.0) == pytest.approx(5.4)
+    assert view_pixels_per_cm(1080, 1.0, 90.0, 100.0, sharpness=2.0) == pytest.approx(10.8)
+    assert view_pixels_per_cm(2160, 1.0, 90.0, 100.0) == pytest.approx(10.8)               # 4K needs twice the 1080p figure
+    assert view_pixels_per_cm(1080, 2.0, 90.0, 100.0) == pytest.approx(2.7)                # twice as far, half as much
+    assert view_pixels_per_cm(1080, 5.0, 90.0, 100.0, ortho_scale=0.5) == pytest.approx(10.8)   # parallel: distance is ignored
+    assert view_pixels_per_cm(1080, 0.0, 60.0, 100.0) == 0.0 and view_pixels_per_cm(0, 1.0, 60.0, 100.0) == 0.0
+    box = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (4, 6)]
+    assert nearest_depth(box, (0, 0, 0), (0, 0, 1)) == 4.0
+    assert nearest_depth(box, (0, 0, 0), (0, 0, -1)) == 0.0                                # all behind the camera
+
+
+@needs_stubs
+def test_target_from_view_sets_the_target_and_reports_problems():
+    v = make_viewer("Y")
+    v.unit_src, v._uv_ready, v.uv_parts = "m", True, []
+    v._uv_data = [{"m": _metrics(0.01)}]
+    act = MagicMock()
+    act.GetVisibility.return_value = True
+    act.GetBounds.return_value = (-1, 1, -1, 1, 1, 3)                  # nearest face 1 m ahead
+    v.actors = [act]
+    cam = MagicMock()
+    cam.GetPosition.return_value, cam.GetFocalPoint.return_value = (0, 0, 0), (0, 0, 5)
+    cam.GetViewAngle.return_value, cam.GetParallelProjection.return_value = 90.0, False
+    v.renderer.GetActiveCamera.return_value = cam
+    text = v.target_from_view(1080, 1.0)
+    assert v.uv_target == pytest.approx(5.4) and "5.4 px per cm" in text and "1080" in text
+    cam.GetPosition.return_value = (0, 0, 10)                          # now the camera is behind everything
+    cam.GetFocalPoint.return_value = (0, 0, 20)
+    assert "behind" in v.target_from_view(1080, 1.0)
+    act.GetVisibility.return_value = False
+    assert "no visible part" in v.target_from_view(1080, 1.0)

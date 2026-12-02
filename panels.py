@@ -704,7 +704,7 @@ class MaterialsPanel(QWidget):
         trow = QHBoxLayout()
         trow.addWidget(QLabel("Texture size for"))
         self.uv_target_sp = QDoubleSpinBox()
-        self.uv_target_sp.setRange(0.1, 500.0)
+        self.uv_target_sp.setRange(0.1, 2000.0)
         self.uv_target_sp.setDecimals(1)
         self.uv_target_sp.setSingleStep(1.0)
         self.uv_target_sp.setSuffix(" px per cm")
@@ -717,6 +717,30 @@ class MaterialsPanel(QWidget):
         trow.addStretch(1)
         trow.addWidget(self.uv_target_sp)
         ul.addLayout(trow)
+        vrow = QHBoxLayout()
+        self.uv_view_res = QComboBox()
+        for label, h in (("720p", 720), ("1080p", 1080), ("1440p", 1440), ("4K", 2160)):
+            self.uv_view_res.addItem(label, h)
+        self.uv_view_res.setCurrentIndex(1)
+        self.uv_view_res.setToolTip("The height of the final render, in pixels (not your monitor).")
+        self.uv_view_sharp = QComboBox()
+        self.uv_view_sharp.addItem("1 texel per pixel", 1.0)
+        self.uv_view_sharp.addItem("2 texels per pixel (sharper)", 2.0)
+        self.uv_view_sharp.setToolTip("1 is enough when the camera never gets closer than this view; 2 leaves room "
+                                      "for close-ups, cropping and a sharper look.")
+        self.uv_view_btn = QPushButton("Set from view")
+        self.uv_view_btn.setToolTip("Orbit to the closest the object will come to the camera in your final render, "
+                                    "then press this: the target above is set to the pixels per cm the chosen parts "
+                                    "cover at their closest point in this view. It is a snapshot, not live.")
+        self.uv_view_btn.clicked.connect(self._uv_target_from_view)
+        vrow.addWidget(self.uv_view_res)
+        vrow.addWidget(self.uv_view_sharp, 1)
+        vrow.addWidget(self.uv_view_btn)
+        ul.addLayout(vrow)
+        self.uv_view_note = QLabel("")
+        self.uv_view_note.setObjectName("barLabel")
+        self.uv_view_note.setWordWrap(True)
+        ul.addWidget(self.uv_view_note)
         self.uv_need = QLabel("")
         self.uv_need.setObjectName("barLabel")
         self.uv_need.setWordWrap(True)
@@ -1065,6 +1089,10 @@ class MaterialsPanel(QWidget):
             self.uv_gen_bar.setRange(0, 100)
             self.uv_gen_bar.setValue(int(round(frac * 100)))
         self.uv_gen_bar.show()
+
+    def _uv_target_from_view(self):
+        self.uv_view_note.setText(self.viewer.target_from_view(float(self.uv_view_res.currentData()),
+                                                               float(self.uv_view_sharp.currentData())))
 
     def _uv_sync(self):
         v = self.viewer
