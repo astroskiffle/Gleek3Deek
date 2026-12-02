@@ -6,6 +6,7 @@
 - **Measure tool: drag the points.** The placed points can be dragged over the surface to correct them, and the distances and angle update as you move, so there is no need to clear and start again.
 - **Measure tool: readouts always visible.** The markers, lines and distance labels are drawn over the model, so the object no longer hides them.
 - **UV layout zooms to the chosen parts.** Choosing one or more parts in the UV tab fits the layout view to just their UVs.
+- **Measure tool: size on the model and corner snapping.** A tick box in the Measure tab draws the model's X, Y and Z size on it (coloured lines with labels), and measure points can snap to the nearest triangle corner for exact vertex-to-vertex distances.
 
 ## Changed
 - **Parts tab: wireframe instead of a box.** Selected parts are drawn as an amber wireframe, not a bounding box, and clicking a part in the 3D view selects it in the Parts list (`Ctrl`+click adds to the selection).

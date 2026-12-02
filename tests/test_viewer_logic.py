@@ -836,3 +836,52 @@ def test_the_tight_uv_fit_copes_with_empty_flat_and_wild_parts():
     assert (hi - lo).min() >= 0.02                                           # still a usable span
     lo, hi = uv_tight_bounds([np.array([[-500.0, 0.0], [900.0, 1.0]])])
     assert lo[0] >= -9 and hi[0] <= 9                                        # clipped like the rest of the view
+
+
+# ---------- size drawn on the model, and snapping ---------------------------------------------------------------
+def test_the_size_labels_give_each_extent_in_the_display_unit_from_the_lowest_corner():
+    from viewer_measure import dim_labels
+    out = dim_labels((1.0, 2.0, 3.0), (3.0, 2.5, 4.0), 10.0, "cm")
+    assert [o[0] for o in out] == ["X", "Y", "Z"]
+    assert out[0][1] == "X 20.000 cm" and out[1][1] == "Y 5.000 cm" and out[2][1] == "Z 10.000 cm"      # the same number format as the readouts
+    assert np.allclose(out[0][2], [1, 2, 3]) and np.allclose(out[0][3], [3, 2, 3])      # along X from the lowest corner
+    assert np.allclose(out[2][3], [1, 2, 4])
+    assert len({o[4] for o in out}) == 3                                                # one colour per axis
+
+
+def test_a_flat_model_has_no_line_for_the_axis_it_has_no_size_in():
+    from viewer_measure import dim_labels
+    out = dim_labels((0, 0, 0), (2.0, 0.0, 1.0), 1.0, "m")
+    assert [o[0] for o in out] == ["X", "Z"]
+
+
+@needs_stubs
+def test_the_size_overlay_is_drawn_on_the_overlay_layer_and_removed_when_switched_off():
+    v = make_viewer("Y")
+    v.rw = MagicMock()
+    v.vtk_widget = MagicMock()
+    v.settings = MagicMock()
+    v.measure_changed = MagicMock()
+    a = MagicMock()
+    a.GetVisibility.return_value = True
+    a.GetBounds.return_value = (0.0, 2.0, 0.0, 1.0, 0.0, 3.0)
+    v.actors = [a]
+    v._ann_ren = MagicMock()
+    v.show_dims = False
+    v._dim_props = []
+    v.unit_src = v.unit_disp = "m"
+    v.set_show_dims(True)
+    assert v.show_dims is True and v._dim_props                                          # lines (and labels) were made
+    assert v._ann_ren.AddActor.call_count == len(v._dim_props)
+    n = len(v._dim_props)
+    v.set_show_dims(False)
+    assert v._dim_props == [] and v._ann_ren.RemoveViewProp.call_count == n
+
+
+@needs_stubs
+def test_snapping_is_a_remembered_switch():
+    v = make_viewer("Y")
+    v.settings = MagicMock()
+    v.set_measure_snap(False)
+    assert v.measure_snap is False
+    v.settings.setValue.assert_called_with("measure_snap", "false")

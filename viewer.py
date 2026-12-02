@@ -157,6 +157,9 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._meas_press = None
         self._meas_drag = None                     # index of the placed point being dragged
         self._meas_hover = False
+        self.measure_snap = str(self.settings.value("measure_snap", "true")).lower() in ("1", "true")   # clicks snap to a nearby corner
+        self.show_dims = str(self.settings.value("show_dims", "false")).lower() in ("1", "true")      # X, Y, Z size drawn on the model
+        self._dim_props: list = []
         self._ann_ren = None                       # overlay renderer for the measure markers (made when first needed)
         self.section_on = False
         self.section_axis = 2
@@ -299,6 +302,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
     def clear_scene(self):
         self._lod_reset()
         self._measure_clear(render=False)
+        self._dims_clear()
         self._section_clear()
         self._measure_result = None
         self._uv_stop()
@@ -364,6 +368,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.uv_refresh()
         if self.section_on:
             self._section_apply()
+        self._dims_rebuild(render=False)
         self.measure_changed.emit()
         if self._materials_panel is not None and self._materials_panel.isVisible():
             self._materials_panel.refresh()

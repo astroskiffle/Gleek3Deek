@@ -787,10 +787,18 @@ class MaterialsPanel(QWidget):
         self.ms_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
         sl.addWidget(self.ms_result)
 
+        self.ms_dims = QCheckBox("Show the size (X, Y, Z) on the model")
+        self.ms_dims.setChecked(bool(getattr(viewer, "show_dims", False)))
+        self.ms_dims.toggled.connect(viewer.set_show_dims)
+        sl.addWidget(self.ms_dims)
         sl.addWidget(QLabel("Measure between points"))
         self.ms_mode = QCheckBox("Measure mode  (Shift+R): click 2 or 3 points on the model")
         self.ms_mode.toggled.connect(viewer.set_measure_mode)
         sl.addWidget(self.ms_mode)
+        self.ms_snap = QCheckBox("Snap to the nearest corner of the triangle when close")
+        self.ms_snap.setChecked(bool(getattr(viewer, "measure_snap", True)))
+        self.ms_snap.toggled.connect(viewer.set_measure_snap)
+        sl.addWidget(self.ms_snap)
         self.ms_clear = QPushButton("Clear points")
         self.ms_clear.clicked.connect(lambda: viewer.measure_clear_points())
         sl.addWidget(self.ms_clear)
@@ -1139,7 +1147,8 @@ class MaterialsPanel(QWidget):
             w.blockSignals(True)
             w.setCurrentIndex(max(0, w.findData(val)))
             w.blockSignals(False)
-        for w, val in ((self.ms_mode, v.measure_on), (self.sec_on, v.section_on)):
+        for w, val in ((self.ms_mode, v.measure_on), (self.sec_on, v.section_on),
+                       (self.ms_dims, v.show_dims), (self.ms_snap, v.measure_snap)):
             w.blockSignals(True)
             w.setChecked(bool(val))
             w.blockSignals(False)

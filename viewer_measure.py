@@ -7,6 +7,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
 from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts
 from formats import _mapper_data
+from vtkmodules.vtkCommonCore import vtkIdList
 from vtkmodules.vtkCommonDataModel import vtkPlane
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersCore import vtkCutter
@@ -24,6 +25,24 @@ def nearest_marker(disp, x: float, y: float, radius: float = 12.0) -> int:
         if d <= best_d:
             best, best_d = i, d
     return best
+
+
+SNAP_PX = 14.0                                           # how close (screen pixels) a corner must be for a click to snap to it
+DIM_COLOURS = {"X": (1.0, 0.38, 0.38), "Y": (0.45, 0.9, 0.45), "Z": (0.45, 0.62, 1.0)}
+
+
+def dim_labels(lo, hi, k: float, unit: str) -> list:
+    """The size of the box lo..hi as three dimension lines from its lowest corner: [(axis, text, p0, p1, colour)]."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    out = []
+    for i, ax in enumerate("XYZ"):
+        span = float(hi[i] - lo[i])
+        if span <= 0.0:
+            continue
+        p1 = lo.copy()
+        p1[i] = hi[i]
+        out.append((ax, f"{ax} {fmt_num(span * k)} {unit}", lo.copy(), p1, DIM_COLOURS[ax]))
+    return out
 
 
 class MeasureMixin:
@@ -53,10 +72,11 @@ class MeasureMixin:
             self.unit_disp = disp
             self.settings.setValue("measure_disp", disp)
         self._measure_rebuild()
+        self._dims_rebuild()
         self.measure_changed.emit()
 
     def _annot_visible(self, on: bool):
-        for pr in self._meas_props:
+        for pr in list(self._meas_props) + list(getattr(self, "_dim_props", [])):
             pr.SetVisibility(bool(on))
         for _a, _tr, cut in self._sec_items:
             cut.SetVisibility(bool(on) and bool(_a.GetVisibility()))
@@ -79,8 +99,38 @@ class MeasureMixin:
             return
         self.set_measure_mode(not self.measure_on)
 
+    def _world_to_view(self, q):
+        """A world point as view pixels (x from the left, y from the top), the units of the mouse positions."""
+        dpr = self.vtk_widget.devicePixelRatioF()
+        _w, h = self._view_px()
+        self.renderer.SetWorldPoint(float(q[0]), float(q[1]), float(q[2]), 1.0)
+        self.renderer.WorldToDisplay()
+        dx, dy, _dz = self.renderer.GetDisplayPoint()
+        return (dx / dpr, (h - dy) / dpr)
+
+    def _snap_corner(self, pk, x: float, y: float):
+        """The corner of the picked triangle nearest the cursor, when it is within SNAP_PX pixels, else None."""
+        try:
+            actor = pk.GetActor()
+            pd = _mapper_data(actor.GetMapper())
+            ids = vtkIdList()
+            pd.GetCellPoints(pk.GetCellId(), ids)
+            actor.ComputeMatrix()
+            mat = actor.GetMatrix()
+            pts = pd.GetPoints()
+            world = []
+            for j in range(ids.GetNumberOfIds()):
+                p = pts.GetPoint(ids.GetId(j))
+                w = mat.MultiplyPoint((p[0], p[1], p[2], 1.0))
+                world.append(np.array(w[:3], float))
+            j = nearest_marker([self._world_to_view(q) for q in world], x, y, SNAP_PX)
+            return world[j] if j >= 0 else None
+        except Exception:
+            return None
+
     def _surface_point(self, x: float, y: float):
-        """World point on the visible model under the view position (x, y), or None."""
+        """World point on the visible model under the view position (x, y), or None. With snapping on, a corner of
+        the triangle under the cursor wins when it is close enough on screen."""
         vis = [a for a in self.actors if a.GetVisibility()]
         if not vis:
             return None
@@ -95,6 +145,10 @@ class MeasureMixin:
             ok = pk.Pick(x * dpr, h - y * dpr, 0, self.renderer)
             if not ok or pk.GetCellId() < 0:
                 return None
+            if self.measure_snap:
+                corner = self._snap_corner(pk, x, y)
+                if corner is not None:
+                    return corner
             return np.array(pk.GetPickPosition(), float)
         except Exception:
             return None
@@ -113,16 +167,8 @@ class MeasureMixin:
         self.measure_changed.emit()
 
     def _marker_display(self) -> list:
-        """The placed points as view pixels (x from the left, y from the top) for hit-testing."""
-        dpr = self.vtk_widget.devicePixelRatioF()
-        _w, h = self._view_px()
-        out = []
-        for q in self._meas_pts:
-            self.renderer.SetWorldPoint(float(q[0]), float(q[1]), float(q[2]), 1.0)
-            self.renderer.WorldToDisplay()
-            dx, dy, _dz = self.renderer.GetDisplayPoint()
-            out.append((dx / dpr, (h - dy) / dpr))
-        return out
+        """The placed points as view pixels for hit-testing."""
+        return [self._world_to_view(q) for q in self._meas_pts]
 
     def _measure_hit(self, x: float, y: float) -> int:
         """Which placed point (if any) is under the view position (x, y)."""
@@ -174,6 +220,64 @@ class MeasureMixin:
                 else:
                     self.vtk_widget.unsetCursor()
         return False
+
+    def set_measure_snap(self, on: bool):
+        self.measure_snap = bool(on)
+        self.settings.setValue("measure_snap", "true" if on else "false")
+
+    # the size of the model drawn on it: X, Y and Z dimension lines from the lowest corner of its box
+    def _dims_clear(self):
+        ann = getattr(self, "_ann_ren", None) or self.renderer
+        for pr in getattr(self, "_dim_props", []):
+            ann.RemoveViewProp(pr)
+        self._dim_props = []
+
+    def _dims_rebuild(self, render: bool = True):
+        if not self.show_dims and not getattr(self, "_dim_props", None):
+            return
+        self._dims_clear()
+        if self.show_dims and self.actors:
+            ann = self._annotation_renderer()
+            lo, hi = self._model_bounds()
+            k = unit_scale(self.unit_src, self.unit_disp)
+            for _ax, text, p0, p1, col in dim_labels(lo, hi, k, self.unit_disp):
+                ls = vtkLineSource()
+                ls.SetPoint1(*p0)
+                ls.SetPoint2(*p1)
+                m = vtkPolyDataMapper()
+                m.SetInputConnection(ls.GetOutputPort())
+                a = vtkActor()
+                a.SetMapper(m)
+                a.GetProperty().SetColor(*col)
+                a.GetProperty().SetLineWidth(2.5)
+                a.GetProperty().LightingOff()
+                a.PickableOff()
+                ann.AddActor(a)
+                self._dim_props.append(a)
+                if vtkBillboardTextActor3D is not None:
+                    try:
+                        t = vtkBillboardTextActor3D()
+                        t.SetInput(text)
+                        t.SetPosition(*((p0 + p1) / 2.0))
+                        tp = t.GetTextProperty()
+                        tp.SetFontSize(18)
+                        tp.SetBold(True)
+                        tp.SetColor(*col)
+                        tp.SetBackgroundColor(0.0, 0.0, 0.0)
+                        tp.SetBackgroundOpacity(0.55)
+                        t.PickableOff()
+                        ann.AddActor(t)
+                        self._dim_props.append(t)
+                    except Exception:
+                        pass
+        if render and self.actors:
+            self.rw.Render()
+
+    def set_show_dims(self, on: bool):
+        self.show_dims = bool(on)
+        self.settings.setValue("show_dims", "true" if on else "false")
+        self._dims_rebuild()
+        self.measure_changed.emit()
 
     def measure_readout(self):
         """Raw numbers (model units) for the picked points, or None."""
