@@ -6,7 +6,7 @@ import copy
 import json
 
 from formats import cutout_attach
-from viewer_helpers import EMISSIVE_STRENGTHS
+from viewer_helpers import BLOOM_SIZES, BLOOM_STRENGTHS, EMISSIVE_STRENGTHS
 
 
 class CompareMixin:
@@ -23,7 +23,8 @@ class CompareMixin:
         return (src.mode, src.matcap_idx, custom, json.dumps(src.env, sort_keys=True, default=str), src.bg_idx,
                 str(src.settings.value("bg_custom", "")), src.grid_on, src.edges_on, src.axes_on, src.transparent,
                 round(float(src.fov), 3), bool(cam.GetParallelProjection()), bool(src.info_on),
-                bool(src.emissive_on), round(float(src.emissive_strength), 3), bool(src.vertex_tint), bool(src.ao_map_on))
+                bool(src.emissive_on), round(float(src.emissive_strength), 3), bool(src.vertex_tint), bool(src.ao_map_on),
+                bool(src.bloom_on), round(float(src.bloom_strength), 3), round(float(src.bloom_size), 3))
 
     def follow(self, src, force: bool = False):
         """Copy how `src` is shown (shading, MatCap, environment, background, grid, edges, transparency, lens) onto
@@ -62,6 +63,16 @@ class CompareMixin:
                 ea.setChecked(any(abs(k - self.emissive_strength) < 1e-6 and ea.text() == name
                                   for name, k in EMISSIVE_STRENGTHS))
                 ea.blockSignals(False)
+        if (bool(self.bloom_on), self.bloom_strength, self.bloom_size) != (bool(src.bloom_on), src.bloom_strength, src.bloom_size):
+            self.bloom_on, self.bloom_strength, self.bloom_size = bool(src.bloom_on), float(src.bloom_strength), float(src.bloom_size)
+            self.act_bloom.blockSignals(True)
+            self.act_bloom.setChecked(self.bloom_on)             # the halo follows the first pane (it shows once the view rests)
+            self.act_bloom.blockSignals(False)
+            for menu, table, cur in ((self.m_bloom_strength, BLOOM_STRENGTHS, self.bloom_strength), (self.m_bloom_size, BLOOM_SIZES, self.bloom_size)):
+                for ba in menu.actions():
+                    ba.blockSignals(True)
+                    ba.setChecked(any(abs(k - cur) < 1e-6 and ba.text() == name for name, k in table))
+                    ba.blockSignals(False)
         self.custom, self._custom_parts = src.custom, src._custom_parts
         self.matcap_idx = src.matcap_idx
         self.env = copy.deepcopy(src.env)

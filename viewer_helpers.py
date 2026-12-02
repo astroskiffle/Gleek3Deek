@@ -126,6 +126,8 @@ CUSTOM_BG = len(BACKGROUNDS)
 
 
 ORBIT_SPEEDS = [("Slow", 12.0), ("Medium", 30.0), ("Fast", 60.0)]   # degrees per second
+BLOOM_STRENGTHS = [("Soft", 0.8), ("Normal", 1.5), ("Strong", 2.5)]            # how bright the halo is
+BLOOM_SIZES = [("Small", 0.02), ("Medium", 0.04), ("Large", 0.07)]            # halo radius as a share of the picture height
 EMISSIVE_STRENGTHS = [("Half", 0.5), ("Normal", 1.0), ("Double", 2.0), ("Four times", 4.0)]   # glow added to the lit look
 
 

@@ -37,6 +37,7 @@ from viewer_widgets import ExportTask, Overlay, UVLayoutView
 from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and others import them from here)
 from viewer_hud import HudMixin
 from viewer_shading import ShadingMixin
+from viewer_bloom import BloomMixin
 from viewer_compare import CompareMixin
 from viewer_split import SplitMixin
 from viewer_camera import CameraMixin
@@ -55,7 +56,7 @@ from viewer_capture import CaptureMixin
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, ShadingMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -218,6 +219,9 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
         self.emissive_on = str(self.settings.value("emissive_on", "true")).lower() in ("1", "true")
         self.emissive_strength = _setting_float(self.settings, "emissive_strength", 1.0)
+        self.bloom_on = str(self.settings.value("bloom_on", "false")).lower() in ("1", "true")
+        self.bloom_strength = _setting_float(self.settings, "bloom_strength", 1.5)
+        self.bloom_size = _setting_float(self.settings, "bloom_size", 0.04)
         self.vertex_tint = str(self.settings.value("vertex_tint", "false")).lower() in ("1", "true")
         self.ao_map_on = str(self.settings.value("ao_map_on", "true")).lower() in ("1", "true")
         self._aomap_broken = False                                                  # the GPU rejected the occlusion-map shader
@@ -262,6 +266,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.iren.Initialize()
         self.renderer.GetActiveCamera().SetViewAngle(self.fov)
 
+        self._bloom_init()
         self._orbit_timer = QTimer(self)
         self._orbit_timer.timeout.connect(self._orbit_tick)
 

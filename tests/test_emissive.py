@@ -250,7 +250,8 @@ def test_the_compare_pane_notices_a_change_of_emissive_glow_or_strength():
         return types.SimpleNamespace(
             renderer=types.SimpleNamespace(GetActiveCamera=lambda: Cam()), custom={}, mode="surface", matcap_idx=0, env={},
             bg_idx=0, settings=types.SimpleNamespace(value=lambda *a: ""), grid_on=False, edges_on=False, axes_on=False,
-            transparent=True, fov=30.0, info_on=False, emissive_on=on, emissive_strength=k, vertex_tint=False, ao_map_on=True)
+            transparent=True, fov=30.0, info_on=False, emissive_on=on, emissive_strength=k, vertex_tint=False, ao_map_on=True,
+            bloom_on=False, bloom_strength=1.5, bloom_size=0.04)
 
     base = CompareMixin._look_key(src(True, 1.0))
     assert CompareMixin._look_key(src(False, 1.0)) != base

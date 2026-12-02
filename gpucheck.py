@@ -261,6 +261,25 @@ def _emissive_view(v, channel=False, preset=None):
         raise RuntimeError("the panel without an emissive map glows too")
 
 
+def _bloom_view(v):
+    """The glowing panel with bloom on: the halo has to add light around the panel and never darken anything."""
+    v.show_model(build_emissive_scene(), "gpucheck bloom", "")
+    v.set_view("front")
+    v.bloom_on = False
+    v.rw.Render()
+    off = _to_array(v.grab_image()).astype(np.int16)
+    v.set_bloom(True)
+    v.rw.Render()
+    on = _to_array(v.grab_image()).astype(np.int16)
+    v.set_bloom(False)
+    diff = on - off
+    if diff.max() < 10:
+        raise RuntimeError(f"bloom added no light around the glow (largest change {int(diff.max())} of 255)")
+    if diff.min() < -3:
+        raise RuntimeError(f"bloom darkened part of the picture (by {int(-diff.min())})")
+    v.set_bloom(True)                    # the reference picture shows the halo as the screenshot gets it
+
+
 def _state(v) -> str:
     """The transparency state of the shown parts, for a failure report."""
     try:
@@ -454,6 +473,7 @@ CASES = [
     ("emissive", "emissive glow added to the shaded look", lambda v: _emissive_view(v), None),
     ("emissive_env", "emissive glow with Photo Studio lighting", lambda v: _emissive_view(v, preset="Photo Studio"), None),
     ("emissive_view", "Emissive view channel (the map alone)", lambda v: _emissive_view(v, channel=True), None),
+    ("bloom", "bloom: halo around the emissive glow", lambda v: _bloom_view(v), None),
     ("ao_env", "ambient occlusion map with Photo Studio lighting", lambda v: _ao_view(v), None),
     ("lantern_pair", "synthetic lantern: GLB (left) and FBX (right)", lambda v: _lantern_pair_view(v), None),
     ("map_depth", "control map: depth", _map("depth"), None),
@@ -573,6 +593,7 @@ def run(argv: list) -> int:
                 v.set_axes(True)
                 v.set_info_visible(True)
                 v.ao_map_on = True
+                v.bloom_on, v.bloom_strength, v.bloom_size = False, 1.5, 0.04     # bloom is off unless a case turns it on
                 v.show_dims = False                   # the size overlay (a Measure tab switch the app remembers) would draw labels into every picture
                 v.env["fake_ao"], v.env["ao_strength"] = True, 0.6   # presets keep these two from the app's last use; the references were made with Fake AO on
             except Exception:

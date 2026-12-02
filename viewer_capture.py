@@ -69,9 +69,11 @@ class CaptureMixin:
                 rgba = matte_rgba(black, white)
                 h, w, _ = rgba.shape
                 return QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+            self._bloom_before_shot()
             arr, _s = self._grab_pass(None, scale)
             if arr is None:
                 return None
+            arr = self._bloom_in_shot(arr, _s)
             h, w, _ = arr.shape
             return QImage(arr.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         finally:

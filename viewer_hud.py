@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QToolButton
 from environment import ENV_BUILTIN_PRESETS
-from viewer_helpers import BACKGROUNDS, EMISSIVE_STRENGTHS, ORBIT_SPEEDS, VIEW_LABELS
+from viewer_helpers import BACKGROUNDS, BLOOM_SIZES, BLOOM_STRENGTHS, EMISSIVE_STRENGTHS, ORBIT_SPEEDS, VIEW_LABELS
 
 
 class HudMixin:
@@ -44,6 +44,22 @@ class HudMixin:
         self.act_emissive.setChecked(self.emissive_on)
         self.act_emissive.setToolTip("Add the material's emissive map (lamps, screens, eyes) to the shaded look, unaffected by the lights")
         self.act_emissive.toggled.connect(self.set_emissive)
+        self.act_bloom = QAction("Bloom (halo around the glow)", self, checkable=True)
+        self.act_bloom.setChecked(self.bloom_on)
+        self.act_bloom.setToolTip("A soft halo of light around emissive parts (lamps, screens, eyes). It appears when the view has been "
+                                  "still for a moment and is hidden while you move the camera. Screenshots include it.")
+        self.act_bloom.toggled.connect(self.set_bloom)
+        self.m_bloom_strength = QMenu("Bloom strength", self)
+        self.m_bloom_size = QMenu("Bloom size", self)
+        for menu, table, cur, setter in ((self.m_bloom_strength, BLOOM_STRENGTHS, self.bloom_strength, self.set_bloom_strength),
+                                         (self.m_bloom_size, BLOOM_SIZES, self.bloom_size, self.set_bloom_size)):
+            grp = QActionGroup(menu)
+            for name, k in table:
+                ba = QAction(name, menu, checkable=True)
+                ba.setChecked(abs(k - cur) < 1e-6)
+                ba.triggered.connect(lambda _=False, k=k, setter=setter: setter(k))
+                grp.addAction(ba)
+                menu.addAction(ba)
         self.act_vtint = QAction("Vertex colours on textured parts", self, checkable=True)
         self.act_vtint.setChecked(self.vertex_tint)
         self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
@@ -173,6 +189,9 @@ class HudMixin:
             menu.addAction(a)
         menu.addAction(self.act_emissive)
         menu.addMenu(self.m_emissive)
+        menu.addAction(self.act_bloom)
+        menu.addMenu(self.m_bloom_strength)
+        menu.addMenu(self.m_bloom_size)
         menu.addAction(self.act_vtint)
         menu.addAction(self.act_aomap)
         menu.addSeparator()
