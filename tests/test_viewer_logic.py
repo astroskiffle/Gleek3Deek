@@ -815,3 +815,24 @@ def test_several_uv_parts_all_get_the_wireframe_and_the_selected_entry_is_inert(
     assert v.uv_parts == [0, 2]
     v.set_uv_part(-1)
     assert v.uv_parts == [] and v.uv_part == -1
+
+
+def test_the_tight_uv_fit_covers_only_the_chosen_parts_with_a_margin():
+    from viewer_widgets import uv_tight_bounds
+    a = np.array([[0.2, 0.3], [0.4, 0.5]])
+    b = np.array([[0.6, 0.1], [0.7, 0.2]])
+    lo, hi = uv_tight_bounds([a, b])
+    assert lo[0] < 0.2 and hi[0] > 0.7 and lo[1] < 0.1 and hi[1] > 0.5       # everything inside
+    assert lo[0] > 0.1 and hi[1] < 0.6                                       # but not the whole 0..1 tile
+    lo, hi = uv_tight_bounds([np.array([[2.3, 3.1], [2.9, 3.4]])])           # a tiled part far outside 0..1
+    assert lo[0] > 2.0 and hi[0] < 3.2
+
+
+def test_the_tight_uv_fit_copes_with_empty_flat_and_wild_parts():
+    from viewer_widgets import uv_tight_bounds
+    assert uv_tight_bounds([]) is None
+    assert uv_tight_bounds([None, np.zeros((0, 2))]) is None
+    lo, hi = uv_tight_bounds([np.array([[0.5, 0.5], [0.5, 0.5]])])           # a single point
+    assert (hi - lo).min() >= 0.02                                           # still a usable span
+    lo, hi = uv_tight_bounds([np.array([[-500.0, 0.0], [900.0, 1.0]])])
+    assert lo[0] >= -9 and hi[0] <= 9                                        # clipped like the rest of the view

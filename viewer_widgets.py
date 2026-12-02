@@ -292,6 +292,24 @@ class ControlMapsDialog(QDialog):
                 "lines": self.line_box.currentData(), "size": int(self.size_box.currentData()), "cutout": self.cut_cb.isChecked()}
 
 
+def uv_tight_bounds(uvs: list, pad: float = 0.04, min_span: float = 0.02):
+    """(lo, hi) of the UV coordinates of the chosen parts with a small margin, or None when none has any.
+    A part squeezed into a point or a line still gets a usable span, and wild values are clipped to +-8 like the rest."""
+    lo = hi = None
+    for uv in uvs:
+        if uv is None or not len(uv):
+            continue
+        a, b = np.clip(uv.min(0), -8, 8), np.clip(uv.max(0), -8, 8)
+        lo = a if lo is None else np.minimum(lo, a)
+        hi = b if hi is None else np.maximum(hi, b)
+    if lo is None:
+        return None
+    span = np.maximum(hi - lo, min_span)
+    mid = (lo + hi) / 2.0
+    half = span / 2.0 * (1.0 + 2.0 * pad)
+    return mid - half, mid + half
+
+
 def uv_tile_cells(lo, hi, limit: int = 16) -> list:
     """The whole UV tiles (column, row) a layout reaches, from floor(lo) up to ceil(hi), at most `limit` in each direction."""
     x0, y0 = int(math.floor(lo[0])), int(math.floor(lo[1]))
@@ -323,14 +341,16 @@ class UVLayoutView(QWidget):
         self._pm = None
         self._base = (self.scale, (self.off[0], self.off[1]))
         self._fit_pending = True
+        self.tight = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._redraw)
 
     # ----- data
-    def set_data(self, parts: list, active: list, backdrop, title: str, summary: str, legend=None):
+    def set_data(self, parts: list, active: list, backdrop, title: str, summary: str, legend=None, tight: bool = False):
         self.parts, self.active, self.backdrop, self.title, self.summary = parts, list(active), backdrop, title, summary
         self.legend = legend
+        self.tight = bool(tight)              # zoom to the parts' own extent (a chosen selection) instead of the 0..1 tile
         self.fit()
 
     def set_tiling(self, on: bool):
@@ -347,8 +367,15 @@ class UVLayoutView(QWidget):
                 hi = np.maximum(hi, np.clip(uv.max(0), -8, 8))
         return lo, hi
 
+    def _fit_bounds(self):
+        if self.tight:
+            tb = uv_tight_bounds([p["uv"] for p in self.parts])
+            if tb is not None:
+                return tb
+        return self._bounds()
+
     def fit(self):
-        lo, hi = self._bounds()
+        lo, hi = self._fit_bounds()
         w, h = max(self.width(), 50), max(self.height(), 50)
         pad = 26.0
         sc = min((w - 2 * pad) / max(hi[0] - lo[0], 1e-6), (h - 2 * pad - 18) / max(hi[1] - lo[1], 1e-6))

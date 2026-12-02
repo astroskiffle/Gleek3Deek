@@ -234,7 +234,7 @@ class UvMixin:
                       "labels": [(0.0, "1"), (0.5, f"{(1 + w) / 2:g}"), (1.0, f"≥ {w:g}")]}
         self.uv_view.tile_backdrop = self.uv_tile_on
         self.uv_view.set_data(parts, sorted(self.uv_tests, key=[k for k, *_r in UV_TESTS].index),
-                              backdrop, title, summary, legend)
+                              backdrop, title, summary, legend, tight=bool(sel))
 
     def _uv_texture_image(self, actor):
         tex = actor.GetTexture()
