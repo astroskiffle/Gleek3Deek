@@ -70,6 +70,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
     uv_changed = Signal()                 # UV analysis or UV view settings changed
 
     part_picked = Signal(int, bool)        # a part was clicked in the 3D view (index, add to selection)
+    uvgen_tick = Signal()                 # once a second while UVs are being generated (the time readout)
     mesh_changed = Signal()               # mesh analysis or mesh test selection changed
 
     analysis_progress = Signal(str, str)  # ("uv" | "mesh", text) while an analysis runs in the background
@@ -174,6 +175,9 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._mesh_task, self._mesh_token, self.mesh_status = None, 0, ""     # background integrity analysis
         self._uv_task, self._uv_token, self.uv_status = None, 0, ""           # background UV analysis
         self._uvgen_task, self._uvgen_token, self.uvgen_status = None, 0, ""   # background UV generation
+        self._uvgen_t0, self._uvgen_tris, self._uvgen_expected, self._uvgen_learns = None, 0, None, False   # its timing
+        self._uvgen_timer = QTimer(self)
+        self._uvgen_timer.timeout.connect(self._uvgen_tick)
         self._bake_task = None                     # background colour baking
         self._bake_groups: list = []              # actor indices behind each baked picture
         self._atlas_id, self._uvgen_shared = 0, False   # parts whose generated UVs share one layout

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import uvgen
 from PySide6.QtCore import QThreadPool
@@ -14,6 +16,38 @@ from vtkmodules.vtkCommonDataModel import vtkPolyData
 from viewer_widgets import AnalysisTask
 
 
+def fmt_duration(seconds: float) -> str:
+    """A time span for people: 45 s, 3 min 20 s, 1 h 05 min."""
+    s = int(round(max(float(seconds), 0.0)))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min {s % 60:02d} s"
+    return f"{s // 3600} h {(s % 3600) // 60:02d} min"
+
+
+def uvgen_estimate(triangles: int, rate: float):
+    """Expected seconds for `triangles`, from the seconds per triangle seen on earlier runs (None without a rate)."""
+    if triangles <= 0 or rate <= 0.0:
+        return None
+    return float(triangles) * float(rate)
+
+
+def uvgen_fraction(elapsed: float, expected):
+    """How far along a run probably is, 0 to 0.99 (it only reaches 1 when the work really finishes); None without an estimate."""
+    if not expected or expected <= 0.0:
+        return None
+    return max(0.0, min(0.99, float(elapsed) / float(expected)))
+
+
+def uvgen_learn_rate(old: float, triangles: int, elapsed: float) -> float:
+    """Blend a finished run's seconds per triangle into the remembered rate (the newest run counts most)."""
+    if triangles <= 0 or elapsed <= 0.0:
+        return old
+    new = float(elapsed) / float(triangles)
+    return new if old <= 0.0 else 0.7 * new + 0.3 * old
+
+
 class UvGenMixin:
     """Methods of Viewer: Generating UVs for parts that have none, and baking vertex colours into a texture"""
 
@@ -22,7 +56,63 @@ class UvGenMixin:
         return {"running": self._uvgen_task is not None,
                 "generated": sum(1 for a in self.actors if hasattr(a, "_uvgen_orig"))}
 
+    def _uvgen_timing_start(self, method: str, shared: bool, replace: bool):
+        """Remember when a run started and, when xatlas will do it and an earlier run taught us its speed, how long it should take."""
+        tris = 0
+        for a in self.actors:
+            pd = getattr(a, "_lod_orig", None) or _mapper_data(a.GetMapper())
+            try:
+                if isinstance(pd, vtkPolyData) and (replace or pd.GetPointData().GetTCoords() is None):
+                    tris += int(pd.GetNumberOfPolys())
+            except Exception:
+                pass
+        self._uvgen_t0 = time.monotonic()
+        self._uvgen_tris = tris
+        uses_xatlas = method in ("auto", "xatlas") and uvgen.have_xatlas()
+        self._uvgen_learns = uses_xatlas
+        rate = float(self.settings.value("uvgen_rate", 0.0) or 0.0) if uses_xatlas else 0.0
+        self._uvgen_expected = uvgen_estimate(tris, rate)
+        self._uvgen_timer.start(1000)
+
+    def _uvgen_timing_stop(self, learn: bool = False):
+        self._uvgen_timer.stop()
+        if learn and self._uvgen_learns and self._uvgen_t0 is not None:
+            elapsed = time.monotonic() - self._uvgen_t0
+            if elapsed >= 2.0:                               # a quick run says nothing about the speed
+                old = float(self.settings.value("uvgen_rate", 0.0) or 0.0)
+                self.settings.setValue("uvgen_rate", uvgen_learn_rate(old, self._uvgen_tris, elapsed))
+        self._uvgen_t0 = None
+
+    def uvgen_timing(self):
+        """(elapsed seconds, expected seconds or None, fraction or None) of the run in progress, else None."""
+        if self._uvgen_task is None or self._uvgen_t0 is None:
+            return None
+        elapsed = time.monotonic() - self._uvgen_t0
+        return elapsed, self._uvgen_expected, uvgen_fraction(elapsed, self._uvgen_expected)
+
+    def uvgen_note(self) -> str:
+        """The status line for the UV tab: what the run says, plus how long it has taken and should take."""
+        t = self.uvgen_timing()
+        if t is None:
+            return self.uvgen_status
+        elapsed, expected, _frac = t
+        bits = [self.uvgen_status.rstrip(" .…") + " …" if self.uvgen_status else "Generating UVs …",
+                f"{fmt_duration(elapsed)} so far"]
+        if expected:
+            if elapsed <= expected:
+                bits.append(f"about {fmt_duration(expected - elapsed)} to go (rough guess)")
+            else:
+                bits.append("taking longer than the rough guess of " + fmt_duration(expected))
+        elif self._uvgen_learns:
+            bits.append("no time guess yet: the first run teaches it")
+        return "  ·  ".join(bits)
+
+    def _uvgen_tick(self):
+        if self._uvgen_task is not None:
+            self.uvgen_tick.emit()
+
     def _uvgen_stop(self):
+        self._uvgen_timing_stop()
         if self._uvgen_task is not None:
             self._uvgen_task.cancelled = True
         self._uvgen_task = None
@@ -83,6 +173,7 @@ class UvGenMixin:
         task.signals.failed.connect(self._uvgen_failed)
         self._uvgen_task = task
         self.uvgen_status = "Generating UVs …"
+        self._uvgen_timing_start(method, shared, replace)
         self.uv_changed.emit()
         QThreadPool.globalInstance().start(task)
 
@@ -95,6 +186,7 @@ class UvGenMixin:
         if token != self._uvgen_token:
             return
         self._uvgen_task = None
+        self._uvgen_timing_stop()
         self.uvgen_status = "" if msg == "cancelled" else "Generating UVs failed: " + msg
         self.uv_changed.emit()
 
@@ -102,6 +194,7 @@ class UvGenMixin:
         if token != self._uvgen_token:
             return
         self._uvgen_task = None
+        self._uvgen_timing_stop(learn=True)
         done, errors, notes, charts = 0, [], [], 0
         atlas = None
         if self._uvgen_shared:                               # one result for all parts

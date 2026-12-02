@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox, QFileDialog, QMessageBox, QSpinBox
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
-from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QMenu, QProgressBar
 from PySide6.QtCore import Signal
 from formats import _cells, human_size
 from analysis import (
@@ -629,6 +629,12 @@ class MaterialsPanel(QWidget):
         self.uv_gen_note.setObjectName("barLabel")
         self.uv_gen_note.setWordWrap(True)
         ul.addWidget(self.uv_gen_note)
+        self.uv_gen_bar = QProgressBar()
+        self.uv_gen_bar.setTextVisible(False)
+        self.uv_gen_bar.setFixedHeight(8)
+        self.uv_gen_bar.hide()
+        ul.addWidget(self.uv_gen_bar)
+        viewer.uvgen_tick.connect(self._uvgen_time_sync)
         prow = QHBoxLayout()
         prow.addWidget(QLabel("Part"))
         self.uv_part_box = QComboBox()
@@ -995,6 +1001,24 @@ class MaterialsPanel(QWidget):
         else:
             self.tex_total.setText("")
 
+    def _uvgen_time_sync(self):
+        """The generate-UVs note and bar (cheap, so it can run every second while a run is going)."""
+        if not hasattr(self, "uv_gen_bar"):
+            return
+        v = self.viewer
+        self.uv_gen_note.setText(v.uvgen_note())
+        t = v.uvgen_timing()
+        if t is None:
+            self.uv_gen_bar.hide()
+            return
+        frac = t[2]
+        if frac is None:
+            self.uv_gen_bar.setRange(0, 0)                   # no estimate yet: a moving bar says "busy"
+        else:
+            self.uv_gen_bar.setRange(0, 100)
+            self.uv_gen_bar.setValue(int(round(frac * 100)))
+        self.uv_gen_bar.show()
+
     def _uv_sync(self):
         v = self.viewer
         if not hasattr(self, "uv_part_box"):
@@ -1030,7 +1054,7 @@ class MaterialsPanel(QWidget):
         self.uv_gen.setEnabled(bool(v.actors))
         self.uv_gen.setText("Cancel UV generation" if gen["running"] else "Generate UVs…")
         self.uv_gen_revert.setEnabled(gen["generated"] > 0 and not gen["running"])
-        self.uv_gen_note.setText(v.uvgen_status)
+        self._uvgen_time_sync()
         self.uv_bake.setEnabled(bool(v.actors))
         self.uv_bake_revert.setEnabled(any(hasattr(a, "_bake_orig") for a in v.actors))
         c = v.uv_counts()

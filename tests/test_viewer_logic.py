@@ -885,3 +885,40 @@ def test_snapping_is_a_remembered_switch():
     v.set_measure_snap(False)
     assert v.measure_snap is False
     v.settings.setValue.assert_called_with("measure_snap", "false")
+
+
+# ---------- time readout while UVs are generated ----------------------------------------------------------------
+def test_durations_read_like_a_person_would_say_them():
+    from viewer_uvgen import fmt_duration
+    assert fmt_duration(0.4) == "0 s" and fmt_duration(45) == "45 s"
+    assert fmt_duration(200) == "3 min 20 s" and fmt_duration(3900) == "1 h 05 min"
+
+
+def test_the_estimate_needs_a_learned_rate_and_the_bar_never_claims_to_be_done():
+    from viewer_uvgen import uvgen_estimate, uvgen_fraction, uvgen_learn_rate
+    assert uvgen_estimate(100000, 0.0) is None and uvgen_estimate(0, 0.01) is None
+    assert uvgen_estimate(100000, 0.002) == pytest.approx(200.0)
+    assert uvgen_fraction(50, None) is None
+    assert uvgen_fraction(50, 200) == pytest.approx(0.25)
+    assert uvgen_fraction(500, 200) == 0.99                          # running over: stays just short of full
+    assert uvgen_learn_rate(0.0, 1000, 5.0) == pytest.approx(0.005)  # the first run sets the rate
+    assert uvgen_learn_rate(0.01, 1000, 5.0) == pytest.approx(0.7 * 0.005 + 0.3 * 0.01)
+    assert uvgen_learn_rate(0.01, 0, 5.0) == 0.01                    # nothing to learn from
+
+
+@needs_stubs
+def test_the_note_says_how_long_a_run_has_taken_and_what_is_left():
+    import time
+    v = make_viewer("Y")
+    v._uvgen_task = object()
+    v.uvgen_status = "Generating UVs …"
+    v._uvgen_learns = True
+    v._uvgen_t0 = time.monotonic() - 30
+    v._uvgen_expected = None
+    assert "30 s so far" in v.uvgen_note() and "first run teaches" in v.uvgen_note()
+    v._uvgen_expected = 120.0
+    assert "to go" in v.uvgen_note() and v.uvgen_timing()[2] == pytest.approx(0.25, abs=0.02)
+    v._uvgen_expected = 10.0
+    assert "longer than" in v.uvgen_note()
+    v._uvgen_task = None                                             # not running: just the stored status
+    assert v.uvgen_note() == "Generating UVs …"
