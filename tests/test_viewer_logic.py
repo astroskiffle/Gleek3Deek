@@ -751,3 +751,13 @@ def test_a_press_away_from_the_markers_is_left_to_the_normal_click_and_orbit():
     v._marker_display = MagicMock(return_value=[(10.0, 10.0)])
     assert v._measure_mouse(_Ev(200.0, 200.0, Qt.LeftButton), QEvent.MouseButtonPress) is False
     assert v._meas_drag is None
+
+
+@needs_stubs
+def test_events_without_a_position_are_ignored_by_the_marker_drag():
+    from PySide6.QtCore import QEvent
+    v = make_viewer("Y")
+    v.vtk_widget = MagicMock()
+    v._meas_pts = [np.array([0.0, 0, 0])]
+    ev = MagicMock(spec=[])                                          # no position(): like QInputMethodQueryEvent
+    assert v._measure_mouse(ev, QEvent.InputMethodQuery) is False

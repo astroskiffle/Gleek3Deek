@@ -145,6 +145,8 @@ class MeasureMixin:
 
     def _measure_mouse(self, ev, t) -> bool:
         """Dragging a placed point moves it; returns True when the event was used."""
+        if t not in (QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease):
+            return False                                    # other events (input-method queries, ...) have no position
         x, y = ev.position().x(), ev.position().y()
         if self._meas_drag is not None:
             if t == QEvent.MouseMove:
