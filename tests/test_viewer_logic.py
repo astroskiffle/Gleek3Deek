@@ -630,6 +630,10 @@ def test_the_part_wireframe_needs_a_chosen_part_and_follows_the_part_box():
     v = _wire_viewer()
     v._pwire_update = MagicMock()
     v.toggle_part_wire()
+    assert v.part_wire_on is False                                    # not in the UV tab: Q does nothing
+    assert "UV tab" in v.message.emit.call_args[0][0]
+    v.uv_tab_active = True
+    v.toggle_part_wire()
     assert v.part_wire_on is True
     assert "choose a part" in v.message.emit.call_args[0][0]          # nothing chosen yet: tells the user how
     v._pwire_update.reset_mock()

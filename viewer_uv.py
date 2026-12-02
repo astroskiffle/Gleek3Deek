@@ -416,6 +416,9 @@ class UvMixin:
         if not self.actors:
             self.message.emit("Open a model first")
             return
+        if not self.part_wire_on and not self.uv_tab_active:
+            self.message.emit("The part wireframe (Q) works in the UV tab of the Materials panel")
+            return
         self.set_part_wire(not self.part_wire_on)
 
     def _pick_part(self, x: float, y: float) -> int:

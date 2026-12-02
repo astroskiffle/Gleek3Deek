@@ -179,6 +179,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self.part_wire_on = False                  # wireframe overlay of the part chosen in the UV tab (Q)
         self._pwire = []                           # overlay actors
         self.sel_parts: list = []                  # parts selected in the Parts list (shown as wireframe)
+        self.uv_tab_active = False                 # the UV tab is showing: Q (part wireframe) works only there
         self.parts_pick_on = False                 # the Parts tab is showing: a click on the model selects in its list
         self._pwire_press = None
         self.uv_backdrop_on = True
