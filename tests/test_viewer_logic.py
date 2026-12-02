@@ -600,3 +600,53 @@ def test_the_uv_tile_switch_is_remembered_and_reaches_the_view():
     assert v.uv_tile_on is True
     v.settings.setValue.assert_called_with("uv_tile", "true")
     v.uv_view.set_tiling.assert_called_with(True)
+
+
+# ---------- part wireframe (Q) and click-to-choose --------------------------------------------------------------
+def _wire_viewer(n=3):
+    v = make_viewer("Y")
+    v.rw = MagicMock()
+    v.message = MagicMock()
+    v.uv_changed = MagicMock()
+    v._uv_update_layout = MagicMock()
+    v.actors = [MagicMock() for _ in range(n)]
+    for a in v.actors:
+        a.GetVisibility.return_value = True
+        a.GetUserMatrix.return_value = None
+    return v
+
+
+@needs_stubs
+def test_q_with_no_model_only_says_so():
+    v = _wire_viewer(0)
+    v.actors = []
+    v.toggle_part_wire()
+    assert v.part_wire_on is False
+    v.message.emit.assert_called_with("Open a model first")
+
+
+@needs_stubs
+def test_the_part_wireframe_needs_a_chosen_part_and_follows_the_part_box():
+    v = _wire_viewer()
+    v._pwire_update = MagicMock()
+    v.toggle_part_wire()
+    assert v.part_wire_on is True
+    assert "choose a part" in v.message.emit.call_args[0][0]          # nothing chosen yet: tells the user how
+    v._pwire_update.reset_mock()
+    v.set_uv_part(1)
+    assert v.uv_part == 1
+    v._pwire_update.assert_called_once()                              # choosing a part redraws the overlay
+    v.toggle_part_wire()
+    assert v.part_wire_on is False
+
+
+@needs_stubs
+def test_clicking_a_part_chooses_it_and_a_miss_changes_nothing():
+    v = _wire_viewer()
+    v._pwire_update = MagicMock()
+    v._pick_part = MagicMock(return_value=2)
+    v.click_choose_part(10.0, 20.0)
+    assert v.uv_part == 2
+    v._pick_part = MagicMock(return_value=-1)
+    v.click_choose_part(10.0, 20.0)
+    assert v.uv_part == 2                                             # a click on empty space keeps the choice

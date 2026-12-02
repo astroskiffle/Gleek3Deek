@@ -10,6 +10,7 @@ from formats import _mapper_data
 from panels import _rgb_to_qimage
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonDataModel import vtkPolyData
+from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper
 from viewer_widgets import AnalysisTask
 
 
@@ -58,6 +59,7 @@ class UvMixin:
         self._uv_data = []
         self._uv_ready = False
         self._uv_update_layout()
+        self._pwire_update(render=False)
         if self.actors:
             self.rw.Render()
         self.uv_changed.emit()
@@ -353,7 +355,92 @@ class UvMixin:
     def set_uv_part(self, idx: int):
         self.uv_part = int(idx)
         self._uv_update_layout()
+        self._pwire_update()
         self.uv_changed.emit()
+
+    # ----- wireframe of the part chosen in the UV tab (Q), and click-to-choose ------------
+    def _pwire_clear(self):
+        pw = getattr(self, "_pwire", None)
+        if pw is not None:
+            self.renderer.RemoveActor(pw)
+            self._pwire = None
+
+    def _pwire_update(self, render: bool = True):
+        """Draw (or remove) the wireframe overlay of the part the UV tab's Part box has chosen."""
+        had = getattr(self, "_pwire", None) is not None
+        self._pwire_clear()
+        idx = self.uv_part
+        if self.part_wire_on and 0 <= idx < len(self.actors) and self.actors[idx].GetVisibility():
+            a = self.actors[idx]
+            try:
+                m = vtkPolyDataMapper()
+                m.SetInputData(_mapper_data(a.GetMapper()))
+                m.ScalarVisibilityOff()
+                m.SetResolveCoincidentTopologyToPolygonOffset()
+                m.SetRelativeCoincidentTopologyLineOffsetParameters(-1.0, -66000.0)
+                ov = vtkActor()
+                ov.SetMapper(m)
+                p = ov.GetProperty()
+                p.SetRepresentationToWireframe()
+                p.SetColor(1.0, 0.78, 0.20)
+                p.SetLineWidth(1.5)
+                p.LightingOff()
+                um = a.GetUserMatrix()
+                if um is not None:
+                    ov.SetUserMatrix(um)
+                ov.UseBoundsOff()
+                ov.SetPickable(False)
+                self.renderer.AddActor(ov)
+                self._pwire = ov
+                had = True
+            except Exception:
+                self._pwire = None
+        if render and had and self.actors:
+            self.rw.Render()
+
+    def set_part_wire(self, on: bool):
+        self.part_wire_on = bool(on)
+        if self.part_wire_on and not 0 <= self.uv_part < len(self.actors):
+            self.message.emit("Part wireframe on: choose a part in the UV tab's Part box, or click one in the 3D view")
+        self._pwire_update()
+        self.uv_changed.emit()
+
+    def toggle_part_wire(self):
+        if not self.actors:
+            self.message.emit("Open a model first")
+            return
+        self.set_part_wire(not self.part_wire_on)
+
+    def _pick_part(self, x: float, y: float) -> int:
+        """Index of the visible part under the pixel (x, y) in the view, or -1."""
+        vis = [a for a in self.actors if a.GetVisibility()]
+        if not vis:
+            return -1
+        try:
+            pk = vtkCellPicker()
+            pk.SetTolerance(0.0005)
+            pk.PickFromListOn()
+            for a in vis:
+                pk.AddPickList(a)
+            dpr = self.vtk_widget.devicePixelRatioF()
+            _w, h = self._view_px()
+            if not pk.Pick(x * dpr, h - y * dpr, 0, self.renderer) or pk.GetCellId() < 0:
+                return -1
+            hit = pk.GetActor()
+            for i, a in enumerate(self.actors):
+                if a is hit:
+                    return i
+        except Exception:
+            pass
+        return -1
+
+    def click_choose_part(self, x: float, y: float):
+        """A click on the model chooses that part in the UV tab (only while the part wireframe is on)."""
+        i = self._pick_part(x, y)
+        if i < 0 or i == self.uv_part:
+            return
+        self.set_uv_part(i)
+        self.message.emit("Part: " + (getattr(self.actors[i], "_name", "") or f"Part {i + 1}"))
 
     def set_uv_backdrop(self, on: bool):
         self.uv_backdrop_on = bool(on)

@@ -716,7 +716,7 @@ class MainWindow(QMainWindow):
         #      tree and gallery keep normal keyboard navigation (arrows, type-ahead)
         v = self.viewer
         bindings = [
-            ("W", lambda: v.set_mode("wire")), ("P", lambda: v.set_mode("points")),
+            ("W", lambda: v.set_mode("wire")), ("Q", v.toggle_part_wire), ("P", lambda: v.set_mode("points")),
             ("S", lambda: v.set_mode("surface")), ("M", v.cycle_matcap),
             ("R", v.reset_camera), ("O", v.toggle_orbit), ("B", v.cycle_background),
             ("A", v.act_axes.toggle), ("C", v.act_ortho.toggle), ("U", v.toggle_up_axis),

@@ -172,6 +172,9 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._atlas_id, self._uvgen_shared = 0, False   # parts whose generated UVs share one layout
         self._ao_cav, self._ao_task, self._ao_token, self._ao_on = None, None, 0, False   # Fake AO
         self.uv_part = -1                          # -1 = all parts
+        self.part_wire_on = False                  # wireframe overlay of the part chosen in the UV tab (Q)
+        self._pwire = None
+        self._pwire_press = None
         self.uv_backdrop_on = True
         self.uv_tile_on = str(self.settings.value("uv_tile", "false")).lower() in ("1", "true")   # texture repeated across the layout
         self.uv_heat = "off"                       # off | density | stretch
@@ -310,6 +313,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._remove_floor()
         self._remove_ground()
         self._remove_outline()
+        self._pwire_clear()
         self._sync_env_lights()
         if getattr(self, "info_panel", None) is not None:
             self.info_panel.hide()
@@ -374,6 +378,15 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
             # W = wireframe, P = pick, E/Q = exit, ...) must never reach the scene: they changed the
             # ground grid and could alter other props.
             return True
+        if self.part_wire_on and not self.measure_on and self.actors and not self.split_on:
+            # a click without a drag chooses the part under the cursor (drags still orbit, pan and zoom)
+            if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
+                self._pwire_press = (ev.position().x(), ev.position().y())
+            elif t == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton and self._pwire_press is not None:
+                x0, y0 = self._pwire_press
+                self._pwire_press = None
+                if math.hypot(ev.position().x() - x0, ev.position().y() - y0) < 5.0:
+                    self.click_choose_part(ev.position().x(), ev.position().y())
         if self.measure_on and self.actors:
             # a click without a drag picks a point; drags still orbit, pan and zoom as normal
             if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
