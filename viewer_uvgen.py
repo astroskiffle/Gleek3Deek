@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import numpy as np
@@ -26,11 +27,48 @@ def fmt_duration(seconds: float) -> str:
     return f"{s // 3600} h {(s % 3600) // 60:02d} min"
 
 
-def uvgen_estimate(triangles: int, rate: float):
-    """Expected seconds for `triangles`, from the seconds per triangle seen on earlier runs (None without a rate)."""
-    if triangles <= 0 or rate <= 0.0:
+# Until runs on this computer say otherwise, time is assumed to grow a little faster than the triangle count
+# (the exponent in seconds = c * triangles ** p). One shared atlas grows faster than separate parts, which are
+# unwrapped one after another. These are assumptions, not measurements; the fit below replaces them with what was seen.
+DEFAULT_EXPONENT = {"shared": 1.3, "parts": 1.1}
+
+
+def uvgen_fit(runs: list, default_p: float):
+    """(c, p) of seconds = c * triangles ** p from earlier runs [(triangles, seconds)], or None without any. With runs
+    of clearly different sizes the exponent is fitted (kept between 1 and 2.5); otherwise the assumed one is used."""
+    runs = [(float(t), float(s)) for t, s in runs if t > 0 and s > 0]
+    if not runs:
         return None
-    return float(triangles) * float(rate)
+    lt = np.log([t for t, _s in runs])
+    ls = np.log([s for _t, s in runs])
+    p = float(default_p)
+    if len(runs) >= 2 and lt.max() - lt.min() >= np.log(1.5):
+        p = float(np.clip(np.polyfit(lt, ls, 1)[0], 1.0, 2.5))
+    c = float(np.exp(ls.mean() - p * lt.mean()))
+    return c, p
+
+
+def uvgen_estimate(triangles: int, model):
+    """Expected seconds for `triangles` from a fitted (c, p), or None without a model."""
+    if triangles <= 0 or not model:
+        return None
+    c, p = model
+    return float(c) * float(triangles) ** float(p)
+
+
+def uvgen_runs_load(text) -> list:
+    """The remembered runs [(triangles, seconds)] from the settings string (empty when missing or damaged)."""
+    try:
+        return [(float(t), float(s)) for t, s in json.loads(str(text or "[]"))][-8:]
+    except Exception:
+        return []
+
+
+def uvgen_runs_add(runs: list, triangles: int, seconds: float, keep: int = 8) -> list:
+    """The runs with this one added (the newest `keep` are kept); a run with no triangles or time is ignored."""
+    if triangles <= 0 or seconds <= 0:
+        return list(runs)
+    return (list(runs) + [(float(triangles), float(seconds))])[-keep:]
 
 
 def uvgen_fraction(elapsed: float, expected):
@@ -38,14 +76,6 @@ def uvgen_fraction(elapsed: float, expected):
     if not expected or expected <= 0.0:
         return None
     return max(0.0, min(0.99, float(elapsed) / float(expected)))
-
-
-def uvgen_learn_rate(old: float, triangles: int, elapsed: float) -> float:
-    """Blend a finished run's seconds per triangle into the remembered rate (the newest run counts most)."""
-    if triangles <= 0 or elapsed <= 0.0:
-        return old
-    new = float(elapsed) / float(triangles)
-    return new if old <= 0.0 else 0.7 * new + 0.3 * old
 
 
 class UvGenMixin:
@@ -70,8 +100,9 @@ class UvGenMixin:
         self._uvgen_tris = tris
         uses_xatlas = method in ("auto", "xatlas") and uvgen.have_xatlas()
         self._uvgen_learns = uses_xatlas
-        rate = float(self.settings.value("uvgen_rate", 0.0) or 0.0) if uses_xatlas else 0.0
-        self._uvgen_expected = uvgen_estimate(tris, rate)
+        self._uvgen_mode = "shared" if shared else "parts"
+        runs = uvgen_runs_load(self.settings.value("uvgen_runs_" + self._uvgen_mode, "[]")) if uses_xatlas else []
+        self._uvgen_expected = uvgen_estimate(tris, uvgen_fit(runs, DEFAULT_EXPONENT[self._uvgen_mode]))
         self._uvgen_timer.start(1000)
 
     def _uvgen_timing_stop(self, learn: bool = False):
@@ -79,8 +110,9 @@ class UvGenMixin:
         if learn and self._uvgen_learns and self._uvgen_t0 is not None:
             elapsed = time.monotonic() - self._uvgen_t0
             if elapsed >= 2.0:                               # a quick run says nothing about the speed
-                old = float(self.settings.value("uvgen_rate", 0.0) or 0.0)
-                self.settings.setValue("uvgen_rate", uvgen_learn_rate(old, self._uvgen_tris, elapsed))
+                key = "uvgen_runs_" + self._uvgen_mode
+                runs = uvgen_runs_add(uvgen_runs_load(self.settings.value(key, "[]")), self._uvgen_tris, elapsed)
+                self.settings.setValue(key, json.dumps(runs))
         self._uvgen_t0 = None
 
     def uvgen_timing(self):

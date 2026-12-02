@@ -894,16 +894,40 @@ def test_durations_read_like_a_person_would_say_them():
     assert fmt_duration(200) == "3 min 20 s" and fmt_duration(3900) == "1 h 05 min"
 
 
-def test_the_estimate_needs_a_learned_rate_and_the_bar_never_claims_to_be_done():
-    from viewer_uvgen import uvgen_estimate, uvgen_fraction, uvgen_learn_rate
-    assert uvgen_estimate(100000, 0.0) is None and uvgen_estimate(0, 0.01) is None
-    assert uvgen_estimate(100000, 0.002) == pytest.approx(200.0)
+def test_the_estimate_grows_faster_than_the_triangle_count_once_runs_show_it():
+    from viewer_uvgen import uvgen_estimate, uvgen_fit
+    assert uvgen_fit([], 1.3) is None and uvgen_estimate(1000, None) is None and uvgen_estimate(0, (1.0, 1.0)) is None
+    # one run: the assumed exponent carries the estimate to other sizes (ten times the triangles take far more than ten times as long)
+    one = uvgen_fit([(10000, 20.0)], 1.3)
+    assert uvgen_estimate(10000, one) == pytest.approx(20.0)
+    assert uvgen_estimate(100000, one) == pytest.approx(20.0 * 10 ** 1.3, rel=1e-6)
+    # runs of different sizes: the exponent is fitted. These follow seconds = 0.0004 * triangles ** 1.5
+    runs = [(t, 0.0004 * t ** 1.5) for t in (5000, 20000, 80000)]
+    c, p = uvgen_fit(runs, 1.1)
+    assert p == pytest.approx(1.5, abs=1e-6)
+    assert uvgen_estimate(200000, (c, p)) == pytest.approx(0.0004 * 200000 ** 1.5, rel=1e-4)
+    # runs of about the same size say nothing about the exponent: the assumed one is kept
+    assert uvgen_fit([(10000, 20.0), (11000, 23.0)], 1.3)[1] == 1.3
+    # a wild fit is held to a sensible range
+    assert uvgen_fit([(1000, 1.0), (100000, 100000.0)], 1.3)[1] == 2.5
+    assert uvgen_fit([(1000, 100.0), (100000, 1.0)], 1.3)[1] == 1.0
+
+
+def test_the_remembered_runs_survive_a_round_trip_and_bad_text():
+    from viewer_uvgen import uvgen_runs_add, uvgen_runs_load
+    import json
+    runs = uvgen_runs_add([], 1000, 5.0)
+    assert uvgen_runs_load(json.dumps(runs)) == [(1000.0, 5.0)]
+    assert uvgen_runs_add(runs, 0, 5.0) == runs and uvgen_runs_add(runs, 100, 0.0) == runs
+    assert len(uvgen_runs_add([(i + 1, 1.0) for i in range(8)], 99, 2.0)) == 8      # only the newest eight are kept
+    assert uvgen_runs_load("not json") == [] and uvgen_runs_load(None) == []
+
+
+def test_the_bar_never_claims_to_be_done():
+    from viewer_uvgen import uvgen_fraction
     assert uvgen_fraction(50, None) is None
     assert uvgen_fraction(50, 200) == pytest.approx(0.25)
     assert uvgen_fraction(500, 200) == 0.99                          # running over: stays just short of full
-    assert uvgen_learn_rate(0.0, 1000, 5.0) == pytest.approx(0.005)  # the first run sets the rate
-    assert uvgen_learn_rate(0.01, 1000, 5.0) == pytest.approx(0.7 * 0.005 + 0.3 * 0.01)
-    assert uvgen_learn_rate(0.01, 0, 5.0) == 0.01                    # nothing to learn from
 
 
 @needs_stubs

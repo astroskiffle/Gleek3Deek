@@ -7,7 +7,7 @@
 - **Measure tool: readouts always visible.** The markers, lines and distance labels are drawn over the model, so the object no longer hides them.
 - **UV layout zooms to the chosen parts.** Choosing one or more parts in the UV tab fits the layout view to just their UVs.
 - **Measure tool: size on the model and corner snapping.** A tick box in the Measure tab draws the model's X, Y and Z size on it (coloured lines with labels), and measure points can snap to the nearest triangle corner for exact vertex-to-vertex distances.
-- **Generate UVs shows how long it is taking.** The UV tab shows the time so far, a progress bar and, after a first run, a rough guess of the time left (learned from your earlier runs), because xatlas reports no progress itself.
+- **Generate UVs shows how long it is taking.** The UV tab shows the time so far, a progress bar and, after a first run, a rough guess of the time left (a curve fitted to your earlier runs, because the time does not grow in step with the triangle count), because xatlas reports no progress itself.
 
 ## Changed
 - **Parts tab: wireframe instead of a box.** Selected parts are drawn as an amber wireframe, not a bounding box, and clicking a part in the 3D view selects it in the Parts list (`Ctrl`+click adds to the selection).

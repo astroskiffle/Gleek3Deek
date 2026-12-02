@@ -176,6 +176,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._uv_task, self._uv_token, self.uv_status = None, 0, ""           # background UV analysis
         self._uvgen_task, self._uvgen_token, self.uvgen_status = None, 0, ""   # background UV generation
         self._uvgen_t0, self._uvgen_tris, self._uvgen_expected, self._uvgen_learns = None, 0, None, False   # its timing
+        self._uvgen_mode = "parts"
         self._uvgen_timer = QTimer(self)
         self._uvgen_timer.timeout.connect(self._uvgen_tick)
         self._bake_task = None                     # background colour baking
