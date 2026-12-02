@@ -50,6 +50,29 @@ def attempt(label, pos, idx, opts, chart=None):
           + (f"   [no such option here: {', '.join(bad)}]" if bad else ""))
 
 
+def aspect_check(label, pos, idx):
+    """Whether the UVs xatlas hands back keep the shape of the surface when the atlas is not square. A cube's faces are
+    squares, so a layout that keeps their shape has a median stretch of 1.0 (the stretch heatmap's measure)."""
+    import xatlas
+    from analysis import uv_metrics
+    atlas = xatlas.Atlas()
+    atlas.add_mesh(pos, idx)
+    po = xatlas.PackOptions()
+    po.resolution, po.padding, po.bilinear, po.rotate_charts, po.create_image = 2048, 4, True, True, False
+    atlas.generate(chart_options=xatlas.ChartOptions(), pack_options=po, verbose=False)
+    vm, ni, uv = atlas.get_mesh(0)
+    uv = np.asarray(uv, np.float64)
+    ni = np.asarray(ni, np.int64).reshape(-1, 3)
+    p = np.asarray(pos, np.float64)[np.asarray(vm, np.int64)]
+    w, h = float(atlas.width), float(atlas.height)
+    print(f"\n{label}: atlas {w:.0f} x {h:.0f}, returned uv range x {uv[:, 0].min():.3f}..{uv[:, 0].max():.3f}, "
+          f"y {uv[:, 1].min():.3f}..{uv[:, 1].max():.3f}")
+    for name, u in (("as returned", uv), ("times width and height, over the longer side", uv * [w, h] / max(w, h)),
+                    ("divided by width and height (if in texels)", uv / [w, h])):
+        st = float(np.median(uv_metrics(p, u, ni)["stretch"]))
+        print(f"  median stretch, uv {name}: {st:.3f}")
+
+
 def main():
     import xatlas
     print("xatlas", getattr(xatlas, "__version__", "?"))
@@ -70,6 +93,15 @@ def main():
                 {"resolution": 2048, "padding": 4, "bilinear": True, "rotate_charts": True, "rotate_charts_to_axis": True})
         attempt("resolution 2048, padding 4, texels_per_unit 0", pos, idx, {"resolution": 2048, "padding": 4, "texels_per_unit": 0})
         attempt("resolution 2048, padding 4, brute_force", pos, idx, {"resolution": 2048, "padding": 4, "brute_force": True})
+    pos, idx = cube()
+    aspect_check("cube", pos, idx)
+    pos, idx = sphere(20000)
+    aspect_check("sphere 20,000", pos, idx)
+    pos, idx = sphere(150000)
+    print("\nA 150,000-triangle sphere with the program's settings (about 20 s):")
+    attempt("as the program asks now (2048, padding 4)", pos, idx,
+            {"resolution": 2048, "padding": 4, "bilinear": True, "rotate_charts": True, "create_image": False})
+    attempt("defaults (no options set)", pos, idx, {})
     return 0
 
 
