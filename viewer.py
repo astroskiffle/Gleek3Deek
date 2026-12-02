@@ -18,6 +18,7 @@ import json
 import math
 import os
 from PySide6.QtCore import QEvent, QSettings, Qt, QThreadPool, QTimer, Signal
+from settings_isolation import app_settings
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QMessageBox, QSplitter, QToolButton,
     QVBoxLayout, QWidget)
 from analysis import (collect_model_info, export_default_name, EXPORT_FORMATS, snapshot_export_parts, UNITS,
@@ -85,7 +86,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         super().__init__()
         self._lean = lean                          # the second pane of a compare: only step and close buttons
         self._followed = None                      # what follow() last copied
-        self.settings = QSettings("Gleek3Deek", "Gleek3Deek")
+        self.settings = app_settings()
         self.mode = "surface"
         self.actors: list = []
         self.matcap_idx = 0

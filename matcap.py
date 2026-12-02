@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, Signal
+from settings_isolation import app_settings
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QColorDialog, QFileDialog, QFormLayout, QGridLayout, QLineEdit, QMenu, QMessageBox, QPushButton, QSlider)
@@ -348,7 +349,7 @@ class MatCapEditor(QWidget):
         super().__init__(parent)
         self.setWindowTitle("MatCap editor")
         self.setMinimumWidth(300)
-        self.settings = QSettings("Gleek3Deek", "Gleek3Deek")
+        self.settings = app_settings()
         self.spec = copy.deepcopy(spec)
         self._sliders: dict = {}
         self._labels: dict = {}

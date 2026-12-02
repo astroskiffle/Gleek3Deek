@@ -13,6 +13,7 @@ import numpy as np
 from PySide6.QtCore import (
     QEvent, QItemSelectionModel, QMimeData, QObject, QRunnable, QSettings, QSize, QStandardPaths, Qt, QThreadPool, QTimer, QUrl,
     Signal)
+from settings_isolation import app_settings
 from PySide6.QtGui import (
     QBrush, QColor, QDrag, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtCore import QPointF, QRectF
@@ -114,7 +115,7 @@ class OrientStore:
 
     def _settings(self):
         if self._s is None:
-            self._s = QSettings("Gleek3Deek", "Gleek3Deek")
+            self._s = app_settings()
         return self._s
 
     @staticmethod

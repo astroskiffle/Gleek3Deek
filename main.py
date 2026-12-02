@@ -22,6 +22,7 @@ from pathlib import Path
 from PySide6.QtCore import (
     QByteArray, QDir, QEasingCurve, QEvent, QFile, QMimeData, QObject, QSettings, QStandardPaths, Qt,
     QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)
+from settings_isolation import app_settings
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtCore import QPointF, QRectF, QSize
 from PySide6.QtGui import QAction
@@ -503,7 +504,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1360, 820)
-        self.settings = QSettings("Gleek3Deek", "Gleek3Deek")
+        self.settings = app_settings()
         self.pool = QThreadPool.globalInstance()
         self.token = 0
         self.current_path = ""

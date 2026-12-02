@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, Signal
+from settings_isolation import app_settings
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout, QGridLayout, QMessageBox, QPushButton,
@@ -652,7 +653,7 @@ class EnvironmentPanel(QWidget):
         self._preview = preview                 # () -> small RGB array of the loaded panorama, or None
         self.setWindowTitle("Environment")
         self.setMinimumWidth(300)
-        self.settings = QSettings("Gleek3Deek", "Gleek3Deek")
+        self.settings = app_settings()
         self.env = copy.deepcopy(env)
         self._checks: dict = {}
         self._sliders: dict = {}
