@@ -14,6 +14,10 @@ from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapp
 from viewer_widgets import AnalysisTask
 
 
+# textures that live in the material (VTK's PBR names); the heatmap takes them off while it shows
+_PROP_TEXTURES = ("albedoTex", "materialTex", "normalTex", "emissiveTex", "aoTex", "anisotropyTex", "coatNormalTex")
+
+
 class UvMixin:
     """Methods of Viewer: UV diagnostics: the layout view, the heatmap on the model and the UV tests"""
 
@@ -275,6 +279,16 @@ class UvMixin:
                                          "light": a.GetProperty().GetLighting(),
                                          "interp": a.GetProperty().GetInterpolation()}
                 prop = a.GetProperty()
+                held = {}
+                for tn in _PROP_TEXTURES:           # a glTF colour map can also sit in the material (albedoTex): it would tint the heat colours
+                    try:
+                        t = prop.GetTexture(tn)
+                    except Exception:
+                        t = None
+                    if t is not None:
+                        held[tn] = t
+                        prop.RemoveTexture(tn)
+                self._uv_saved[id(a)]["ptex"] = held
                 prop.LightingOff()                  # show the heat colours as they are, not dimmed by shading and reflections
                 if prop.GetInterpolation() > 1:     # PBR: its shader adds reflections and darkens the colours
                     prop.SetInterpolationToGouraud()
@@ -306,6 +320,8 @@ class UvMixin:
                     prop.SetInterpolation(st["interp"])
                 if st["tex"] is not None:
                     st["actor"].SetTexture(st["tex"])
+                for tn, t in (st.get("ptex") or {}).items():
+                    prop.SetTexture(tn, t)
             except Exception:
                 pass
         self._uv_saved = {}

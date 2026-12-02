@@ -11,3 +11,4 @@
 - **Parts tab: wireframe instead of a box.** Selected parts are drawn as an amber wireframe, not a bounding box, and clicking a part in the 3D view selects it in the Parts list (`Ctrl`+click adds to the selection).
 
 ## Fixed
+- **UV heatmap on glTF cushions.** A colour map held in the material is now taken off while a UV heatmap shows, so it no longer darkens the heat colours into black blocks.

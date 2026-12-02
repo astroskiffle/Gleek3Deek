@@ -105,6 +105,12 @@ def main():
             f"translucent geometry {bool(a.HasTranslucentPolygonalGeometry())}, shader replacements {_nrep(sp)}")
         say(f"   cutout {getattr(a, '_cutout', False)}, emissive k {getattr(a, '_emis_k', 0)}, emissive only {getattr(a, '_emis_only', False)}, "
             f"vertex colours {getattr(a, '_vcol', False)}, AO map xf {getattr(a, '_ao_xf', None) is not None}, AO arr {getattr(a, '_ao_arr', None) is not None}")
+        try:
+            names = [tn for tn in ("albedoTex", "materialTex", "normalTex", "emissiveTex", "aoTex", "anisotropyTex", "coatNormalTex")
+                     if prop.GetTexture(tn) is not None]
+        except Exception:
+            names = "?"
+        say(f"   material textures still bound: {names}")
         v.isolate_part(i)
         arr = shot()
         share, px = dark_share(arr)
