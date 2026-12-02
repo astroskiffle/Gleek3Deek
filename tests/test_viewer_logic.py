@@ -780,3 +780,16 @@ def test_the_measure_overlay_is_a_second_layer_sharing_the_camera_and_is_made_on
     v.rw.SetNumberOfLayers.assert_called_with(2)
     assert v._annotation_renderer() is r
     v.rw.AddRenderer.assert_called_once()
+
+
+@needs_stubs
+def test_ctrl_click_in_the_uv_tab_goes_back_to_all_parts():
+    v = _wire_viewer(3)
+    v._pwire_update = MagicMock()
+    v._pick_part = MagicMock(return_value=1)
+    v.set_uv_part(2)
+    v.click_choose_part(5.0, 5.0, add=True)
+    assert v.uv_part == -1
+    v._pick_part.assert_not_called()                                 # works even when the click misses the model
+    v.click_choose_part(5.0, 5.0, add=True)                          # already all parts: nothing changes
+    assert v.uv_part == -1

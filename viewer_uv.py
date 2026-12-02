@@ -446,7 +446,12 @@ class UvMixin:
 
     def click_choose_part(self, x: float, y: float, add: bool = False):
         """A click on the model chooses that part: in the Parts list while that tab shows (Ctrl+click adds to the
-        selection), otherwise in the UV tab (while the part wireframe is on)."""
+        selection), otherwise in the UV tab while the part wireframe is on (Ctrl+click goes back to all parts)."""
+        if add and not self.parts_pick_on:             # Ctrl+click in the UV tab: back to all parts
+            if self.uv_part != -1:
+                self.set_uv_part(-1)
+                self.message.emit("UV tab: all parts")
+            return
         i = self._pick_part(x, y)
         if i < 0:
             return
