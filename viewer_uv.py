@@ -214,6 +214,7 @@ class UvMixin:
             w = self.uv_th["stretch"]
             legend = {"title": "Stretch (1 = undistorted)", "stops": _STRETCH_STOPS,
                       "labels": [(0.0, "1"), (0.5, f"{(1 + w) / 2:g}"), (1.0, f"≥ {w:g}")]}
+        self.uv_view.tile_backdrop = self.uv_tile_on
         self.uv_view.set_data(parts, sorted(self.uv_tests, key=[k for k, *_r in UV_TESTS].index),
                               backdrop, title, summary, legend)
 
@@ -357,6 +358,11 @@ class UvMixin:
     def set_uv_backdrop(self, on: bool):
         self.uv_backdrop_on = bool(on)
         self._uv_update_layout()
+
+    def set_uv_tile(self, on: bool):
+        self.uv_tile_on = bool(on)
+        self.settings.setValue("uv_tile", "true" if on else "false")
+        self.uv_view.set_tiling(self.uv_tile_on)
 
     def set_uv_below(self, below: bool):
         self.view_split.setOrientation(Qt.Vertical if below else Qt.Horizontal)

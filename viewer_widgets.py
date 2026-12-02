@@ -292,6 +292,13 @@ class ControlMapsDialog(QDialog):
                 "lines": self.line_box.currentData(), "size": int(self.size_box.currentData()), "cutout": self.cut_cb.isChecked()}
 
 
+def uv_tile_cells(lo, hi, limit: int = 16) -> list:
+    """The whole UV tiles (column, row) a layout reaches, from floor(lo) up to ceil(hi), at most `limit` in each direction."""
+    x0, y0 = int(math.floor(lo[0])), int(math.floor(lo[1]))
+    x1, y1 = max(int(math.ceil(hi[0])), x0 + 1), max(int(math.ceil(hi[1])), y0 + 1)
+    return [(gx, gy) for gy in range(y0, min(y1, y0 + limit)) for gx in range(x0, min(x1, x0 + limit))]
+
+
 class UVLayoutView(QWidget):
     """The UV layout beside the 3D view: island edges over an optional texture, failing triangles filled.
     Wheel = zoom, drag = pan, double-click = fit. The drawing is cached and only redrawn after the view stops
@@ -306,6 +313,7 @@ class UVLayoutView(QWidget):
         self.parts: list = []                 # dicts: uv, tris, flags (dict of bool arrays)
         self.active: list = []                # test keys currently on
         self.backdrop = None                  # QImage or None
+        self.tile_backdrop = False            # repeat the backdrop over every whole tile the UVs reach, not just 0..1
         self.title = ""
         self.summary = ""
         self.legend = None                    # {"title", "stops": [(pos, rgb)], "labels": [(pos, text)]}
@@ -324,6 +332,11 @@ class UVLayoutView(QWidget):
         self.parts, self.active, self.backdrop, self.title, self.summary = parts, list(active), backdrop, title, summary
         self.legend = legend
         self.fit()
+
+    def set_tiling(self, on: bool):
+        """Show the texture repeated across the layout (a wrapped texture) or only over the 0..1 tile; keeps the zoom."""
+        self.tile_backdrop = bool(on)
+        self._redraw()
 
     def _bounds(self):
         lo, hi = np.array([0.0, 0.0]), np.array([1.0, 1.0])
@@ -392,6 +405,11 @@ class UVLayoutView(QWidget):
         # texture tile and tile grid
         x0, y0, x1, y1 = ox, oy - sc, ox + sc, oy
         if self.backdrop is not None:
+            if self.tile_backdrop:                                   # the repeats, a little dimmer than the 0..1 tile
+                p.setOpacity(0.38)
+                for gx, gy in uv_tile_cells(lo, hi):
+                    if (gx, gy) != (0, 0):
+                        p.drawImage(QRectF(ox + gx * sc, oy - (gy + 1) * sc, sc, sc), self.backdrop)
             p.setOpacity(0.55)
             p.drawImage(QRectF(x0, y0, sc, sc), self.backdrop)
             p.setOpacity(1.0)

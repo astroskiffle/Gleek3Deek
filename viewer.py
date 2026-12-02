@@ -173,6 +173,7 @@ class Viewer(HudMixin, ShadingMixin, CompareMixin, SplitMixin, CameraMixin, Envi
         self._ao_cav, self._ao_task, self._ao_token, self._ao_on = None, None, 0, False   # Fake AO
         self.uv_part = -1                          # -1 = all parts
         self.uv_backdrop_on = True
+        self.uv_tile_on = str(self.settings.value("uv_tile", "false")).lower() in ("1", "true")   # texture repeated across the layout
         self.uv_heat = "off"                       # off | density | stretch
         self.uv_th = dict(UV_HEAT_DEFAULTS)
         self._uv_ref = 0.0                         # reference texel density (area-weighted median)

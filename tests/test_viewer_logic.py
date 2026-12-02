@@ -580,3 +580,23 @@ def test_the_occlusion_switch_says_so_when_there_is_no_map():
     v.set_ao_map(True)
     assert "no ambient occlusion map" in v.message.emit.call_args[0][0]
     v._env_refresh.assert_called_once()
+
+
+# ---------- UV panel: repeating the texture across the layout ------------------------------------------------------
+def test_the_uv_tile_cells_cover_the_range_the_layout_reaches():
+    from viewer_widgets import uv_tile_cells
+    assert uv_tile_cells((0.0, 0.0), (1.0, 1.0)) == [(0, 0)]
+    assert uv_tile_cells((0.0, 0.0), (2.4, 1.0)) == [(0, 0), (1, 0), (2, 0)]
+    assert uv_tile_cells((-0.5, 0.0), (1.0, 2.0)) == [(-1, 0), (0, 0), (-1, 1), (0, 1)]
+    assert len(uv_tile_cells((-8.0, -8.0), (30.0, 30.0))) == 256            # capped: 16 x 16
+
+
+@needs_stubs
+def test_the_uv_tile_switch_is_remembered_and_reaches_the_view():
+    v = make_viewer("Y")
+    v.settings = MagicMock()
+    v.uv_view = MagicMock()
+    v.set_uv_tile(True)
+    assert v.uv_tile_on is True
+    v.settings.setValue.assert_called_with("uv_tile", "true")
+    v.uv_view.set_tiling.assert_called_with(True)
