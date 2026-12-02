@@ -5,8 +5,6 @@
 [![Tests](https://github.com/astroskiffle/Gleek3Deek/actions/workflows/tests.yml/badge.svg)](https://github.com/astroskiffle/Gleek3Deek/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Gleek3Deek screenshot](images/compare_2.jpg)
-
 > **Status:** early release. Expect rough edges, and please report them in the Issues tab.
 
 ## Why Gleek3Deek?
@@ -26,14 +24,10 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **MatCap shading** with five ZBrush-style procedural materials, a live MatCap editor and **split compare** against normal shading
 - **Environment lighting:** panorama sky, sun, soft shadow, **panorama irradiance** (diffuse light from the sky image), **PBR materials** (metallic/roughness look; glossy surfaces reflect the loaded panorama) and **Fake AO**, tuned to stay fast on low-end machines.
 
-![Gleek3Deek environmental](images/environmental.jpg)
-
 - **Scene tools:** ground grid, field of view, saved camera views, orthographic mode, auto-orbit, screenshots up to 4× with a transparent background.
 
 ### Inspect
 - **UV inspection** with a layout view that flags overlaps, flipped and out-of-bounds UVs.
-
-![Gleek3Deek uv](images/test_uv.jpg)
 
 - **Generate UVs**: make UVs for models that have none (STL, PLY, scans), with the built-in box method or xatlas if installed, check them with the UV tests, bake vertex colours into a texture, and export to a new file.
 - **Texture audit and mesh diagnostics:** oversized or non-power-of-two textures, holes, non-manifold edges, flipped faces and more.
@@ -46,8 +40,6 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Command-line mode** that audits whole folders and writes reports, read-only by design.
 - **Render mode** (`python main.py render model.glb --out renders`) that makes depth, normal, Canny, line and part-ID maps for AI image tools, reference sheets and screenshots from the command line, for one model or a whole folder.
 - **AI render via ComfyUI**: send a depth, normal, Canny, line or part-ID map of the current view to your own ComfyUI server (SDXL Turbo, ControlNet and so on) and get a picture back, from the AI panel (Ctrl+Shift+F12) or the command line. Nothing is bundled and nothing leaves your network.
-
-![Gleek3Deek comfyui](images/comfyui_car2.jpg)
 
 - **AI texture editing**: edit a texture with a prompt, or upscale many at once, using your ComfyUI server. Saved actions, UV-island masking, tiled edits for big textures, upscale limits and UV-stretch warnings, a progress bar, and Revert. See the [guide](GUIDE.md#ai-actions-and-texture-editing).
 
