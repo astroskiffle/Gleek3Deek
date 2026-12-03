@@ -957,6 +957,8 @@ class MainWindow(QMainWindow):
         self._update_pane_buttons()
 
     def _set_dual(self, on: bool):
+        if not on:
+            self._keep_left_pane()            # first: the pane that stays visible must be the one on the left
         if on and len(self._galleries) < 2:
             g2 = self._make_gallery()
             g2.set_sort(self.sort_box.currentIndex())
@@ -973,7 +975,6 @@ class MainWindow(QMainWindow):
         if len(self._panes) > 1:
             self._panes[1].setVisible(bool(on))
         if not on:
-            self._keep_left_pane()
             self._active = 0
         self.settings.setValue("dual_on", bool(on))
         if self.dual_btn.isChecked() != bool(on):
