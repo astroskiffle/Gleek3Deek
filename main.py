@@ -829,6 +829,7 @@ class MainWindow(QMainWindow):
         g.sort_requested.connect(lambda i: self.sort_box.setCurrentIndex(i))
         g.open_related.connect(self._open_related)
         g.current_changed.connect(lambda p, g=g: self._preview_current(g, p))
+        g.metadata_changed.connect(lambda g=g: self._preview_current(g, g._current_file()))
         g.open_asset.connect(self.open_asset)
         g.open_folder.connect(self.goto_folder)
         g.rename_requested.connect(self._rename_file)
@@ -917,7 +918,7 @@ class MainWindow(QMainWindow):
     def _preview_current(self, g, path: str):
         if g is not self.gallery or not self.preview_btn.isChecked():
             return
-        self.preview.show_path(path, g._thumbs.get(path) if path else None)
+        self.preview.show_path(path, g._thumbs.get(path) if path else None, g._meta(path) if path else None)
 
     def _open_related(self, path: str):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):

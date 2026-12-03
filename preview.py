@@ -1,16 +1,100 @@
 """The preview pane beside the gallery: shows what the selected file is without opening it in the viewer.
-Pictures (a GIF plays), .mtl / .json text, .bin facts, and for a model its thumbnail and a few facts."""
+Pictures (a GIF plays), .mtl / .json text, .bin facts, and for a model its thumbnail. Under the preview an information
+panel says what the file type is, the file's properties, its rating / colour / tags, quick facts read from the file
+and the files it uses or is used by."""
 from __future__ import annotations
 
+import html
 import os
 from datetime import datetime
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QFont, QImageReader, QMovie, QPixmap
-from PySide6.QtWidgets import QLabel, QPlainTextEdit, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QLabel, QPlainTextEdit, QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
+import fileinfo
 import filetypes
 from formats import ALL_EXTS, asset_ext, human_size
+from library import COLORS
+
+DIM = "#8a929c"
+MAX_LIST = 8
+
+
+class _Signals(QObject):
+    done = Signal(str, object)
+
+
+class _ReportTask(QRunnable):
+    def __init__(self, sig, path: str):
+        super().__init__()
+        self.sig, self.path = sig, path
+
+    def run(self):
+        try:
+            rep = fileinfo.report(self.path)
+        except Exception:
+            rep = {"facts": [], "uses": [], "used_by": []}
+        self.sig.done.emit(self.path, rep)
+
+
+def info_html(path: str, meta: dict | None, report: dict | None, picture_lines: list | None = None) -> str:
+    """The information panel for one file, as small HTML (tested without any widget)."""
+    e = html.escape
+    name, what = fileinfo.type_info(path)
+    out = [f"<p style='margin:0 0 4px 0'><b>{e(name)}</b></p>"]
+    if what:
+        out.append(f"<p style='margin:0 0 6px 0'>{e(what)}</p>")
+    note = fileinfo.support_note(path)
+    if note:
+        out.append(f"<p style='margin:0 0 6px 0; color:{DIM}'>{e(note)}</p>")
+
+    def section(title, rows):
+        if not rows:
+            return
+        out.append(f"<p style='margin:8px 0 2px 0; color:{DIM}'><b>{e(title.upper())}</b></p>")
+        out.append("<table cellspacing='0' cellpadding='1'>" + "".join(
+            (f"<tr><td style='color:{DIM}; padding-right:10px' valign='top'>{e(k)}</td><td>{v}</td></tr>" if k else
+             f"<tr><td colspan='2'>{v}</td></tr>") for k, v in rows) + "</table>")
+
+    pr = fileinfo.properties(path)
+    rows = [("Size", e(pr["size"])), ("Modified", e(pr["modified"]))]
+    if pr["created"]:
+        rows.append(("Created", e(pr["created"])))
+    for line in picture_lines or []:
+        k, _, v = line.partition(": ")
+        rows.append((k, e(v)))
+    rows.append(("Folder", e(pr["folder"])))
+    section("Properties", rows)
+
+    m = meta or {}
+    rating = int(m.get("rating", 0) or 0)
+    colour = m.get("color", "")
+    tags = m.get("tags") or []
+    lib = []
+    stars = "<span style='color:#e0b020'>" + "★" * rating + "</span><span style='color:#4d5662'>" + "☆" * (5 - rating) + "</span>"
+    lib.append(("Rating", stars if rating else f"<span style='color:{DIM}'>not rated</span>"))
+    cname = next(((lab, hexc) for key, lab, hexc in COLORS if key == colour), None)
+    lib.append(("Colour", f"<span style='color:{cname[1]}'>●</span> {e(cname[0])}" if cname
+                else f"<span style='color:{DIM}'>none</span>"))
+    lib.append(("Tags", e(", ".join(tags)) if tags else f"<span style='color:{DIM}'>none</span>"))
+    section("Library", lib)
+
+    rep = report or {}
+    section("Contents", [("", e(x)) for x in rep.get("facts", [])])
+
+    def names(label, lst):
+        if not lst:
+            return None
+        shown = ", ".join(e(x) for x in lst[:MAX_LIST])
+        more = f" … and {len(lst) - MAX_LIST} more" if len(lst) > MAX_LIST else ""
+        return (label, shown + more)
+
+    rel = [r for r in (names("Uses", rep.get("uses")), names("Used by", rep.get("used_by"))) if r]
+    section("Related files", rel)
+    if report is None:
+        out.append(f"<p style='color:{DIM}'>Reading the file…</p>")
+    return "".join(out)
 
 
 class PreviewPane(QWidget):
@@ -20,13 +104,21 @@ class PreviewPane(QWidget):
         super().__init__()
         self.setMinimumWidth(180)
         self._path = ""
+        self._meta = None
         self._movie = None
         self._pix = None                       # the picture as loaded, rescaled when the pane is resized
+        self._picture_lines: list = []
+        self._reports: dict = {}
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(1)
+        self._sig = _Signals()
+        self._sig.done.connect(self._report_done)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
         self.title = QLabel("")
         self.title.setWordWrap(True)
+        self.title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         f = QFont(self.title.font())
         f.setBold(True)
         self.title.setFont(f)
@@ -46,22 +138,43 @@ class PreviewPane(QWidget):
         self.note.setAlignment(Qt.AlignCenter)
         for w in (self.picture, self.text, self.note):
             self.stack.addWidget(w)
+        self.info = QTextBrowser()
+        self.info.setFrameShape(QTextBrowser.NoFrame)
+        self.info.setOpenLinks(False)
+        self.info.setStyleSheet("QTextBrowser { background: transparent; }")
+        self.split = QSplitter(Qt.Vertical)
+        self.split.setChildrenCollapsible(False)
+        self.split.addWidget(self.stack)
+        self.split.addWidget(self.info)
+        self.split.setStretchFactor(0, 3)
+        self.split.setStretchFactor(1, 2)
         lay.addWidget(self.title)
         lay.addWidget(self.facts)
-        lay.addWidget(self.stack, 1)
+        lay.addWidget(self.split, 1)
         self.show_path("")
 
     # ----- public
     def current(self) -> str:
         return self._path
 
-    def show_path(self, path: str, thumb: QPixmap | None = None):
+    def show_path(self, path: str, thumb: QPixmap | None = None, meta: dict | None = None):
+        same = bool(path) and path == self._path
+        self._meta = meta
+        self._picture_lines = []
+        if same and self.info.toPlainText():
+            self._render_info()                # only the library data (rating, tags …) or the thumbnail changed
+            if thumb is not None and not thumb.isNull() and asset_ext(path) in ALL_EXTS:
+                self._pix = thumb
+                self._fit()
+                self.stack.setCurrentWidget(self.picture)
+            return
         self._stop_movie()
         self._pix = None
         self._path = path or ""
         if not path or not os.path.isfile(path):
             self.title.setText("")
             self.facts.setText("")
+            self.info.setHtml("")
             self._show_note("Select a file to preview it." if not path else "(the file is gone)")
             return
         self.title.setText(os.path.basename(path))
@@ -69,6 +182,7 @@ class PreviewPane(QWidget):
             st = os.stat(path)
             self.facts.setText(f"{human_size(st.st_size)}  ·  {datetime.fromtimestamp(st.st_mtime):%Y-%m-%d %H:%M}")
         except OSError:
+            st = None
             self.facts.setText("")
         kind = filetypes.related_kind(path)
         if kind == "image":
@@ -88,8 +202,31 @@ class PreviewPane(QWidget):
                 self._show_note("No thumbnail yet.")
         else:
             self._show_note("No preview for this kind of file.")
+        key = (path, st.st_mtime if st else 0)
+        rep = self._reports.get(key)
+        self._render_info(rep)
+        if rep is None:
+            self._pool.start(_ReportTask(self._sig, path))
 
     # ----- internals
+    def _render_info(self, report=None):
+        if report is None and self._path:
+            try:
+                report = self._reports.get((self._path, os.stat(self._path).st_mtime))
+            except OSError:
+                report = None
+        self.info.setHtml(info_html(self._path, self._meta, report, self._picture_lines))
+
+    def _report_done(self, path: str, rep):
+        try:
+            self._reports[(path, os.stat(path).st_mtime)] = rep
+        except OSError:
+            return
+        if len(self._reports) > 64:
+            self._reports.pop(next(iter(self._reports)))
+        if path == self._path:
+            self._render_info(rep)
+
     def _show_note(self, text: str):
         self.note.setText(text)
         self.stack.setCurrentWidget(self.note)
@@ -108,7 +245,14 @@ class PreviewPane(QWidget):
         size = rd.size()
         if size.isValid():
             self.facts.setText(self.facts.text() + f"  ·  {size.width()} × {size.height()} px")
-        if path.lower().endswith(".gif") and rd.supportsAnimation() and rd.imageCount() > 1:
+            self._picture_lines.append(f"Dimensions: {size.width()} × {size.height()} px")
+        fmt = bytes(rd.format()).decode("ascii", "replace").upper()
+        if fmt:
+            self._picture_lines.append(f"Format: {fmt}")
+        frames = rd.imageCount()
+        if frames > 1:
+            self._picture_lines.append(f"Frames: {frames} (animated)")
+        if path.lower().endswith(".gif") and rd.supportsAnimation() and frames > 1:
             self._movie = QMovie(path)
             self._movie.setCacheMode(QMovie.CacheAll)
             self.picture.setMovie(self._movie)
@@ -120,6 +264,7 @@ class PreviewPane(QWidget):
         if img.isNull():
             self._show_note(f"This picture could not be read ({rd.errorString()}).")
             return
+        self._picture_lines.append("Transparency: " + ("yes (has an alpha channel)" if img.hasAlphaChannel() else "no"))
         self._pix = QPixmap.fromImage(img)
         self._fit()
         self.stack.setCurrentWidget(self.picture)
