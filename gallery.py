@@ -649,6 +649,22 @@ def polaroid(img: QImage, label: str = "") -> QImage:
     return out
 
 
+IMAGE_SCALE = 0.75       # a picture's card is this fraction of a model's: smaller, so the two kinds differ in size too
+
+
+def small_in_square(img: QImage, scale: float = IMAGE_SCALE) -> QImage:
+    """The picture centred on a transparent square, so that it is drawn `scale` times the size of a model thumbnail."""
+    if img.isNull():
+        return img
+    side = max(1, round(max(img.width(), img.height()) / scale))
+    out = QImage(side, side, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawImage((side - img.width()) // 2, (side - img.height()) // 2, img)
+    p.end()
+    return out
+
+
 class _ImgSignals(QObject):
     done = Signal(str, object)
 
@@ -665,12 +681,12 @@ class _ImageThumbTask(QRunnable):
             r = QImageReader(self.path)
             r.setAutoTransform(True)
             sz = r.size()
-            if sz.isValid() and max(sz.width(), sz.height()) > self.px * 0.85:
-                sz.scale(int(self.px * 0.85), int(self.px * 0.85), Qt.KeepAspectRatio)
+            if sz.isValid() and max(sz.width(), sz.height()) > self.px * 0.6:
+                sz.scale(int(self.px * 0.6), int(self.px * 0.6), Qt.KeepAspectRatio)
                 r.setScaledSize(sz)
             img = r.read()
             if not img.isNull():
-                img = polaroid(img, filetypes.ext_of(self.path))
+                img = small_in_square(polaroid(img, filetypes.ext_of(self.path)))
         except Exception:
             img = None
         self.sig.done.emit(self.path, img)

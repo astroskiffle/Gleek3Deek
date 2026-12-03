@@ -121,9 +121,12 @@ def test_image_thumbnail_is_made_in_the_background(app, tmp_path):
     pm = g._thumbs.get(str(png))
     assert pm is not None and not pm.isNull()
     assert max(pm.width(), pm.height()) <= g.iconSize().width() * 2 + 40
+    assert pm.width() == pm.height()                              # a square canvas: every picture card is the same size
     fr = pm.toImage()
-    assert fr.pixelColor(fr.width() // 2, 2).red() > 200          # paper border at the top, not the red picture
-    assert fr.pixelColor(fr.width() // 2, fr.height() // 2).red() > 200 and fr.pixelColor(fr.width() // 2, fr.height() // 2).green() < 80
+    mid = fr.width() // 2
+    row = [x for x in range(fr.width()) if fr.pixelColor(x, fr.height() // 2).alpha() > 0]
+    assert 0.6 * fr.width() < (row[-1] - row[0] + 1) <= 0.8 * fr.width()    # the framed picture fills about 75 %
+    assert fr.pixelColor(mid, fr.height() // 2).red() > 200 and fr.pixelColor(mid, fr.height() // 2).green() < 80
 
 
 @needs_qt
@@ -176,3 +179,15 @@ def test_preview_pane_shows_each_kind(app, tmp_path):
     assert pv.stack.currentWidget() is pv.note
     pv.show_path(str(tmp_path / "gone.png"))
     assert "gone" in pv.note.text()
+
+
+@needs_qt
+def test_small_in_square(app):
+    from PySide6.QtGui import QImage, QColor
+    import gallery
+    img = QImage(60, 30, QImage.Format_RGB32)
+    img.fill(QColor("green"))
+    sq = gallery.small_in_square(img, 0.75)
+    assert sq.width() == sq.height() == 80
+    assert sq.pixelColor(40, 40).green() > 100 and sq.pixelColor(2, 2).alpha() == 0
+    assert gallery.small_in_square(QImage()).isNull()
