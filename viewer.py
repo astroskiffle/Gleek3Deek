@@ -38,6 +38,7 @@ from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and ot
 from viewer_hud import HudMixin
 from viewer_shading import ShadingMixin
 from viewer_aa import AAMixin, valid_msaa
+from viewer_perf import PerfMixin
 from viewer_bloom import BloomMixin
 from viewer_compare import CompareMixin
 from viewer_split import SplitMixin
@@ -57,7 +58,7 @@ from viewer_capture import CaptureMixin
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, AAMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -264,8 +265,8 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, BloomMixin, CompareMixin, SplitMix
         self.iren = self.rw.GetInteractor()
         # Trackball: LMB orbit, RMB zoom, MMB pan
         self.style = vtkInteractorStyleTrackballCamera()
-        self.style.AddObserver("StartInteractionEvent", lambda *a: setattr(self, "_dragging", True))
-        self.style.AddObserver("EndInteractionEvent", lambda *a: setattr(self, "_dragging", False))
+        self.style.AddObserver("StartInteractionEvent", lambda *a: (setattr(self, "_dragging", True), self._aa_drag(True)))
+        self.style.AddObserver("EndInteractionEvent", lambda *a: (setattr(self, "_dragging", False), self._aa_drag(False)))
         self.iren.SetInteractorStyle(self.style)
         self.iren.Initialize()
         self.renderer.GetActiveCamera().SetViewAngle(self.fov)
@@ -369,6 +370,10 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, BloomMixin, CompareMixin, SplitMix
         self.act_upz.blockSignals(False)
         for a in actors:
             a.GetProperty().SetPointSize(2.5)
+            try:
+                a.GetMapper().StaticOn()                  # the geometry never changes after loading: no per-frame update check
+            except Exception:
+                pass
             self.renderer.AddActor(a)
         self.actors = actors
         self._sync_transp_action(self.transparent)

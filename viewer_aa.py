@@ -93,6 +93,14 @@ class AAMixin:
         self.renderer.SetUseFXAA(bool(self.fxaa_on))
         self.rw.SetLineSmoothing(bool(self.line_smooth_on))
 
+    def _aa_drag(self, start: bool):
+        """FXAA is a full-screen pass: leave it out while the camera is being dragged and put it back when the view rests."""
+        if not self.fxaa_on:
+            return
+        self.renderer.SetUseFXAA(not start)
+        if not start:
+            self.rw.Render()
+
     def set_fxaa(self, on: bool):
         self.fxaa_on = bool(on)
         self.settings.setValue("fxaa_on", self.fxaa_on)

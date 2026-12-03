@@ -81,6 +81,10 @@ class HudMixin:
         self.m_msaa.addSeparator()
         self.m_msaa_note = self.m_msaa.addAction("In use")
         self.m_msaa_note.setEnabled(False)
+        self.act_perf = QAction("Performance check…", self)
+        self.act_perf.setToolTip("Times the frames of the model on screen, with and without FXAA, ground and overlays, and with the model "
+                                 "far away, and says whether geometry or per-pixel work limits the speed.")
+        self.act_perf.triggered.connect(self.perf_check)
         self.act_aatest = QAction("Test anti-aliasing…", self)
         self.act_aatest.triggered.connect(self.check_antialiasing)
         self.act_vtint = QAction("Vertex colours on textured parts", self, checkable=True)
@@ -236,6 +240,8 @@ class HudMixin:
         menu.addSeparator()
         menu.addAction(self.act_compare)
         menu.addAction(self.act_link)
+        menu.addSeparator()
+        menu.addAction(self.act_perf)
         menu.addSeparator()
         for a in (self.act_ref_sheet, self.act_ctrl_maps, self.act_ai_render):
             menu.addAction(a)
