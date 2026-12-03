@@ -95,6 +95,73 @@ def test_turning_two_pane_off_after_a_swap_hides_the_RIGHT_pane_and_keeps_its_ga
     w._sync_chrome = lambda: None
     w._active = 1
     w.settings, w.dual_btn, w.size_slider, w.sort_box = _Settings(), _Btn(), None, None
+    w._save_view_modes = lambda: None
     w._set_dual(False)
     assert pb.visible and not pa.visible                         # B stays, A (right) is hidden
     assert w.gallery is gb and w._galleries == [gb, ga]
+
+
+class _VG:
+    def __init__(self, details):
+        self.details = details
+
+    def set_view(self, mode):
+        self.details = mode == "details"
+
+
+class _Slider:
+    enabled, tip = True, ""
+
+    def setEnabled(self, v):
+        self.enabled = v
+
+    def setToolTip(self, t):
+        self.tip = t
+
+
+class _Store:
+    def __init__(self):
+        self.d = {}
+
+    def setValue(self, k, v):
+        self.d[k] = v
+
+    def value(self, k, default=None, type=None):
+        return self.d.get(k, default)
+
+
+def _view_win(order):
+    w = _Win()
+    ga, gb = _VG(False), _VG(False)
+    pa, pb = _Pane("A"), _Pane("B")
+    w._panes, w._galleries, w.pane_split = [pa, pb], [ga, gb], _Split(order)
+    w._pane_of = lambda g: w._panes[w._galleries.index(g)]
+    w._active, w.details_btn, w.size_slider, w.settings = 0, _Btn(), _Slider(), _Store()
+    for n in ("_details_toggled", "_sync_view_controls", "_save_view_modes"):
+        setattr(w, n, getattr(main.MainWindow, n).__get__(w))
+    return w, ga, gb, pa, pb
+
+
+def test_details_toggle_changes_only_the_active_pane():
+    w, ga, gb, pa, pb = _view_win([])
+    w.pane_split = _Split([pa, pb])
+    w.details_btn.setChecked(True)
+    w._details_toggled(True)
+    assert (ga.details, gb.details) == (True, False)
+    assert w.size_slider.enabled is False
+    w._active = 1                                                # the other pane is clicked
+    w._sync_view_controls()
+    assert w.details_btn.isChecked() is False and w.size_slider.enabled is True
+    w._details_toggled(True)
+    assert (ga.details, gb.details) == (True, True)
+
+
+def test_view_modes_are_saved_by_screen_position_so_a_swap_keeps_them():
+    w, ga, gb, pa, pb = _view_win([])
+    w.pane_split = _Split([pa, pb])
+    ga.details, gb.details = True, False
+    w._save_view_modes()
+    assert (w.settings.d["view_details"], w.settings.d["view_details2"]) == (True, False)
+    w.pane_split = _Split([pb, pa])                              # swapped: B is on the left now
+    w._save_view_modes()
+    assert (w.settings.d["view_details"], w.settings.d["view_details2"]) == (False, True)

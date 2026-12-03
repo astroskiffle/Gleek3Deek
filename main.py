@@ -875,11 +875,29 @@ class MainWindow(QMainWindow):
                 self._request_thumbs(need, g)
 
     def _details_toggled(self, on: bool):
-        self.settings.setValue("view_details", bool(on))
-        for g in self._galleries:
-            g.set_view("details" if on else "grid")
+        """The Details button works on the active pane only, so each pane can have its own view."""
+        self.gallery.set_view("details" if on else "grid")
+        self._sync_view_controls()
+        self._save_view_modes()
+
+    def _sync_view_controls(self):
+        """The Details button and the size slider show the active pane's view."""
+        on = bool(self.gallery.details)
+        if self.details_btn.isChecked() != on:
+            self.details_btn.blockSignals(True)
+            self.details_btn.setChecked(on)
+            self.details_btn.blockSignals(False)
         self.size_slider.setEnabled(not on)
         self.size_slider.setToolTip("Card size (thumbnail view only)" if on else "Card size")
+
+    def _save_view_modes(self):
+        """Remember each pane's view by its place on screen (left, right), so a swap keeps them with the panes."""
+        if len(self._galleries) < 1:
+            return
+        order = sorted(self._galleries, key=lambda g: self.pane_split.indexOf(self._pane_of(g)) if self._pane_of(g) else 0)
+        self.settings.setValue("view_details", bool(order[0].details))
+        if len(order) > 1:
+            self.settings.setValue("view_details2", bool(order[1].details))
 
     def _preview_toggled(self, on: bool):
         self.settings.setValue("preview_on", bool(on))
@@ -955,6 +973,8 @@ class MainWindow(QMainWindow):
         self._counts_changed(shown, total)
         self._update_nav()
         self._update_pane_buttons()
+        if hasattr(self, "details_btn"):
+            self._sync_view_controls()
 
     def _set_dual(self, on: bool):
         if not on:
@@ -963,6 +983,7 @@ class MainWindow(QMainWindow):
             g2 = self._make_gallery()
             g2.set_sort(self.sort_box.currentIndex())
             g2.set_card_size(self.size_slider.value())
+            g2.set_view("details" if self.settings.value("view_details2", self.gallery.details, type=bool) else "grid")
             self._panes.append(Pane(g2))
             self.pane_split.addWidget(self._panes[1])
             start = str(self.settings.value("dual_folder2", "") or "")
@@ -986,6 +1007,7 @@ class MainWindow(QMainWindow):
         if on:
             self.pane_split.setSizes([1000, 1000])
         self._sync_chrome()
+        self._save_view_modes()
 
     # ----- the pane buttons (swap, copy / move to the other pane) and folder history (back / forward)
     _hist_nav = False
@@ -1029,6 +1051,7 @@ class MainWindow(QMainWindow):
         self.pane_split.insertWidget(0, self._panes[1] if self.pane_split.indexOf(self._panes[0]) == 0 else self._panes[0])
         self.pane_split.setSizes([1000, 1000])
         self._update_pane_buttons()
+        self._save_view_modes()
 
     def _visit(self, path: str):
         """Remember a folder the active pane opened, for the back and forward buttons."""
