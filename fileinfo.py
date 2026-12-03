@@ -147,7 +147,7 @@ def properties(path: str) -> dict:
 
 
 # ----- cheap facts read from the file itself (run these off the main thread)
-_OBJ_MAX = 48 * 1024 * 1024
+_OBJ_MAX = 8 * 1024 * 1024               # about a quarter of a second; bigger files are skipped, not counted
 
 
 def _n(x: int) -> str:
@@ -161,7 +161,7 @@ def _p(n: int, word: str) -> str:
 
 def _obj_stats(path: str) -> list:
     if os.path.getsize(path) > _OBJ_MAX:
-        return ["Large file: counts skipped."]
+        return [f"Large file ({os.path.getsize(path) / 1048576:.0f} MB): counts skipped."]
     with open(path, "rb") as f:
         data = f.read()
     v = len(re.findall(rb"(?m)^v[ \t]", data))
@@ -342,3 +342,10 @@ def report(path: str) -> dict:
     if filetypes.is_related(path) or ext == ".mtl":
         r["used_by"] = used_by(path)
     return r
+
+
+def report_if_wanted(path: str, still_wanted=None):
+    """report(path), unless the caller no longer wants it (the selection moved on while the job waited): then None."""
+    if still_wanted is not None and not still_wanted(path):
+        return None
+    return report(path)

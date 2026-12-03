@@ -101,3 +101,18 @@ def test_pane_fills_the_info_panel(tmp_path):
     assert "Wavefront Material Library" in txt and "x" in txt and "Used by" in txt and "a.obj" in txt
     pv.show_path(str(tmp_path / "a.mtl"), None, {"rating": 5, "color": "", "tags": ["x"]})     # a rating changed
     assert "★★★★★" in pv.info.toPlainText()
+
+
+def test_big_obj_is_not_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(fileinfo, "_OBJ_MAX", 100)
+    p = tmp_path / "big.obj"
+    p.write_text("v 0 0 0\n" * 50)
+    assert "counts skipped" in fileinfo.quick_facts(str(p))[0]
+
+
+def test_stale_report_is_not_computed(tmp_path):
+    p = tmp_path / "a.obj"
+    p.write_text("v 0 0 0\n")
+    assert fileinfo.report_if_wanted(str(p), lambda q: False) is None
+    assert fileinfo.report_if_wanted(str(p), lambda q: True)["facts"]
+    assert fileinfo.report_if_wanted(str(p))["facts"]

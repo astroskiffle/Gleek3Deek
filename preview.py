@@ -26,16 +26,17 @@ class _Signals(QObject):
 
 
 class _ReportTask(QRunnable):
-    def __init__(self, sig, path: str):
+    def __init__(self, sig, path: str, wanted: dict):
         super().__init__()
-        self.sig, self.path = sig, path
+        self.sig, self.path, self.wanted = sig, path, wanted
 
     def run(self):
         try:
-            rep = fileinfo.report(self.path)
+            rep = fileinfo.report_if_wanted(self.path, lambda q: self.wanted.get('path') == q)
         except Exception:
             rep = {"facts": [], "uses": [], "used_by": []}
-        self.sig.done.emit(self.path, rep)
+        if rep is not None:                          # None: the selection moved on while this waited
+            self.sig.done.emit(self.path, rep)
 
 
 def info_html(path: str, meta: dict | None, report: dict | None, picture_lines: list | None = None) -> str:
@@ -109,6 +110,7 @@ class PreviewPane(QWidget):
         self._pix = None                       # the picture as loaded, rescaled when the pane is resized
         self._picture_lines: list = []
         self._reports: dict = {}
+        self._wanted = {"path": ""}            # what the worker thread may look at: plain data, never the widget itself
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._sig = _Signals()
@@ -171,6 +173,7 @@ class PreviewPane(QWidget):
         self._stop_movie()
         self._pix = None
         self._path = path or ""
+        self._wanted["path"] = self._path
         if not path or not os.path.isfile(path):
             self.title.setText("")
             self.facts.setText("")
@@ -206,7 +209,7 @@ class PreviewPane(QWidget):
         rep = self._reports.get(key)
         self._render_info(rep)
         if rep is None:
-            self._pool.start(_ReportTask(self._sig, path))
+            self._pool.start(_ReportTask(self._sig, path, self._wanted))
 
     # ----- internals
     def _render_info(self, report=None):
