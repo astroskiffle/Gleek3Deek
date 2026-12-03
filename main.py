@@ -973,6 +973,7 @@ class MainWindow(QMainWindow):
         if len(self._panes) > 1:
             self._panes[1].setVisible(bool(on))
         if not on:
+            self._keep_left_pane()
             self._active = 0
         self.settings.setValue("dual_on", bool(on))
         if self.dual_btn.isChecked() != bool(on):
@@ -1011,6 +1012,15 @@ class MainWindow(QMainWindow):
 
     def _pane_button(self, move: bool):
         self._to_other_pane(self.gallery, self.gallery.selected_files(), move)
+
+    def _keep_left_pane(self):
+        """Leaving two-pane mode: the single pane shows what the LEFT pane shows now. After a swap that is the second
+        gallery, so the two are exchanged in the lists (index 0 is always the one that stays)."""
+        if len(self._panes) < 2 or len(self._galleries) < 2:
+            return
+        if self.pane_split.indexOf(self._panes[0]) > self.pane_split.indexOf(self._panes[1]):
+            self._panes[0], self._panes[1] = self._panes[1], self._panes[0]
+            self._galleries[0], self._galleries[1] = self._galleries[1], self._galleries[0]
 
     def _swap_panes(self):
         if len(self._panes) < 2:
