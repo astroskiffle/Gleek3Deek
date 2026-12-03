@@ -82,7 +82,7 @@ python main.py
 | Sort | Drop-down: name, date, size or type |
 | Card size | Slider at the right of the toolbar (remembered) |
 | Rate, colour-label or tag the selected files | `Ctrl+1`…`5` (`Ctrl+0` clears), right-click → **Colour label**, `Ctrl+T` (see *Tags, colour labels, ratings and smart folders*) |
-| Favourite and recent folders | **Go** menu, or right-click a folder in the tree |
+| Favourite and recent folders | **Go** menu, or right-click a folder in the tree or the file list |
 | Select several files | `Ctrl` / `Shift` + click |
 
 **Viewer**
@@ -185,7 +185,7 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 
 ## Favourite and recent folders
 
-- **Favourites:** right-click a folder in the tree → **Add to favourites**, or **Go → Favourites → Add this folder to favourites**. A favourite gets a small yellow star on its icon in the tree, is listed in **Go → Favourites** and appears in a **★ Favourites** list above the tree (the list is hidden while you have none). Click one to jump to it. Right-click a favourite (in the list or in the tree) → **Remove from favourites**, or use **Go → Favourites → Remove a favourite**. Only the shortcut is removed; the folder itself is never touched. Up to 20, remembered in the library file (so they move with it).
+- **Favourites:** right-click a folder in the tree, or a folder tile or row in the thumbnail or details view → **Add to favourites** (a favourite shows **Remove from favourites** instead), or **Go → Favourites → Add this folder to favourites**. A favourite gets a small yellow star on its icon in the tree, is listed in **Go → Favourites** and appears in a **★ Favourites** list above the tree (the list is hidden while you have none). Click one to jump to it. Right-click a favourite (in the list or in the tree) → **Remove from favourites**, or use **Go → Favourites → Remove a favourite**. Only the shortcut is removed; the folder itself is never touched. Up to 20, remembered in the library file (so they move with it).
 - **Recent folders:** **Go → Recent folders** lists the last 10 folders you opened, newest first, remembered next time, with **Clear this list**.
 - A favourite or recent folder that cannot be found (an unplugged drive, say) is greyed out and shows a message instead of failing.
 

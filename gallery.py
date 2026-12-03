@@ -701,6 +701,7 @@ class Gallery(QListWidget):
     files_dropped = Signal(list, str, bool)          # files, folder they were dropped on, move (True) or copy (False)
     open_asset = Signal(str)
     open_folder = Signal(str)
+    favourite_requested = Signal(str, bool)       # a folder tile's menu: folder, add (True) or remove (False)
     sort_requested = Signal(int)       # a column heading was clicked in the Details view (an index into SORTS)
     open_related = Signal(str)         # a picture / text / data file was opened (double-click)
     current_changed = Signal(str)      # the file under the cursor changed ("" = none or a folder)
@@ -1350,6 +1351,12 @@ class Gallery(QListWidget):
             menu.addAction("Open" if not rel else "Open with the default app",
                            lambda _=False: (self.open_folder if is_dir else
                                             self.open_related if rel else self.open_asset).emit(path))
+            if is_dir and self.library is not None and os.path.isdir(path):
+                menu.addSeparator()
+                if self.library.is_fav(path):
+                    menu.addAction("Remove from favourites", lambda _=False, p=path: self.favourite_requested.emit(p, False))
+                else:
+                    menu.addAction("Add to favourites", lambda _=False, p=path: self.favourite_requested.emit(p, True))
             if not is_dir and self.library is not None:
                 targets = self._targets(path) if path in self.selected_files() else [path]
                 menu.addSeparator()

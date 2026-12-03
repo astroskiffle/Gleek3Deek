@@ -832,6 +832,7 @@ class MainWindow(QMainWindow):
         g.metadata_changed.connect(lambda g=g: self._preview_current(g, g._current_file()))
         g.open_asset.connect(self.open_asset)
         g.open_folder.connect(self.goto_folder)
+        g.favourite_requested.connect(lambda p, add: self._add_favourite(p) if add else self._remove_favourite(p))
         g.rename_requested.connect(self._rename_file)
         g.files_dropped.connect(self._files_dropped)
         g.notice.connect(lambda t: self.statusBar().showMessage(t, 8000))
