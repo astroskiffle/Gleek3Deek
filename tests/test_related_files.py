@@ -274,15 +274,15 @@ def test_details_paints_a_row(app, tmp_path):
 
 
 @needs_qt
-def test_wheel_moves_about_one_row_per_notch_in_thumbnails(app, tmp_path):
+def test_wheel_moves_about_three_quarters_of_a_row_per_notch_in_thumbnails(app, tmp_path):
     import gallery
     g = gallery.Gallery()
     g.set_card_size(100)
     row = g.gridSize().height()
     assert g.verticalScrollMode() == gallery.QAbstractItemView.ScrollPerPixel
-    assert abs(g.verticalScrollBar().singleStep() * 3 - row) <= 3
+    assert abs(g.verticalScrollBar().singleStep() * 4 - row) <= 3
     g.set_view("details")
     g.set_view("grid")                                           # back again: the step is set again, not left at a row's height
-    assert abs(g.verticalScrollBar().singleStep() * 3 - row) <= 3
+    assert abs(g.verticalScrollBar().singleStep() * 4 - row) <= 3
     g.set_card_size(150)
-    assert abs(g.verticalScrollBar().singleStep() * 3 - g.gridSize().height()) <= 3
+    assert abs(g.verticalScrollBar().singleStep() * 4 - g.gridSize().height()) <= 3
