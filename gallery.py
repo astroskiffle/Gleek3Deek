@@ -801,12 +801,12 @@ class Gallery(QListWidget):
             self._scroll_steps()
 
     def _scroll_steps(self):
-        """The wheel moves the thumbnails by about three quarters of a row per notch. (Qt's own step follows the layout and can end up tiny.)"""
+        """The wheel moves the thumbnails by about 9/16 of a row per notch. (Qt's own step follows the layout and can end up tiny.)"""
         if self.details:
             self.setVerticalScrollMode(QAbstractItemView.ScrollPerItem)
             return
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.verticalScrollBar().setSingleStep(max(16, self.gridSize().height() // 4))
+        self.verticalScrollBar().setSingleStep(max(16, self.gridSize().height() * 3 // 16))
 
     # ----- Details view: rows with columns instead of cards (the same items, selection, menus and drag and drop)
     def set_view(self, mode: str):
