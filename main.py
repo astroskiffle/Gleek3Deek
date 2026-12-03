@@ -319,6 +319,12 @@ def _draw_tool_icon(p: QPainter, kind: str):
     if kind == "split":
         p.drawRoundedRect(QRectF(3, 4.5, 16, 13), 2, 2)
         p.drawLine(QPointF(11, 4.5), QPointF(11, 17.5))
+    elif kind == "preview":                                      # a window with a side panel holding a picture and its caption
+        p.drawRoundedRect(QRectF(3, 4.5, 16, 13), 2, 2)
+        p.drawLine(QPointF(12.5, 4.5), QPointF(12.5, 17.5))
+        p.drawRoundedRect(QRectF(14.4, 7, 3.2, 3), 0.6, 0.6)
+        p.drawLine(QPointF(14.4, 12.6), QPointF(17.6, 12.6))
+        p.drawLine(QPointF(14.4, 14.8), QPointF(16.6, 14.8))
     elif kind == "swap":
         p.drawLine(QPointF(4, 8), QPointF(18, 8))
         p.drawPolyline([QPointF(15, 5), QPointF(18, 8), QPointF(15, 11)])
@@ -679,11 +685,12 @@ class MainWindow(QMainWindow):
         self.related_btn.setChecked(self.settings.value("gallery_related", False, type=bool))
         self.related_btn.toggled.connect(self._related_toggled)
         self.preview_btn = QToolButton()
-        self.preview_btn.setObjectName("toggleBtn")
-        self.preview_btn.setText("Preview")
+        self.preview_btn.setObjectName("paneBtn")                 # an icon button like the side-by-side one, beside it
+        self.preview_btn.setIcon(tool_icon("preview"))
+        self.preview_btn.setIconSize(QSize(22, 22))
         self.preview_btn.setCheckable(True)
-        self.preview_btn.setToolTip("A pane beside the gallery that shows the selected file: pictures, text, "
-                                    "and a model's thumbnail  (F4)")
+        self.preview_btn.setToolTip("Preview pane  (F4)\nShows the selected file beside the gallery: a picture, "
+                                    "text, or a model's thumbnail.")
         self.details_btn = QToolButton()
         self.details_btn.setObjectName("toggleBtn")
         self.details_btn.setText("Details")
@@ -694,7 +701,7 @@ class MainWindow(QMainWindow):
         self.details_btn.toggled.connect(self._details_toggled)
         row2.addWidget(self.related_btn)
         row2.addWidget(self.details_btn)
-        row2.addWidget(self.preview_btn)
+        row1.insertWidget(row1.indexOf(self.dual_btn) + 1, self.preview_btn)
         row2.addStretch(1)
         row2.addWidget(self.count_label)
         row2.addWidget(size_label)
