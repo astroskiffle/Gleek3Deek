@@ -744,6 +744,7 @@ class Gallery(QListWidget):
     cut_requested = Signal(list)
     paste_requested = Signal()
     delete_requested = Signal(list)
+    delete_folders_requested = Signal(list)       # folder tiles / rows to move to the Recycle Bin (the main window asks first)
     transfer_requested = Signal(list, bool)   # files, move (True) or copy (False) to a folder to be chosen
     refresh_thumb_requested = Signal(str)
     refresh_all_requested = Signal()
@@ -788,7 +789,7 @@ class Gallery(QListWidget):
                         ("Ctrl+Alt+Y", lambda: self._other_key(False)),
                         ("Ctrl+Alt+M", lambda: self._other_key(True)),
                         ("Ctrl+K", self._compare_key),
-                        ("Delete", lambda: self._emit_files(self.delete_requested)),
+                        ("Delete", self._delete_key),
                         ("Ctrl+C", lambda: self._emit_files(self.copy_requested)),
                         ("Ctrl+X", lambda: self._emit_files(self.cut_requested)),
                         ("Ctrl+V", lambda: self.paste_requested.emit()),
@@ -1128,6 +1129,29 @@ class Gallery(QListWidget):
                 out.append(path)
         return out
 
+    def selected_folders(self) -> list[str]:
+        out = []
+        for it in self.selectedItems():
+            path, is_dir = it.data(Qt.UserRole)
+            if is_dir and path not in out:
+                out.append(path)
+        return out
+
+    def _delete_key(self):
+        """Delete: the selected files; with none selected, the selected folder(s) (the main window asks first)."""
+        files = self._targets(self._current_file())
+        if files:
+            self.delete_requested.emit(files)
+            return
+        folders = self.selected_folders()
+        if not folders:
+            item = self.currentItem()
+            ud = item.data(Qt.UserRole) if item is not None else None
+            if ud and ud[1]:
+                folders = [ud[0]]
+        if folders:
+            self.delete_folders_requested.emit(folders)
+
     def _targets(self, fallback: str = "") -> list[str]:
         sel = self.selected_files()
         return sel or ([fallback] if fallback else [])
@@ -1402,6 +1426,11 @@ class Gallery(QListWidget):
                     menu.addAction("Remove from favourites", lambda _=False, p=path: self.favourite_requested.emit(p, False))
                 else:
                     menu.addAction("Add to favourites", lambda _=False, p=path: self.favourite_requested.emit(p, True))
+            if is_dir and os.path.isdir(path):
+                folders = self.selected_folders() if path in self.selected_folders() else [path]
+                menu.addSeparator()
+                menu.addAction("Delete folder…\tDel" if len(folders) == 1 else f"Delete {len(folders)} folders…\tDel",
+                               lambda _=False, f=folders: self.delete_folders_requested.emit(f))
             if not is_dir and self.library is not None:
                 targets = self._targets(path) if path in self.selected_files() else [path]
                 menu.addSeparator()

@@ -10,6 +10,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Controls](#controls)
 - **Your library**
   - [Managing files from the gallery](#managing-files-from-the-gallery)
+  - [Deleting folders](#deleting-folders)
   - [Favourite and recent folders](#favourite-and-recent-folders)
   - [Tags, colour labels, ratings and smart folders](#tags-colour-labels-ratings-and-smart-folders)
 - **Viewing**
@@ -182,6 +183,10 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 - **Thumbnails:** **Refresh thumbnail** (or `F5` with a file selected) throws away the saved picture and renders it again. Right-click empty space, or press `F5` with nothing selected, to refresh every thumbnail in the folder.
 
 **Large STEP files:** thumbnails for `.step` / `.stp` files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
+
+## Deleting folders
+
+In the thumbnail and details views, right-click a folder tile or row → **Delete folder…**, or select it and press **Delete**. A box tells you how many files and folders are inside and asks first (Cancel is the default). The folder and everything in it go to the **Recycle Bin / Trash**, never straight to permanent deletion: if the Recycle Bin cannot take it, the folder stays and you are told. Drive roots and your home folder are never offered. Any favourites inside the deleted folder are removed from your favourites, and a second pane that was showing it goes up to its parent. The folder tree has no delete command. With files and folders selected together, **Delete** removes only the files, as before.
 
 ## Favourite and recent folders
 

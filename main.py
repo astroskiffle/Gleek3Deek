@@ -863,6 +863,7 @@ class MainWindow(QMainWindow):
         g.paste_requested.connect(self._paste_files)
         g.transfer_requested.connect(self._transfer_files)
         g.delete_requested.connect(self._delete_files)
+        g.delete_folders_requested.connect(self._delete_folders)
         g.folder_changed.connect(lambda g=g: self._folder_changed(g))
         g.refresh_thumb_requested.connect(self._refresh_thumbnail)
         g.refresh_all_requested.connect(self._refresh_all_thumbnails)
@@ -1896,6 +1897,80 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Deleted {deleted} file{'s' if deleted != 1 else ''}", 6000)
         if errors:
             QMessageBox.warning(self, "Delete", "Could not delete:\n\n" + "\n".join(errors[:8]))
+
+    @staticmethod
+    def _folder_contents(folder: str, cap: int = 5000):
+        """(files, folders, more) inside a folder, counting at most `cap` entries."""
+        files = dirs = 0
+        for _root, ds, fs_ in os.walk(folder):
+            dirs += len(ds)
+            files += len(fs_)
+            if files + dirs >= cap:
+                return files, dirs, True
+        return files, dirs, False
+
+    @staticmethod
+    def _folder_protected(path: str) -> bool:
+        """Drive roots and the user's home folder are never offered for deletion."""
+        p = os.path.normcase(os.path.normpath(path))
+        if os.path.dirname(p) == p:
+            return True
+        return p == os.path.normcase(os.path.normpath(str(Path.home())))
+
+    def _delete_folders(self, folders: list):
+        """Move folders (and everything in them) to the Recycle Bin / Trash, after asking. Never deletes permanently."""
+        folders = [f for f in folders if os.path.isdir(f)]
+        if not folders:
+            return
+        blocked = [f for f in folders if self._folder_protected(f)]
+        if blocked:
+            QMessageBox.information(self, "Delete folder", "This folder cannot be deleted from here:\n\n" + "\n".join(blocked[:5]))
+            return
+        n = len(folders)
+        files = dirs = 0
+        more = False
+        for f in folders:
+            a, b, m_ = self._folder_contents(f)
+            files, dirs, more = files + a, dirs + b, more or m_
+        what = (f"{files}{'+' if more else ''} file{'s' if files != 1 else ''} and {dirs}{'+' if more else ''} "
+                f"folder{'s' if dirs != 1 else ''} inside")
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Delete folder" if n == 1 else "Delete folders")
+        box.setText(f"Move the folder “{os.path.basename(folders[0].rstrip(chr(92) + '/'))}” and everything in it to the Recycle Bin / Trash?"
+                    if n == 1 else f"Move {n} folders and everything in them to the Recycle Bin / Trash?")
+        box.setInformativeText(f"It contains {what}." if n == 1 else f"They contain {what}.")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        if box.exec() != QMessageBox.Yes:
+            return
+        done, errors = [], []
+        for path in folders:
+            res = QFile.moveToTrash(path)
+            if res[0] if isinstance(res, tuple) else bool(res):
+                done.append(path)
+            else:
+                errors.append(os.path.basename(path.rstrip("\\/")) or path)
+        for path in done:
+            base = os.path.normcase(os.path.normpath(path))
+            for fav in list(self.library.fav_paths()):
+                fp = os.path.normcase(os.path.normpath(fav))
+                if fp == base or fp.startswith(base + os.sep):
+                    self.library.remove_fav(fav)
+            if self.current_path and os.path.normcase(os.path.normpath(self.current_path)).startswith(base + os.sep):
+                self.current_path = ""
+            for g in self._galleries:                       # a pane showing the deleted folder (or one inside it) goes up to its parent
+                gf = os.path.normcase(os.path.normpath(g.folder)) if g.folder else ""
+                if g is not self.gallery and gf and (gf == base or gf.startswith(base + os.sep)):
+                    self._request_thumbs(g.populate(os.path.dirname(os.path.normpath(path))), g)
+        self._refresh_favourites()
+        self._library_saved()
+        self._refresh_gallery()
+        if done:
+            self.statusBar().showMessage(f"Moved {len(done)} folder{'s' if len(done) != 1 else ''} to the Recycle Bin / Trash", 6000)
+        if errors:
+            QMessageBox.warning(self, "Delete folder", "Could not move to the Recycle Bin / Trash (nothing was deleted permanently):\n\n"
+                                + "\n".join(errors[:8]))
 
     # ----- library: tags, colour labels, ratings, smart folders ----------------------------------
     def _library_saved(self):
