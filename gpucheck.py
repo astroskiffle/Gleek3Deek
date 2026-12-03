@@ -604,6 +604,7 @@ def run(argv: list) -> int:
                 v.set_axes(True)
                 v.set_info_visible(True)
                 v.ao_map_on = True
+                v.fxaa_on = False; v.renderer.SetUseFXAA(False)     # (not saved) reference pictures are taken without the smoothing pass
                 v.bloom_on, v.bloom_strength, v.bloom_size = False, 1.5, 0.04     # bloom is off unless a case turns it on
                 v.show_dims = False                   # the size overlay (a Measure tab switch the app remembers) would draw labels into every picture
                 v.env["fake_ao"], v.env["ao_strength"] = True, 0.6   # presets keep these two from the app's last use; the references were made with Fake AO on

@@ -37,6 +37,7 @@ from viewer_widgets import ExportTask, Overlay, UVLayoutView
 from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and others import them from here)
 from viewer_hud import HudMixin
 from viewer_shading import ShadingMixin
+from viewer_aa import AAMixin, valid_msaa
 from viewer_bloom import BloomMixin
 from viewer_compare import CompareMixin
 from viewer_split import SplitMixin
@@ -56,7 +57,7 @@ from viewer_capture import CaptureMixin
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, ShadingMixin, AAMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -219,6 +220,9 @@ class Viewer(HudMixin, ShadingMixin, BloomMixin, CompareMixin, SplitMixin, Camer
         self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
         self.emissive_on = str(self.settings.value("emissive_on", "true")).lower() in ("1", "true")
         self.emissive_strength = _setting_float(self.settings, "emissive_strength", 1.0)
+        self.msaa = self.msaa_running = valid_msaa(self.settings.value("msaa", 4))      # MSAA is fixed when the window is made
+        self.fxaa_on = str(self.settings.value("fxaa_on", "true")).lower() in ("1", "true")
+        self.line_smooth_on = str(self.settings.value("line_smooth_on", "true")).lower() in ("1", "true")
         self.bloom_on = str(self.settings.value("bloom_on", "false")).lower() in ("1", "true")
         self.bloom_strength = _setting_float(self.settings, "bloom_strength", 1.5)
         self.bloom_size = _setting_float(self.settings, "bloom_size", 0.04)
@@ -256,7 +260,7 @@ class Viewer(HudMixin, ShadingMixin, BloomMixin, CompareMixin, SplitMixin, Camer
         self.renderer = vtkRenderer()
         self.rw = self.vtk_widget.GetRenderWindow()
         self.rw.AddRenderer(self.renderer)
-        self.rw.SetMultiSamples(4)
+        self.rw.SetMultiSamples(self.msaa_running)
         self.iren = self.rw.GetInteractor()
         # Trackball: LMB orbit, RMB zoom, MMB pan
         self.style = vtkInteractorStyleTrackballCamera()
@@ -266,6 +270,7 @@ class Viewer(HudMixin, ShadingMixin, BloomMixin, CompareMixin, SplitMixin, Camer
         self.iren.Initialize()
         self.renderer.GetActiveCamera().SetViewAngle(self.fov)
 
+        self._aa_init()
         self._bloom_init()
         self._orbit_timer = QTimer(self)
         self._orbit_timer.timeout.connect(self._orbit_tick)

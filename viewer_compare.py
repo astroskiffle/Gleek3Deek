@@ -24,7 +24,8 @@ class CompareMixin:
                 str(src.settings.value("bg_custom", "")), src.grid_on, src.edges_on, src.axes_on, src.transparent,
                 round(float(src.fov), 3), bool(cam.GetParallelProjection()), bool(src.info_on),
                 bool(src.emissive_on), round(float(src.emissive_strength), 3), bool(src.vertex_tint), bool(src.ao_map_on),
-                bool(src.bloom_on), round(float(src.bloom_strength), 3), round(float(src.bloom_size), 3))
+                bool(src.bloom_on), round(float(src.bloom_strength), 3), round(float(src.bloom_size), 3),
+                bool(src.fxaa_on), bool(src.line_smooth_on))
 
     def follow(self, src, force: bool = False):
         """Copy how `src` is shown (shading, MatCap, environment, background, grid, edges, transparency, lens) onto
@@ -63,6 +64,14 @@ class CompareMixin:
                 ea.setChecked(any(abs(k - self.emissive_strength) < 1e-6 and ea.text() == name
                                   for name, k in EMISSIVE_STRENGTHS))
                 ea.blockSignals(False)
+        if (bool(self.fxaa_on), bool(self.line_smooth_on)) != (bool(src.fxaa_on), bool(src.line_smooth_on)):
+            self.fxaa_on, self.line_smooth_on = bool(src.fxaa_on), bool(src.line_smooth_on)    # follow the first pane, without saving
+            self.renderer.SetUseFXAA(self.fxaa_on)
+            self.rw.SetLineSmoothing(self.line_smooth_on)
+            for act, on in ((self.act_fxaa, self.fxaa_on), (self.act_linesm, self.line_smooth_on)):
+                act.blockSignals(True)
+                act.setChecked(on)
+                act.blockSignals(False)
         if (bool(self.bloom_on), self.bloom_strength, self.bloom_size) != (bool(src.bloom_on), src.bloom_strength, src.bloom_size):
             self.bloom_on, self.bloom_strength, self.bloom_size = bool(src.bloom_on), float(src.bloom_strength), float(src.bloom_size)
             self.act_bloom.blockSignals(True)

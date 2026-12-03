@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QToolButton
 from environment import ENV_BUILTIN_PRESETS
-from viewer_helpers import BACKGROUNDS, BLOOM_SIZES, BLOOM_STRENGTHS, EMISSIVE_STRENGTHS, ORBIT_SPEEDS, VIEW_LABELS
+from viewer_helpers import AA_MSAA_LEVELS, BACKGROUNDS, BLOOM_SIZES, BLOOM_STRENGTHS, EMISSIVE_STRENGTHS, ORBIT_SPEEDS, VIEW_LABELS
 
 
 class HudMixin:
@@ -60,6 +60,29 @@ class HudMixin:
                 ba.triggered.connect(lambda _=False, k=k, setter=setter: setter(k))
                 grp.addAction(ba)
                 menu.addAction(ba)
+        self.act_fxaa = QAction("Smooth edges (FXAA)", self, checkable=True)
+        self.act_fxaa.setChecked(self.fxaa_on)
+        self.act_fxaa.setToolTip("A smoothing pass over the finished picture. It catches jagged edges that the graphics card's own "
+                                 "anti-aliasing misses (cut-out textures, highlights, thin lines). Screenshots include it.")
+        self.act_fxaa.toggled.connect(self.set_fxaa)
+        self.act_linesm = QAction("Smooth lines (wireframe, edges)", self, checkable=True)
+        self.act_linesm.setChecked(self.line_smooth_on)
+        self.act_linesm.toggled.connect(self.set_line_smooth)
+        self.m_msaa = QMenu("Graphics-card anti-aliasing (MSAA)", self)
+        self.m_msaa.setToolTip("Smooths the outlines of polygons while they are drawn. Fixed when the window is made: a change applies "
+                               "the next time Gleek3Deek starts.")
+        mgrp = QActionGroup(self.m_msaa)
+        for name, k in AA_MSAA_LEVELS:
+            ma = QAction(name, self.m_msaa, checkable=True)
+            ma.setChecked(k == self.msaa)
+            ma.triggered.connect(lambda _=False, k=k: self.set_msaa(k))
+            mgrp.addAction(ma)
+            self.m_msaa.addAction(ma)
+        self.m_msaa.addSeparator()
+        self.m_msaa_note = self.m_msaa.addAction("In use")
+        self.m_msaa_note.setEnabled(False)
+        self.act_aatest = QAction("Test anti-aliasing…", self)
+        self.act_aatest.triggered.connect(self.check_antialiasing)
         self.act_vtint = QAction("Vertex colours on textured parts", self, checkable=True)
         self.act_vtint.setChecked(self.vertex_tint)
         self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
@@ -194,6 +217,11 @@ class HudMixin:
         menu.addMenu(self.m_bloom_size)
         menu.addAction(self.act_vtint)
         menu.addAction(self.act_aomap)
+        menu.addSeparator()
+        menu.addAction(self.act_fxaa)
+        menu.addAction(self.act_linesm)
+        menu.addMenu(self.m_msaa)
+        menu.addAction(self.act_aatest)
         menu.addSeparator()
         menu.addAction(self.act_split)
         menu.addMenu(self.m_split_style)
