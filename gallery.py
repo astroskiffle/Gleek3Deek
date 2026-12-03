@@ -67,11 +67,12 @@ _icon_cache: dict[str, QIcon] = {}
 def asset_icon(ext: str) -> QIcon:
     if ext in _icon_cache:
         return _icon_cache[ext]
-    S = 96
-    pm = QPixmap(S, S)
+    S = 256                   # drawn on a 96 x 96 plan and scaled up: an icon smaller than the card's icon size would be
+    pm = QPixmap(S, S)        # left small, and its label would sit higher than the labels of thumbnails that fill the card
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
+    p.scale(S / 96.0, S / 96.0)
     kind = filetypes.related_kind(ext) if ext else ""
     base = QColor(filetypes.RELATED_COLORS[kind] if kind else EXT_COLORS.get(ext, "#90A4AE"))
 
@@ -87,14 +88,14 @@ def asset_icon(ext: str) -> QIcon:
         poly([(60, 10), (76, 26), (60, 26)], base.darker(130))
         p.setPen(QColor("#10141a"))
         p.setFont(QFont("Sans", 9, QFont.Bold))
-        p.drawText(pm.rect().adjusted(0, 0, 0, -14), Qt.AlignHCenter | Qt.AlignBottom, ext.lstrip(".").upper())
+        p.drawText(QRectF(0, 0, 96, 82), Qt.AlignHCenter | Qt.AlignBottom, ext.lstrip(".").upper())
     else:
         poly([(48, 10), (84, 28), (48, 46), (12, 28)], base.lighter(130))   # top
         poly([(12, 28), (48, 46), (48, 86), (12, 66)], base)                # left
         poly([(84, 28), (48, 46), (48, 86), (84, 66)], base.darker(130))    # right
         p.setPen(QColor("#10141a"))
         p.setFont(QFont("Sans", 9, QFont.Bold))
-        p.drawText(pm.rect().adjusted(0, 0, 0, -2), Qt.AlignHCenter | Qt.AlignBottom,
+        p.drawText(QRectF(0, 0, 96, 94), Qt.AlignHCenter | Qt.AlignBottom,
                    ext.lstrip(".").split(".")[0].upper())
     p.end()
     ic = QIcon(pm)

@@ -191,3 +191,11 @@ def test_small_in_square(app):
     assert sq.width() == sq.height() == 80
     assert sq.pixelColor(40, 40).green() > 100 and sq.pixelColor(2, 2).alpha() == 0
     assert gallery.small_in_square(QImage()).isNull()
+
+
+@needs_qt
+def test_file_icons_fill_the_card_so_labels_line_up(app):
+    from PySide6.QtCore import QSize
+    import gallery
+    for ext in (".mtl", ".json", ".bin", ".obj", "folder"):
+        assert gallery.asset_icon(ext).actualSize(QSize(192, 192)) == QSize(192, 192), ext
