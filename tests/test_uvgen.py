@@ -367,21 +367,28 @@ def test_a_non_square_atlas_keeps_the_shape_of_the_surface():
 
 
 def test_the_generated_cube_has_no_stretch_even_from_a_non_square_atlas(monkeypatch):
-    # the cube's faces are squares; the stand-in atlas is 2 : 1, so only a correct conversion keeps stretch at 1
+    # the stand-in atlas lays every triangle out true to its 3D shape (in pixels), side by side in a long thin atlas;
+    # only a correct conversion of the UVs it returns (divided by width and height separately) keeps the stretch at 1
     v, f = cube()
     f = np.asarray(f)
 
     def fake_run(meshes, size, padding, cancel=None):
         pos, idx = meshes[0]
+        pos = np.asarray(pos, np.float64)
         n = len(idx)
         ni = np.arange(n * 3, dtype=np.int64).reshape(n, 3)
         vmap = np.asarray(idx).reshape(-1)
         uv = np.zeros((n * 3, 2))
-        for k in range(n):                                              # each triangle: its own right-angled corner, 1 unit legs
-            uv[3 * k:3 * k + 3] = [[0, 0], [1, 0], [0, 1]] if k % 2 == 0 else [[1, 1], [0, 1], [1, 0]]
-            uv[3 * k:3 * k + 3] += [(k // 2) * 1.5, 0]
-        w, h = 1.5 * (n // 2), 1.0                                      # a long thin atlas in pixels
-        return {"meshes": [(vmap, ni, uv / [w, h])], "width": w, "height": h, "charts": n // 2}
+        for k in range(n):
+            a, b, c = (pos[i] for i in np.asarray(idx)[k])
+            ab, ac = b - a, c - a
+            x = float(np.linalg.norm(ab))
+            ux = float(np.dot(ab, ac)) / x
+            uy = float(np.linalg.norm(np.cross(ab, ac))) / x
+            uv[3 * k:3 * k + 3] = (np.array([[0, 0], [x, 0], [ux, uy]]) + [k * 2.0, 0]) * 100.0      # an isometric copy, 100 px per unit
+        w, h = 100.0 * 2.0 * n, 100.0 * 1.0                                 # a long thin atlas in pixels
+        return {"meshes": [(vmap, ni, uv / [w, h])], "width": w, "height": h, "charts": n}
+    monkeypatch.setattr(uvgen, "have_xatlas", lambda: True)                # without this the box method runs where xatlas is not installed
     monkeypatch.setattr(uvgen, "run_xatlas", fake_run)
     res = uvgen.generate_uvs(v, f, "xatlas", 256, 4)
     from analysis import uv_metrics

@@ -61,13 +61,18 @@ def test_thumbnail_look_changes_cache_key():
     if not isinstance(gallery.ThumbnailManager, type):
         import pytest
         pytest.skip("Qt is replaced by stand-ins here")
-    m = object.__new__(gallery.ThumbnailManager)
-    m.studio, m.pano_path, m.transparent, m._studio_broken, m._env, m._rw = True, "", True, False, None, None
+    m = gallery.ThumbnailManager.__new__(gallery.ThumbnailManager)
+    if hasattr(m, "parent") or hasattr(gallery.ThumbnailManager, "metaObject"):
+        from PySide6.QtCore import QObject
+        QObject.__init__(m)                 # with the real Qt the object has to be initialised before it takes attributes
+    m.studio, m.pano_path, m.transparent, m._studio_broken, m._env, m._rw, m._post_broken = True, "", True, False, None, None, False
     a = m._look()
     m.configure(True, "", False)
     assert m._look() != a and not m.transparent
     m.configure(False, "", False)
-    assert m._look() == "plain"
+    assert m._look() == "plain|fx"                         # the cut-out and glow effects are part of the look
+    m._post_broken = True
+    assert m._look() == "plain|plainfx"
 
 
 def test_default_thumbnail_panorama_is_procedural():

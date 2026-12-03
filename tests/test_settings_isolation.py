@@ -22,6 +22,7 @@ class _FakeSettings:
 
 @pytest.fixture(autouse=True)
 def _back_to_normal():
+    end_isolation()                       # another test may have left the settings isolated
     yield
     end_isolation()
     _FakeSettings.leak = False
