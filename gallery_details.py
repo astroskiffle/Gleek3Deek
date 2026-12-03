@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QStandardItemModel
 from PySide6.QtWidgets import QHeaderView, QStyle, QStyledItemDelegate
 
@@ -125,6 +125,13 @@ class DetailsDelegate(QStyledItemDelegate):
         if isinstance(icon, QIcon) and not icon.isNull():
             icon.paint(painter, QRect(x0 + 8, rect.top() + (rect.height() - ICON_PX) // 2, ICON_PX, ICON_PX))
         pad = 8 + ICON_PX + 6
+        ud = index.data(Qt.UserRole)
+        favs = getattr(self.parent(), "favs", None)
+        if ud and ud[1] and favs:
+            from gallery import draw_fav_star, fav_key        # imported here: gallery imports this module
+            if fav_key(ud[0]) in favs:
+                draw_fav_star(painter, QRectF(x0 + pad - 3, rect.top(), 14, rect.height()), 13)
+                pad += 15
         name = index.data(Qt.DisplayRole) or ""
         w0 = h.sectionSize(0) - pad - 6
         painter.drawText(QRect(x0 + pad, rect.top(), max(0, w0), rect.height()), Qt.AlignVCenter | Qt.AlignLeft,

@@ -86,3 +86,54 @@ def test_file_menu_has_no_favourites_entry(app, tmp_path, monkeypatch):
         pytest.skip("this stand-in library does not serve the file menu")
     assert "Add to favourites" not in acts
     g.close()
+
+
+def _gold_pixels(g):
+    img = g.grab().toImage()
+    n = 0
+    for y in range(0, img.height(), 1):
+        for x in range(0, img.width(), 1):
+            c = img.pixelColor(x, y)
+            if abs(c.red() - 255) < 6 and abs(c.green() - 210) < 8 and abs(c.blue() - 63) < 10:
+                n += 1
+    return n
+
+
+@needs_qt
+@pytest.mark.parametrize("details", [False, True])
+def test_favourite_folders_get_a_gold_icon_and_a_star(app, tmp_path, details):
+    import gallery
+    (tmp_path / "fav").mkdir()
+    (tmp_path / "plain").mkdir()
+    g = gallery.Gallery()
+    g.resize(600, 420)
+    g.populate(str(tmp_path))
+    if details:
+        g.set_view("details")
+    g.show()
+    app.processEvents()
+    fav = os.path.join(str(tmp_path), "fav")
+    plain = os.path.join(str(tmp_path), "plain")
+    icon_of = lambda p: next(g.item(i).icon().cacheKey() for i in range(g.count()) if g.item(i).data(0x0100)[0] == p)
+    assert icon_of(fav) == icon_of(plain)
+    before = _gold_pixels(g)
+    g.set_favourites([fav])
+    app.processEvents()
+    assert icon_of(fav) != icon_of(plain)                       # the gold folder icon
+    assert icon_of(plain) == gallery.asset_icon("folder").cacheKey()
+    assert _gold_pixels(g) > before                             # the star is painted (details: icon is only 20 px, still gold)
+    g.set_favourites([])
+    app.processEvents()
+    assert icon_of(fav) == icon_of(plain) and _gold_pixels(g) == before
+    g.close()
+
+
+@needs_qt
+def test_a_rebuild_keeps_the_favourite_icons(app, tmp_path):
+    import gallery
+    (tmp_path / "fav").mkdir()
+    g = gallery.Gallery()
+    g.set_favourites([str(tmp_path / "fav")])
+    g.populate(str(tmp_path))
+    it = next(g.item(i) for i in range(g.count()))
+    assert it.icon().cacheKey() == gallery.asset_icon("favfolder").cacheKey()

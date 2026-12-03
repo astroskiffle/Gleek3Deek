@@ -65,6 +65,26 @@ class LoadTask(QRunnable):
 _icon_cache: dict[str, QIcon] = {}
 
 
+def fav_key(path: str) -> str:
+    """How a folder path is compared with the favourites."""
+    return os.path.normcase(os.path.normpath(path))
+
+
+def draw_fav_star(painter, box, px: int = 15):
+    """A yellow star with a dark edge, centred in `box` (a QRectF)."""
+    painter.save()
+    painter.setRenderHint(QPainter.TextAntialiasing, True)
+    f = QFont(painter.font())
+    f.setPixelSize(px)
+    f.setBold(True)
+    painter.setFont(f)
+    painter.setPen(QColor(0, 0, 0, 210))
+    painter.drawText(box.translated(0.8, 0.8), Qt.AlignCenter, "★")
+    painter.setPen(QColor("#ffd23f"))
+    painter.drawText(box, Qt.AlignCenter, "★")
+    painter.restore()
+
+
 def asset_icon(ext: str) -> QIcon:
     if ext in _icon_cache:
         return _icon_cache[ext]
@@ -76,13 +96,15 @@ def asset_icon(ext: str) -> QIcon:
     p.scale(S / 96.0, S / 96.0)
     kind = filetypes.related_kind(ext) if ext else ""
     base = QColor(filetypes.RELATED_COLORS[kind] if kind else EXT_COLORS.get(ext, "#90A4AE"))
+    if ext == "favfolder":
+        base = QColor("#E8A81C")                 # a favourite folder: the same folder in gold
 
     def poly(pts, color):
         p.setBrush(QBrush(color))
         p.setPen(QPen(color.darker(160), 1.5))
         p.drawPolygon(QPolygonF([QPointF(*q) for q in pts]))
 
-    if ext == "folder":
+    if ext in ("folder", "favfolder"):
         poly([(10, 28), (38, 28), (46, 36), (86, 36), (86, 76), (10, 76)], base)
     elif kind:                                   # a related file: a flat page with a folded corner, not a cube
         poly([(22, 10), (60, 10), (76, 26), (76, 86), (22, 86)], base.lighter(115))
@@ -547,6 +569,15 @@ class CardDelegate(QStyledItemDelegate):
             painter.drawRoundedRect(QRectF(option.rect).adjusted(2, 2, -2, -2), 6, 6)
         painter.restore()
         super().paint(painter, option, index)
+        ud = index.data(Qt.UserRole)
+        view = self.parent()
+        is_fav = bool(ud and ud[1] and getattr(view, "favs", None) and fav_key(ud[0]) in view.favs)
+        if is_fav:
+            opt0 = QStyleOptionViewItem(option)
+            self.initStyleOption(opt0, index)
+            st = option.widget.style() if option.widget else QApplication.style()
+            ir = st.subElementRect(QStyle.SE_ItemViewItemDecoration, opt0, option.widget)
+            draw_fav_star(painter, QRectF(ir.right() - 22, ir.top() + 2, 20, 20), 17)
         if not stars:
             return
         opt = QStyleOptionViewItem(option)
@@ -786,6 +817,7 @@ class Gallery(QListWidget):
         self.folder = ""
         self.virtual = ""                          # title of a smart-folder view ("" = a normal folder)
         self.library = None
+        self.favs: set = set()                       # favourite folders (fav_key form): gold icon and a star
         self._entries: list[dict] = []
         self._filter = ""
         self._sort = 0
@@ -916,6 +948,19 @@ class Gallery(QListWidget):
             self.viewport().update()          # repaint whole cards: the colour tint is wider than the icon
 
     # ----- content
+    def set_favourites(self, paths):
+        """Mark the folders in `paths` as favourites (a gold icon here, a star painted by the delegates)."""
+        favs = {fav_key(p) for p in (paths or ())}
+        if favs == self.favs:
+            return
+        self.favs = favs
+        for i in range(self.count()):
+            it = self.item(i)
+            ud = it.data(Qt.UserRole)
+            if ud and ud[1]:
+                it.setIcon(asset_icon("favfolder" if fav_key(ud[0]) in favs else "folder"))
+        self.viewport().update()
+
     def set_library(self, library):
         self.library = library
 
@@ -1039,7 +1084,7 @@ class Gallery(QListWidget):
         self._order = []
         for e in dirs + files:
             if e["dir"]:
-                it = QListWidgetItem(asset_icon("folder"), e["name"])
+                it = QListWidgetItem(asset_icon("favfolder" if fav_key(e["path"]) in self.favs else "folder"), e["name"])
                 it.setData(Qt.UserRole, (e["path"], True))
                 it.setData(gallery_details.ROLE_COLS, gallery_details.row_cells(e, None))
             else:

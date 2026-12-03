@@ -854,6 +854,7 @@ class MainWindow(QMainWindow):
         g.itemSelectionChanged.connect(self._update_pane_buttons)
         g.other_pane_requested.connect(lambda f, mv, g=g: self._to_other_pane(g, f, mv))
         self._galleries.append(g)
+        g.set_favourites(self.library.fav_paths())
         return g
 
     def _request_thumbs(self, paths: list, g=None):
@@ -2135,6 +2136,8 @@ class MainWindow(QMainWindow):
     def _refresh_favourites(self):
         favs = self.library.fav_paths()
         self.fav_delegate.favs = {os.path.normcase(os.path.normpath(p)) for p in favs}
+        for gl in self._galleries:
+            gl.set_favourites(favs)                      # gold icon and star on the folder tiles and rows
         self.tree.viewport().update()
         self.fav_list.clear()
         for p in favs:
