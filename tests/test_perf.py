@@ -13,7 +13,7 @@ def test_pixel_bound_verdict():
 
 
 def test_geometry_bound_verdict_and_counts():
-    out = viewer_perf.perf_verdict({"now": 40.0, "far": 38.0}, 800, 3_000_000)
+    out = viewer_perf.perf_verdict({"now": 40.0, "far": 38.0}, 800, 3_000_000, "Intel(R) UHD Graphics")
     assert any("Geometry dominates" in t for t in out)
     assert any("800 separate parts" in t for t in out) and any("3,000,000" in t for t in out)
 
