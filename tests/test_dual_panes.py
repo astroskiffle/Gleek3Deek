@@ -3,6 +3,7 @@ import pytest
 
 try:
     import main
+    main.MainWindow._keep_left_pane
 except Exception:                      # the stand-in Qt of the light test run cannot import the main window
     pytest.skip("needs the real Qt", allow_module_level=True)
 
