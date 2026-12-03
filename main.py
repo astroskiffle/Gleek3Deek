@@ -855,6 +855,7 @@ class MainWindow(QMainWindow):
         g.open_folder.connect(self.goto_folder)
         g.favourite_requested.connect(lambda p, add: self._add_favourite(p) if add else self._remove_favourite(p))
         g.rename_requested.connect(self._rename_file)
+        g.rename_folder_requested.connect(self._rename_folder)
         g.files_dropped.connect(self._files_dropped)
         g.notice.connect(lambda t: self.statusBar().showMessage(t, 8000))
         g.batch_rename_requested.connect(self._batch_rename)
@@ -1613,6 +1614,87 @@ class MainWindow(QMainWindow):
         self._refresh_gallery(select=dst)
         self.statusBar().showMessage(f"Renamed to {new_base + ext}", 6000)
 
+    @staticmethod
+    def _under(path: str, base: str) -> bool:
+        """`path` is `base` or inside it."""
+        p, b = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(base))
+        return p == b or p.startswith(b + os.sep)
+
+    @staticmethod
+    def _swap_prefix(path: str, old: str, new: str) -> str:
+        """`path` (at or under `old`) as it reads under `new`."""
+        old = os.path.normpath(old)
+        rest = os.path.normpath(path)[len(old):].lstrip("\\/")
+        return os.path.join(new, rest) if rest else os.path.normpath(new)
+
+    def _apply_folder_rename(self, src: str, dst: str):
+        """Rename a folder on disk and make everything that remembers its path follow: tags, colours and ratings of the
+        files in it, favourites, Z-up choices, thumbnails, recent lists, the panes. Returns an error text ('' = done)."""
+        if self.library.path and self._under(self.library.path, src):
+            return "The library file is inside this folder, so the folder cannot be renamed from here."
+        moved = []                                         # (old path, old thumbnail, Z-up) of the models inside, before the name changes
+        for root, _dirs, files in os.walk(src):
+            for f in files:
+                if asset_ext(f) in ALL_EXTS:
+                    p = os.path.join(root, f)
+                    moved.append((p, self.thumbs._cache_file(p), ORIENT.get(p)))
+            if len(moved) >= 4000:
+                break
+        try:
+            os.rename(src, dst)
+        except OSError as e:
+            return str(e)
+        self.library.rename_folder(src, dst)
+        for p, cache, up in moved:
+            new = self._swap_prefix(p, src, dst)
+            if up == "Z":
+                ORIENT.set(new, "Z")
+                ORIENT.set(p, "Y")
+            self.thumbs.adopt(cache, new)
+        for key in ("recent_folders", "fileops/recent"):
+            v = self.settings.value(key, [])
+            v = [v] if isinstance(v, str) and v else (v or [])
+            self.settings.setValue(key, [self._swap_prefix(str(p), src, dst) if self._under(str(p), src) else str(p) for p in v])
+        if self.current_path and self._under(self.current_path, src):
+            self.current_path = self._swap_prefix(self.current_path, src, dst)
+        for g in self._galleries:                          # a pane that was showing the folder or one inside it follows
+            if g.folder and not g.virtual and self._under(g.folder, src):
+                where = self._swap_prefix(g.folder, src, dst)
+                if g is self.gallery:
+                    self.goto_folder(where)
+                else:
+                    self._request_thumbs(g.populate(where), g)
+        self._refresh_favourites()
+        self._library_saved()
+        return ""
+
+    def _rename_folder(self, path: str):
+        if not os.path.isdir(path):
+            return
+        parent, old = os.path.split(os.path.normpath(path))
+        new, ok = QInputDialog.getText(self, "Rename folder", "New folder name:", QLineEdit.Normal, old)
+        new = new.strip()
+        if not ok or not new or new == old:
+            return
+        if new in (".", "..") or any(c in new for c in '\\/:*?"<>|') or new.endswith("."):
+            QMessageBox.warning(self, "Rename folder", 'A folder name can\'t contain any of:  \\ / : * ? " < > |  or end with a dot.')
+            return
+        dst = os.path.join(parent, new)
+        if os.path.exists(dst) and os.path.normcase(dst) != os.path.normcase(path):
+            QMessageBox.warning(self, "Rename folder", f"“{new}” already exists here.")
+            return
+        err = self._apply_folder_rename(path, dst)
+        if err:
+            hint = ("\n\nWindows may have the folder open (it can be expanded in the folder tree, or shown in the other pane, "
+                    "or open in another program). Close or leave it and try again.") if "denied" in err.lower() or "being used" in err.lower() else ""
+            QMessageBox.warning(self, "Rename folder", f"Could not rename the folder.\n\n{err}{hint}")
+            return
+        self._undo.append({"label": f"rename of folder {old}", "moves": [], "models": [], "batch": False, "folder": (path, dst)})
+        del self._undo[:-self.MAX_UNDO]
+        self._update_undo_action()
+        self._refresh_gallery(select=dst)
+        self.statusBar().showMessage(f"Renamed the folder to {new}", 6000)
+
     def _batch_rename(self, paths: list):
         paths = [p for p in paths if os.path.isfile(p)]
         if len(paths) < 2:
@@ -1779,6 +1861,18 @@ class MainWindow(QMainWindow):
             return
         entry = self._undo.pop()
         self._update_undo_action()
+        if entry.get("folder"):                              # a folder rename: put the old name back
+            src, dst = entry["folder"]
+            if not os.path.isdir(dst) or os.path.exists(src):
+                QMessageBox.warning(self, "Undo", "The folder could not be put back (it was changed or removed since, or the old name is taken).")
+                return
+            err = self._apply_folder_rename(dst, src)
+            if err:
+                QMessageBox.warning(self, "Undo", f"Could not put the folder back.\n\n{err}")
+                return
+            self._refresh_gallery(select=src)
+            self.statusBar().showMessage(f"Undid the {entry['label']}", 8000)
+            return
         caches = {d: self.thumbs._cache_file(d) for _s, d in entry["models"]}
         if entry.get("batch"):
             back, err = fileops.rename_many([(d, s) for s, d in entry["moves"]])

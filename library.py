@@ -389,6 +389,40 @@ class Library:
         self._dirty.update((ok, _nk(e["p"])))
         self.save()
 
+    def rename_folder(self, old: str, new: str) -> int:
+        """A folder was renamed inside the app: the data of the files in it, and its favourites, follow it.
+        Returns how many file entries were moved."""
+        old = os.path.normpath(old)
+        base = os.path.normcase(old)
+
+        def moved(ap: str):
+            n = os.path.normcase(ap)
+            if n == base:
+                return os.path.normpath(new)
+            if n.startswith(base + os.sep):
+                return os.path.join(new, ap[len(old):].lstrip("\\/"))
+            return None
+        count = 0
+        for nk, e in list(self.files.items()):
+            target = moved(self.abspath(e["p"]))
+            if target is None:
+                continue
+            del self.files[nk]
+            e["p"] = self.key(target)
+            self.files[_nk(e["p"])] = e
+            self._dirty.update((nk, _nk(e["p"])))
+            count += 1
+        favs = []
+        for k in self.favourites:
+            target = moved(self.abspath(k))
+            favs.append(self.key(target) if target is not None else k)
+            if target is not None:
+                self._fav_dirty = True
+        self.favourites = favs
+        if count or self._fav_dirty:
+            self.save()
+        return count
+
     def relink(self, folder: str, files) -> int:
         """Files of `folder` that were renamed outside the app: match them by fingerprint to entries whose file is
         gone. Cheap when nothing is missing (the usual case). Returns how many entries were re-attached."""

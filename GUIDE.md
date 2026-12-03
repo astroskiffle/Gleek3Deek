@@ -10,6 +10,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Controls](#controls)
 - **Your library**
   - [Managing files from the gallery](#managing-files-from-the-gallery)
+  - [Renaming folders](#renaming-folders)
   - [Deleting folders](#deleting-folders)
   - [Favourite and recent folders](#favourite-and-recent-folders)
   - [Tags, colour labels, ratings and smart folders](#tags-colour-labels-ratings-and-smart-folders)
@@ -183,6 +184,10 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 - **Thumbnails:** **Refresh thumbnail** (or `F5` with a file selected) throws away the saved picture and renders it again. Right-click empty space, or press `F5` with nothing selected, to refresh every thumbnail in the folder.
 
 **Large STEP files:** thumbnails for `.step` / `.stp` files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
+
+## Renaming folders
+
+In the thumbnail and details views, right-click a folder tile or row → **Rename folder…**, or select it and press **F2**. Type the new name; a folder that already exists with that name, or a name with a forbidden character, is refused. Everything that remembers the folder follows it: the tags, colour labels and ratings of the files inside, favourites (the folder and any inside it), Z-up choices, thumbnails (so they are not redrawn), the recent-folder lists, and a second pane that was showing it. **Undo** (Ctrl+Z) puts the old name back with all of that. If Windows has the folder open (it can be expanded in the folder tree, or open in another program) the rename can be refused; close or leave it and try again. The library file's own folder cannot be renamed from here.
 
 ## Deleting folders
 

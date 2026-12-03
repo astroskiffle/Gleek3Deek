@@ -738,6 +738,7 @@ class Gallery(QListWidget):
     current_changed = Signal(str)      # the file under the cursor changed ("" = none or a folder)
     counts = Signal(int, int)          # models shown, models total
     rename_requested = Signal(str)
+    rename_folder_requested = Signal(str)         # a folder tile / row: rename it (the main window asks for the name)
     batch_rename_requested = Signal(list)
     compare_requested = Signal(list)
     copy_requested = Signal(list)      # the selected files
@@ -784,7 +785,7 @@ class Gallery(QListWidget):
         self.itemDoubleClicked.connect(self._activated)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._context_menu)
-        for key, fn in (("F2", lambda: self._emit_file(self.rename_requested)),
+        for key, fn in (("F2", self._rename_key),
                         ("Ctrl+F2", self._batch_key),
                         ("Ctrl+Alt+Y", lambda: self._other_key(False)),
                         ("Ctrl+Alt+M", lambda: self._other_key(True)),
@@ -1401,6 +1402,17 @@ class Gallery(QListWidget):
             if not it.data(Qt.UserRole)[1]:
                 it.setSelected(not it.isSelected())
 
+    def _rename_key(self):
+        """F2: rename the current file, or the current folder when a folder is under the cursor."""
+        path = self._current_file()
+        if path:
+            self.rename_requested.emit(path)
+            return
+        item = self.currentItem()
+        ud = item.data(Qt.UserRole) if item is not None else None
+        if ud and ud[1] and os.path.isdir(ud[0]):
+            self.rename_folder_requested.emit(ud[0])
+
     def _emit_file(self, signal):
         path = self._current_file()
         if path:
@@ -1429,6 +1441,8 @@ class Gallery(QListWidget):
             if is_dir and os.path.isdir(path):
                 folders = self.selected_folders() if path in self.selected_folders() else [path]
                 menu.addSeparator()
+                ren_f = menu.addAction("Rename folder…\tF2", lambda _=False, p=path: self.rename_folder_requested.emit(p))
+                ren_f.setEnabled(len(folders) == 1)
                 menu.addAction("Delete folder…\tDel" if len(folders) == 1 else f"Delete {len(folders)} folders…\tDel",
                                lambda _=False, f=folders: self.delete_folders_requested.emit(f))
             if not is_dir and self.library is not None:
