@@ -18,6 +18,14 @@ def test_geometry_bound_verdict_and_counts():
     assert any("800 separate parts" in t for t in out) and any("3,000,000" in t for t in out)
 
 
+def test_integrated_card_hint_only_for_weak_cards():
+    rows = {"now": 50.0, "far": 45.0}
+    weak = viewer_perf.perf_verdict(rows, 100, 5_000_000, "Intel(R) UHD Graphics")
+    assert any("integrated" in t for t in weak) and any("High performance" in t for t in weak)
+    strong = viewer_perf.perf_verdict(rows, 100, 5_000_000, "NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2")
+    assert not any("integrated" in t or "High performance" in t for t in strong)
+
+
 def test_light_model_and_fast_frames():
     out = viewer_perf.perf_verdict({"now": 10.0, "far": 9.5}, 3, 5000)
     assert any("fixed cost" in t for t in out) and any("60 frames" in t for t in out)

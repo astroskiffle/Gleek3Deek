@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import time
 
+WARMUP_FRAMES = 60          # untimed frames before the first measurement
 FRAMES = 36                 # frames timed per variant
 ORBIT_STEP = 2.0            # degrees the camera turns between frames
 
 
-def perf_verdict(rows: dict, n_actors: int, tris: int) -> list:
+def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "") -> list:
     """Plain-language findings from the timed variants (milliseconds per frame, keyed by variant)."""
     out = []
     base = rows.get("now", 0.0)
@@ -37,8 +38,12 @@ def perf_verdict(rows: dict, n_actors: int, tris: int) -> list:
         out.append(f"The ground, shadow, grid, axes and info panel together cost about {base - extras:.1f} ms per frame.")
     if n_actors > 300:
         out.append(f"{n_actors} separate parts means that many draw calls per frame; merging parts that share a material would reduce this.")
-    if tris > 2_000_000:
+    weak = any(k in gpu.lower() for k in ("intel", "uhd", "iris", "llvmpipe", "microsoft basic"))
+    if tris > 2_000_000 and weak:
         out.append(f"{tris:,} triangles is a lot for an integrated graphics card.")
+    if weak:
+        out.append("If this computer also has a dedicated graphics card (NVIDIA or AMD), Windows may be running Gleek3Deek on the "
+                   "integrated one: open Settings → System → Display → Graphics, add Gleek3Deek, and choose High performance.")
     if base <= 16.7:
         out.append("Already at 60 frames per second or better; any difference to other viewers is not from rendering speed.")
     return out
@@ -86,6 +91,7 @@ class PerfMixin:
         QApplication.setOverrideCursor(Qt_WaitCursor())
         try:
             self._bloom_busy = True                              # keep the halo from being recalculated while we time frames
+            self._perf_time(WARMUP_FRAMES)                       # a laptop graphics card needs a moment to leave its idle clock speed
             rows["now"] = self._perf_time()
             if was_fxaa:
                 self.renderer.SetUseFXAA(False)
@@ -125,7 +131,7 @@ class PerfMixin:
                 ms = rows[key]
                 lines.append(f"{label}: {ms:.1f} ms per frame ({1000.0 / ms:.0f} fps)" if ms > 0 else f"{label}: not measured")
         lines.append("")
-        lines += perf_verdict(rows, n, tris)
+        lines += perf_verdict(rows, n, tris, gpu)
         QMessageBox.information(self.window(), "Performance check", "\n".join(lines))
 
     def _perf_props(self):
