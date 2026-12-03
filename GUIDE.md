@@ -135,6 +135,13 @@ Everything the viewer does is in the menu bar as well as on keys: **View** (how 
 | Reset camera | `R` |
 | Close viewer | `Esc` or the ✕ button |
 
+## Related files and the preview pane
+
+Two buttons in the gallery toolbar (both remembered between runs):
+
+- **Related files** also shows the files that sit next to your models: pictures (`.jpg .jpeg .png .webp .gif .bmp .tga .tif .tiff`), `.mtl`, `.json` and `.bin`. Pictures get a real thumbnail; the others a coloured page icon. Everything that works on models only (the model count, Left/Right stepping in the viewer, compare, the contact sheet, thumbnails) still ignores them. Double-click a related file to open it with its default app. Rename, copy, cut, delete, drag and drop, tags, colours and ratings work on them as on models. Other kinds of file (`.mp4`, `.mp3`, `.exe`, spreadsheets …) are never shown.
+- **Preview** (`F4`) opens a pane to the right of the gallery that shows the selected file without opening it in the viewer: a picture (an animated GIF plays), the start of a `.mtl` or `.json` text, the size of a `.bin`, or a model's thumbnail with its size and date.
+
 ## Managing files from the gallery
 
 Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `Ctrl+I` to invert the selection) and right-click, or use the keys:

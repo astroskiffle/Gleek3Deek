@@ -24,6 +24,7 @@ from vtkmodules.util import numpy_support
 from vtkmodules.vtkRenderingCore import (
     vtkPolyDataMapper, vtkRenderer, vtkRenderWindow, vtkWindowToImageFilter)
 import fileops
+import filetypes
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
                      cutout_attach, human_size, load_scene)
@@ -71,7 +72,8 @@ def asset_icon(ext: str) -> QIcon:
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    base = QColor(EXT_COLORS.get(ext, "#90A4AE"))
+    kind = filetypes.related_kind(ext) if ext else ""
+    base = QColor(filetypes.RELATED_COLORS[kind] if kind else EXT_COLORS.get(ext, "#90A4AE"))
 
     def poly(pts, color):
         p.setBrush(QBrush(color))
@@ -80,6 +82,12 @@ def asset_icon(ext: str) -> QIcon:
 
     if ext == "folder":
         poly([(10, 28), (38, 28), (46, 36), (86, 36), (86, 76), (10, 76)], base)
+    elif kind:                                   # a related file: a flat page with a folded corner, not a cube
+        poly([(22, 10), (60, 10), (76, 26), (76, 86), (22, 86)], base.lighter(115))
+        poly([(60, 10), (76, 26), (60, 26)], base.darker(130))
+        p.setPen(QColor("#10141a"))
+        p.setFont(QFont("Sans", 9, QFont.Bold))
+        p.drawText(pm.rect().adjusted(0, 0, 0, -14), Qt.AlignHCenter | Qt.AlignBottom, ext.lstrip(".").upper())
     else:
         poly([(48, 10), (84, 28), (48, 46), (12, 28)], base.lighter(130))   # top
         poly([(12, 28), (48, 46), (48, 86), (12, 66)], base)                # left
@@ -510,6 +518,7 @@ class StarRow(QWidget):
 
 ROLE_RATING = Qt.UserRole + 1
 ROLE_COLOR = Qt.UserRole + 2
+ROLE_RELATED = Qt.UserRole + 3
 
 
 class CardDelegate(QStyledItemDelegate):
@@ -567,7 +576,7 @@ def dropped_models(md) -> list:
     out = []
     for u in md.urls():
         p = u.toLocalFile() if u.isLocalFile() else ""
-        if p and os.path.isfile(p) and asset_ext(p) in ALL_EXTS and p not in out:
+        if p and os.path.isfile(p) and (asset_ext(p) in ALL_EXTS or filetypes.is_related(p)) and p not in out:
             out.append(os.path.normpath(p))
     return out
 
@@ -583,11 +592,65 @@ def drop_plan(md, dest: str, mods, internal: bool):
                                        shift=bool(mods & Qt.ShiftModifier), internal=internal)
 
 
+def scan_folder(folder: str, related: bool = False) -> list:
+    """The entries of one folder: sub-folders, the models and, with `related`, the pictures / .mtl / .json / .bin."""
+    entries = []
+    try:
+        with os.scandir(folder) as scan:
+            for e in scan:
+                if e.name.startswith("."):
+                    continue
+                try:
+                    if e.is_dir():
+                        entries.append({"path": e.path, "name": e.name, "ext": "",
+                                        "dir": True, "size": 0, "mtime": 0.0})
+                        continue
+                    ext = asset_ext(e.name)
+                    kind = filetypes.related_kind(e.name) if related else ""
+                    if ext in ALL_EXTS or kind:
+                        st = e.stat()
+                        entries.append({"path": e.path, "name": e.name, "ext": ext or filetypes.ext_of(e.name),
+                                        "dir": False, "size": st.st_size, "mtime": st.st_mtime,
+                                        "related": bool(kind and ext not in ALL_EXTS), "kind": kind})
+                except OSError:
+                    continue
+    except OSError:
+        entries = []
+    return entries
+
+
+class _ImgSignals(QObject):
+    done = Signal(str, object)
+
+
+class _ImageThumbTask(QRunnable):
+    """Reads a picture at thumbnail size on a worker thread (never the whole picture into memory twice)."""
+    def __init__(self, sig, path: str, px: int):
+        super().__init__()
+        self.sig, self.path, self.px = sig, path, max(64, int(px))
+
+    def run(self):
+        try:
+            from PySide6.QtGui import QImageReader
+            r = QImageReader(self.path)
+            r.setAutoTransform(True)
+            sz = r.size()
+            if sz.isValid() and max(sz.width(), sz.height()) > self.px:
+                sz.scale(self.px, self.px, Qt.KeepAspectRatio)
+                r.setScaledSize(sz)
+            img = r.read()
+        except Exception:
+            img = None
+        self.sig.done.emit(self.path, img)
+
+
 class Gallery(QListWidget):
     DRAG_MIME = "application/x-gleek3deek-drag"      # marks a drag that started in this gallery
     files_dropped = Signal(list, str, bool)          # files, folder they were dropped on, move (True) or copy (False)
     open_asset = Signal(str)
     open_folder = Signal(str)
+    open_related = Signal(str)         # a picture / text / data file was opened (double-click)
+    current_changed = Signal(str)      # the file under the cursor changed ("" = none or a folder)
     counts = Signal(int, int)          # models shown, models total
     rename_requested = Signal(str)
     batch_rename_requested = Signal(list)
@@ -653,6 +716,13 @@ class Gallery(QListWidget):
         self._poll.setInterval(1500)
         self._poll.timeout.connect(self._poll_folder)
         self._poll.start()
+        self.related = False                       # show the pictures, .mtl, .json, .bin that sit beside the models
+        self._img_pool = QThreadPool(self)
+        self._img_pool.setMaxThreadCount(2)
+        self._img_sig = _ImgSignals()
+        self._img_sig.done.connect(self._image_thumb_done)
+        self._img_asked: set = set()
+        self.currentItemChanged.connect(lambda cur, _prev: self.current_changed.emit(self._current_file()))
         self.folder = ""
         self.virtual = ""                          # title of a smart-folder view ("" = a normal folder)
         self.library = None
@@ -675,6 +745,28 @@ class Gallery(QListWidget):
     def set_sort(self, idx: int):
         self._sort = max(0, min(idx, len(SORTS) - 1))
         self._rebuild()
+
+    def set_related(self, on: bool) -> list[str]:
+        """Show (or hide) the related files. Returns the models that still need a thumbnail."""
+        on = bool(on)
+        if on == self.related:
+            return []
+        self.related = on
+        if self.virtual or not self.folder:
+            return []
+        return self.rescan()
+
+    def _want_image_thumbs(self):
+        for e in self._entries:
+            p = e.get("path", "")
+            if e.get("related") and e.get("kind") == "image" and p not in self._thumbs and p not in self._img_asked:
+                self._img_asked.add(p)
+                self._img_pool.start(_ImageThumbTask(self._img_sig, p, self.iconSize().width() * 2))
+
+    def _image_thumb_done(self, path: str, img):
+        if img is None or img.isNull():
+            return
+        self.set_thumb(path, QPixmap.fromImage(img))
 
     def asset_paths(self) -> list[str]:
         """Models currently shown, in display order."""
@@ -735,30 +827,8 @@ class Gallery(QListWidget):
         else:
             self._seen = now
 
-    @staticmethod
-    def _scan(folder: str) -> list:
-        entries = []
-        try:
-            with os.scandir(folder) as scan:
-                for e in scan:
-                    if e.name.startswith("."):
-                        continue
-                    try:
-                        if e.is_dir():
-                            entries.append({"path": e.path, "name": e.name, "ext": "",
-                                            "dir": True, "size": 0, "mtime": 0.0})
-                        else:
-                            ext = asset_ext(e.name)
-                            if ext in ALL_EXTS:
-                                st = e.stat()
-                                entries.append({"path": e.path, "name": e.name, "ext": ext,
-                                                "dir": False, "size": st.st_size,
-                                                "mtime": st.st_mtime})
-                    except OSError:
-                        continue
-        except OSError:
-            entries = []
-        return entries
+    def _scan(self, folder: str, related=None) -> list:
+        return scan_folder(folder, self.related if related is None else related)
 
     def _relink(self, folder: str, entries: list):
         if self.library is not None:
@@ -772,12 +842,13 @@ class Gallery(QListWidget):
         self.virtual = ""
         self._filter = ""
         self._thumbs = {}
+        self._img_asked = set()
         entries = self._scan(folder)
         self._entries = entries
         self._relink(folder, entries)
         self._rebuild(keep=False)
         self._sig, self._seen = self._signature(entries), None
-        return [e["path"] for e in entries if not e["dir"]]
+        return [e["path"] for e in entries if not e["dir"] and not e.get("related")]
 
     def rescan(self) -> list[str]:
         """Re-read the open folder after it changed on disk, keeping the search, sort, selection, scroll position
@@ -795,6 +866,11 @@ class Gallery(QListWidget):
             if e["dir"]:
                 continue
             p = e["path"]
+            if e.get("related"):
+                if p in old and old[p] != (e["size"], e["mtime"]):
+                    self._thumbs.pop(p, None)      # a changed picture is read again
+                    self._img_asked.discard(p)
+                continue
             if p in old and old[p] != (e["size"], e["mtime"]):
                 self._thumbs.pop(p, None)          # the file itself changed: make a new thumbnail
                 need.append(p)
@@ -840,6 +916,7 @@ class Gallery(QListWidget):
                 m = self._meta(e["path"]) or {}
                 it = QListWidgetItem(QIcon(pm) if pm is not None else asset_icon(e["ext"]), e["name"])
                 it.setData(Qt.UserRole, (e["path"], False))
+                it.setData(ROLE_RELATED, bool(e.get("related")))
                 it.setData(ROLE_RATING, int(m.get("rating", 0) or 0))
                 when = datetime.fromtimestamp(e["mtime"]).strftime("%Y-%m-%d %H:%M")
                 tip = f'{e["path"]}\n{human_size(e["size"])}  ·  {when}'
@@ -849,7 +926,8 @@ class Gallery(QListWidget):
                 if m.get("color") in colors:
                     it.setData(ROLE_COLOR, colors[m["color"]])
                 self._items[e["path"]] = it
-                self._order.append(e["path"])
+                if not e.get("related"):
+                    self._order.append(e["path"])
             self.addItem(it)
         self.setUpdatesEnabled(True)
         if keep:
@@ -860,8 +938,9 @@ class Gallery(QListWidget):
             if cur in self._items:
                 self.setCurrentItem(self._items[cur], QItemSelectionModel.NoUpdate)
             self.verticalScrollBar().setValue(scroll)
-        total = sum(1 for e in self._entries if not e["dir"])
-        self.counts.emit(len(files), total)
+        total = sum(1 for e in self._entries if not e["dir"] and not e.get("related"))
+        self.counts.emit(sum(1 for e in files if not e.get("related")), total)
+        self._want_image_thumbs()
 
     # ----- tags, colours, ratings (they live in the library file, never in the model files)
     def selected_files(self) -> list[str]:
@@ -902,6 +981,8 @@ class Gallery(QListWidget):
 
     def _refresh_key(self):
         path = self._current_file()
+        if path and self._is_related(path):
+            return
         if path:
             self.refresh_thumb_requested.emit(path)
         else:
@@ -916,7 +997,11 @@ class Gallery(QListWidget):
             self.viewport().update()
 
     def file_paths(self) -> list[str]:
-        return [e["path"] for e in self._entries if not e["dir"]]
+        return [e["path"] for e in self._entries if not e["dir"] and not e.get("related")]
+
+    def _is_related(self, path: str) -> bool:
+        it = self._items.get(path)
+        return bool(it is not None and it.data(ROLE_RELATED))
 
     def _current_file(self) -> str:
         item = self.currentItem()
@@ -1130,7 +1215,10 @@ class Gallery(QListWidget):
                 self.setCurrentItem(item)
         menu = QMenu(self)
         if item is not None:
-            menu.addAction("Open", lambda _=False: (self.open_folder if is_dir else self.open_asset).emit(path))
+            rel = bool(item.data(ROLE_RELATED))
+            menu.addAction("Open" if not rel else "Open with the default app",
+                           lambda _=False: (self.open_folder if is_dir else
+                                            self.open_related if rel else self.open_asset).emit(path))
             if not is_dir and self.library is not None:
                 targets = self._targets(path) if path in self.selected_files() else [path]
                 menu.addSeparator()
@@ -1158,10 +1246,10 @@ class Gallery(QListWidget):
                 if n >= 2:
                     menu.addAction(f"Batch rename {n} files…\tCtrl+F2",
                                    lambda _=False, f=files: self.batch_rename_requested.emit(self._in_grid_order(f)))
-                if n == 2:
+                if n == 2 and not any(self._is_related(f) for f in files):
                     menu.addAction("Compare side by side\tCtrl+K",
                                    lambda _=False, f=files: self.compare_requested.emit(self._in_grid_order(f)))
-                elif n == 1 and self.dual:
+                elif n == 1 and self.dual and not rel:
                     menu.addAction("Compare with the selected file in the other pane\tCtrl+K",
                                    lambda _=False, f=files: self.compare_requested.emit(list(f)))
                 menu.addAction("Cut\tCtrl+X", lambda _=False, f=files: self.cut_requested.emit(f))
@@ -1173,7 +1261,8 @@ class Gallery(QListWidget):
                                    lambda _=False, f=files: self.other_pane_requested.emit(f, True))
                 menu.addAction("Copy to…\tCtrl+Shift+Y", lambda _=False, f=files: self.transfer_requested.emit(f, False))
                 menu.addAction("Move to…\tCtrl+Shift+M", lambda _=False, f=files: self.transfer_requested.emit(f, True))
-                menu.addAction("Refresh thumbnail\tF5", lambda _=False: self.refresh_thumb_requested.emit(path))
+                if not rel:
+                    menu.addAction("Refresh thumbnail\tF5", lambda _=False: self.refresh_thumb_requested.emit(path))
         if self.library is not None and self._items:
             self.fill_select_menu(menu.addMenu("Select all with…"))
         mime = QApplication.clipboard().mimeData()
@@ -1191,4 +1280,7 @@ class Gallery(QListWidget):
 
     def _activated(self, item: QListWidgetItem):
         path, is_dir = item.data(Qt.UserRole)
+        if not is_dir and item.data(ROLE_RELATED):
+            self.open_related.emit(path)
+            return
         (self.open_folder if is_dir else self.open_asset).emit(path)

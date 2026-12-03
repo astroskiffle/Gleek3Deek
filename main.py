@@ -28,7 +28,7 @@ from PySide6.QtCore import (
     QByteArray, QDir, QEasingCurve, QEvent, QFile, QMimeData, QObject, QSettings, QStandardPaths, Qt,
     QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)
 from settings_isolation import app_settings
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtCore import QPointF, QRectF, QSize
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
@@ -44,6 +44,7 @@ import vtkmodules.vtkInteractionStyle  # noqa: F401  (registers styles)
 import vtkmodules.vtkRenderingFreeType  # noqa: F401  (text for the axes gizmo)
 from formats import ALL_EXTS, asset_ext
 import fileops
+from preview import PreviewPane
 from compare import CameraLink, neighbour
 from panels import BatchRenameDialog, TagsDialog, TransferDialog
 from library import (
@@ -173,6 +174,9 @@ QToolButton#upBtn:disabled { background:#161a20; border-color:#232932; }
 QToolButton#paneBtn { background:#1b2028; border:1px solid #2f3947; border-radius:6px; padding:3px 7px; }
 QToolButton#paneBtn:hover { background:#252d38; }
 QToolButton#paneBtn:checked { background:#2f7de1; border-color:#4da3ff; }
+QToolButton#toggleBtn { background:#1b2028; border:1px solid #2f3947; border-radius:6px; padding:3px 9px; }
+QToolButton#toggleBtn:hover { background:#252d38; }
+QToolButton#toggleBtn:checked { background:#2f7de1; border-color:#4da3ff; color:#fff; }
 QToolButton#paneBtn:disabled { background:#161a20; border-color:#232932; }
 QComboBox QAbstractItemView { background:#1b2028; selection-background-color:#34506f; border:1px solid #2f3947; }
 QSlider::groove:horizontal { height:4px; background:#2c3542; border-radius:2px; }
@@ -666,6 +670,22 @@ class MainWindow(QMainWindow):
         row2.addWidget(self.sort_box)
         row2.addSpacing(30)                    # room between the sort box and Library
         row2.addWidget(self.library_btn)
+        self.related_btn = QToolButton()
+        self.related_btn.setObjectName("toggleBtn")
+        self.related_btn.setText("Related files")
+        self.related_btn.setCheckable(True)
+        self.related_btn.setToolTip("Also show the pictures, .mtl, .json and .bin files that sit next to the models.\n"
+                                    "Double-click one to open it with its default app.")
+        self.related_btn.setChecked(self.settings.value("gallery_related", False, type=bool))
+        self.related_btn.toggled.connect(self._related_toggled)
+        self.preview_btn = QToolButton()
+        self.preview_btn.setObjectName("toggleBtn")
+        self.preview_btn.setText("Preview")
+        self.preview_btn.setCheckable(True)
+        self.preview_btn.setToolTip("A pane beside the gallery that shows the selected file: pictures, text, "
+                                    "and a model's thumbnail  (F4)")
+        row2.addWidget(self.related_btn)
+        row2.addWidget(self.preview_btn)
         row2.addStretch(1)
         row2.addWidget(self.count_label)
         row2.addWidget(size_label)
@@ -676,7 +696,20 @@ class MainWindow(QMainWindow):
         self.pane_split.setHandleWidth(5)
         self._panes.append(Pane(first))
         self.pane_split.addWidget(self._panes[0])
-        gl.addWidget(self.pane_split, 1)
+        self.preview = PreviewPane()
+        self.body_split = QSplitter(Qt.Horizontal)       # the panes, and the preview pane to their right
+        self.body_split.setChildrenCollapsible(False)
+        self.body_split.setHandleWidth(5)
+        self.body_split.addWidget(self.pane_split)
+        self.body_split.addWidget(self.preview)
+        self.body_split.setStretchFactor(0, 1)
+        self.body_split.setStretchFactor(1, 0)
+        gl.addWidget(self.body_split, 1)
+        self.preview_btn.toggled.connect(self._preview_toggled)
+        QShortcut(QKeySequence("F4"), self.gallery_page, activated=self.preview_btn.toggle,
+                  context=Qt.WidgetWithChildrenShortcut)
+        self.preview_btn.setChecked(self.settings.value("preview_on", False, type=bool))
+        self._preview_toggled(self.preview_btn.isChecked())
 
         self.viewer = Viewer()
         self.viewer.closed.connect(self.close_viewer)
@@ -772,6 +805,9 @@ class MainWindow(QMainWindow):
 
     def _make_gallery(self):
         g = Gallery()
+        g.related = self.settings.value("gallery_related", False, type=bool)
+        g.open_related.connect(self._open_related)
+        g.current_changed.connect(lambda p, g=g: self._preview_current(g, p))
         g.open_asset.connect(self.open_asset)
         g.open_folder.connect(self.goto_folder)
         g.rename_requested.connect(self._rename_file)
@@ -813,6 +849,33 @@ class MainWindow(QMainWindow):
     def _thumb_ready(self, path: str, pm):
         for g in self._galleries:
             g.set_thumb(path, pm)
+        if path == self.preview.current():
+            self._preview_current(self.gallery, path)
+
+    # ----- related files and the preview pane
+    def _related_toggled(self, on: bool):
+        self.settings.setValue("gallery_related", bool(on))
+        for g in self._galleries:
+            need = g.set_related(on)
+            if need:
+                self._request_thumbs(need, g)
+
+    def _preview_toggled(self, on: bool):
+        self.settings.setValue("preview_on", bool(on))
+        self.preview.setVisible(bool(on))
+        if on:
+            total = max(self.body_split.width(), 900)
+            self.body_split.setSizes([total - 320, 320])
+            self._preview_current(self.gallery, self.gallery._current_file())
+
+    def _preview_current(self, g, path: str):
+        if g is not self.gallery or not self.preview_btn.isChecked():
+            return
+        self.preview.show_path(path, g._thumbs.get(path) if path else None)
+
+    def _open_related(self, path: str):
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+            self.statusBar().showMessage(f"Could not open {os.path.basename(path)} with its default app", 6000)
 
     def _pane_of(self, g):
         return self._panes[self._galleries.index(g)] if g in self._galleries and len(self._panes) > self._galleries.index(g) else None
@@ -840,6 +903,7 @@ class MainWindow(QMainWindow):
             return
         self._active = self._galleries.index(g)
         self._sync_chrome()
+        self._preview_current(g, g._current_file())
 
     def _sync_chrome(self):
         """Make the tree, address bar, search box and count show the active pane."""
