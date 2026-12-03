@@ -137,3 +137,31 @@ def test_a_rebuild_keeps_the_favourite_icons(app, tmp_path):
     g.populate(str(tmp_path))
     it = next(g.item(i) for i in range(g.count()))
     assert it.icon().cacheKey() == gallery.asset_icon("favfolder").cacheKey()
+
+
+@needs_qt
+def test_tree_folders_use_the_gallery_colours(app, tmp_path):
+    from PySide6.QtCore import QDir
+    from PySide6.QtWidgets import QFileSystemModel, QStyleOptionViewItem
+    import gallery
+    import main
+    (tmp_path / "fav").mkdir()
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "a.obj").write_text("v 0 0 0\n")
+    fs = QFileSystemModel()
+    fs.setFilter(QDir.AllDirs | QDir.Files | QDir.NoDotAndDotDot)
+    root = fs.setRootPath(str(tmp_path))
+    for _ in range(40):
+        app.processEvents()
+    d = main.FavouriteDelegate()
+    d.favs = {gallery.fav_key(str(tmp_path / "fav"))}
+
+    def icon_key(name):
+        idx = fs.index(str(tmp_path / name))
+        opt = QStyleOptionViewItem()
+        d.initStyleOption(opt, idx)
+        return opt.icon.cacheKey()
+    assert icon_key("fav") == gallery.asset_icon("favfolder").cacheKey()
+    assert icon_key("plain") == gallery.asset_icon("folder").cacheKey()
+    assert icon_key("a.obj") not in (gallery.asset_icon("folder").cacheKey(), gallery.asset_icon("favfolder").cacheKey())
+    assert d._folder_path(fs.index(str(tmp_path))) != "" and d._folder_path(fs.index("/")) == ""

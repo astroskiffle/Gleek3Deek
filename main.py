@@ -49,7 +49,7 @@ from compare import CameraLink, neighbour
 from panels import BatchRenameDialog, TagsDialog, TransferDialog
 from library import (
     COLORS, Library, parse_query, push_recent, query_is_empty, resolve_library_path, split_tags)
-from gallery import Gallery, LoadTask, drop_plan, ORIENT, SORTS, ThumbnailManager, _setting_int, scan_assets
+from gallery import Gallery, LoadTask, asset_icon, drop_plan, ORIENT, SORTS, ThumbnailManager, _setting_int, scan_assets
 from procedural_pano import is_procedural
 from thumb_env import default_panorama
 
@@ -481,6 +481,27 @@ class FavouriteDelegate(QStyledItemDelegate):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.favs: set = set()
+
+    def _folder_path(self, index) -> str:
+        """The path of a real folder row in column 0 ('' for files, drive roots and other columns)."""
+        if index.column() != 0:
+            return ""
+        model = index.model()
+        path = model.filePath(index) if hasattr(model, "filePath") else ""
+        if not path or not os.path.isdir(path) or os.path.dirname(path.rstrip("\\/")) in ("", path):
+            return ""                                    # drives keep the system icon
+        return path
+
+    def initStyleOption(self, option, index):
+        """Folders use the same two icons as the gallery: gold for a favourite, greyish blue for the rest."""
+        super().initStyleOption(option, index)
+        path = self._folder_path(index)
+        if path:
+            fav = os.path.normcase(os.path.normpath(path)) in self.favs
+            option.icon = asset_icon("favfolder" if fav else "folder")
+            option.features |= QStyleOptionViewItem.HasDecoration        # also when the model supplies no icon of its own
+            if not option.decorationSize.isValid() or option.decorationSize.width() < 4:
+                option.decorationSize = QSize(16, 16)
 
     def paint(self, painter, option, index):
         super().paint(painter, option, index)
