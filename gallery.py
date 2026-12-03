@@ -798,6 +798,15 @@ class Gallery(QListWidget):
         if not self.details:
             self.setIconSize(QSize(px, px))
             self.setGridSize(QSize(px + 44, px + 50))
+            self._scroll_steps()
+
+    def _scroll_steps(self):
+        """The wheel moves the thumbnails by one row per notch. (Qt's own step follows the layout and can end up tiny.)"""
+        if self.details:
+            self.setVerticalScrollMode(QAbstractItemView.ScrollPerItem)
+            return
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.verticalScrollBar().setSingleStep(max(16, self.gridSize().height() // 3))
 
     # ----- Details view: rows with columns instead of cards (the same items, selection, menus and drag and drop)
     def set_view(self, mode: str):
@@ -816,6 +825,7 @@ class Gallery(QListWidget):
             self.setIconSize(QSize(gallery_details.ICON_PX, gallery_details.ICON_PX))
             self.setItemDelegate(self._details_delegate)
             self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self._scroll_steps()
             hdr.setFixedHeight(max(24, hdr.sizeHint().height()))
             self.setViewportMargins(0, hdr.height(), 0, 0)
             hdr.show_sort(self._sort)
@@ -832,6 +842,7 @@ class Gallery(QListWidget):
             self.setItemDelegate(self._card_delegate)
             self.setIconSize(QSize(self._card_px, self._card_px))
             self.setGridSize(QSize(self._card_px + 44, self._card_px + 50))
+        self._scroll_steps()
         self._rebuild()
 
     @staticmethod
