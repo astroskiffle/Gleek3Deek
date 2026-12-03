@@ -684,7 +684,16 @@ class MainWindow(QMainWindow):
         self.preview_btn.setCheckable(True)
         self.preview_btn.setToolTip("A pane beside the gallery that shows the selected file: pictures, text, "
                                     "and a model's thumbnail  (F4)")
+        self.details_btn = QToolButton()
+        self.details_btn.setObjectName("toggleBtn")
+        self.details_btn.setText("Details")
+        self.details_btn.setCheckable(True)
+        self.details_btn.setToolTip("A list with columns (name, type, size, modified, rating, tags) instead of "
+                                    "thumbnails.\nClick a heading to sort; drag its edge to resize a column.  (F7)")
+        self.details_btn.setChecked(self.settings.value("view_details", False, type=bool))
+        self.details_btn.toggled.connect(self._details_toggled)
         row2.addWidget(self.related_btn)
+        row2.addWidget(self.details_btn)
         row2.addWidget(self.preview_btn)
         row2.addStretch(1)
         row2.addWidget(self.count_label)
@@ -708,6 +717,9 @@ class MainWindow(QMainWindow):
         self.preview_btn.toggled.connect(self._preview_toggled)
         QShortcut(QKeySequence("F4"), self.gallery_page, activated=self.preview_btn.toggle,
                   context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence("F7"), self.gallery_page, activated=self.details_btn.toggle,
+                  context=Qt.WidgetWithChildrenShortcut)
+        self.size_slider.setEnabled(not self.details_btn.isChecked())
         self.preview_btn.setChecked(self.settings.value("preview_on", False, type=bool))
         self._preview_toggled(self.preview_btn.isChecked())
 
@@ -806,6 +818,8 @@ class MainWindow(QMainWindow):
     def _make_gallery(self):
         g = Gallery()
         g.related = self.settings.value("gallery_related", False, type=bool)
+        g.set_view("details" if self.settings.value("view_details", False, type=bool) else "grid")
+        g.sort_requested.connect(lambda i: self.sort_box.setCurrentIndex(i))
         g.open_related.connect(self._open_related)
         g.current_changed.connect(lambda p, g=g: self._preview_current(g, p))
         g.open_asset.connect(self.open_asset)
@@ -859,6 +873,13 @@ class MainWindow(QMainWindow):
             need = g.set_related(on)
             if need:
                 self._request_thumbs(need, g)
+
+    def _details_toggled(self, on: bool):
+        self.settings.setValue("view_details", bool(on))
+        for g in self._galleries:
+            g.set_view("details" if on else "grid")
+        self.size_slider.setEnabled(not on)
+        self.size_slider.setToolTip("Card size (thumbnail view only)" if on else "Card size")
 
     def _preview_toggled(self, on: bool):
         self.settings.setValue("preview_on", bool(on))

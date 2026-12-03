@@ -141,6 +141,7 @@ Two buttons in the gallery toolbar (both remembered between runs):
 
 - **Related files** also shows the files that sit next to your models: pictures (`.jpg .jpeg .png .webp .gif .bmp .tga .tif .tiff`), `.mtl`, `.json` and `.bin`. Pictures get a real thumbnail in a photo-print frame with the extension in its lower strip (models have no frame); the others a coloured page icon. Everything that works on models only (the model count, Left/Right stepping in the viewer, compare, the contact sheet, thumbnails) still ignores them. Double-click a related file to open it with its default app. Rename, copy, cut, delete, drag and drop, tags, colours and ratings work on them as on models. Other kinds of file (`.mp4`, `.mp3`, `.exe`, spreadsheets …) are never shown.
 - **Preview** (`F4`) opens a pane to the right of the gallery that shows the selected file without opening it in the viewer: a picture (an animated GIF plays), the start of a `.mtl` or `.json` text, the size of a `.bin`, or a model's thumbnail with its size and date.
+- **Details** (`F7`) shows the same files as rows instead of thumbnails: Name, Type, Size, Modified, Rating and Tags. Click a heading (Name, Type, Size, Modified) to sort, click again to reverse; drag a heading's edge to resize a column (the widths are remembered). Selection, drag and drop, the right-click menu, the keys, colour labels (a stripe on the left), Related files and Preview all work as in the thumbnail view. The card-size slider only applies to thumbnails.
 
 ## Managing files from the gallery
 

@@ -199,3 +199,75 @@ def test_file_icons_fill_the_card_so_labels_line_up(app):
     import gallery
     for ext in (".mtl", ".json", ".bin", ".obj", "folder"):
         assert gallery.asset_icon(ext).actualSize(QSize(192, 192)) == QSize(192, 192), ext
+
+
+# ----- the Details view
+def test_details_cells_and_widths():
+    import gallery_details as gd
+    e = {"dir": False, "ext": ".obj", "size": 2048, "mtime": 86400.0, "related": False, "kind": ""}
+    t, size, when, stars, tags = gd.row_cells(e, {"rating": 3, "tags": ["a", "b"]})
+    assert (t, size, stars, tags) == ("OBJ model", "2.0 KB", "★★★", "a, b") and when
+    img = {"dir": False, "ext": ".png", "size": 5, "mtime": 1.0, "related": True, "kind": "image"}
+    assert gd.row_cells(img, None)[0] == "PNG image"
+    assert gd.row_cells({"dir": True, "name": "x"}, None)[0] == "Folder"
+    assert gd.row_cells({"dir": False, "ext": ".mtl", "size": 1, "mtime": 1.0, "related": True, "kind": "text"}, None)[0] == "MTL text"
+    assert gd.parse_widths("100,100,100,100,100,100") == [100] * 6
+    assert gd.parse_widths("garbage") == gd.DEFAULT_WIDTHS and gd.parse_widths("1,2") == gd.DEFAULT_WIDTHS
+
+
+@needs_qt
+def test_details_view_switches_and_keeps_the_items(app, tmp_path):
+    import gallery
+    folder = _folder(tmp_path)
+    g = gallery.Gallery()
+    g.related = True
+    g.populate(folder)
+    n = g.count()
+    paths = g.asset_paths()
+    g.set_view("details")
+    g.resize(700, 400)
+    assert g.details and g.count() == n and g.asset_paths() == paths
+    assert g.viewMode() == gallery.QListView.ListMode and g._header.isHidden() is False
+    it = g._items[os.path.join(folder, "a.obj")]
+    assert it.data(gallery.gallery_details.ROLE_COLS)[0] == "OBJ model"
+    sizes = g._details_delegate.sizeHint(None, None)
+    assert sizes.height() == gallery.gallery_details.ROW_H
+    g.set_card_size(150)                                         # remembered, not applied while in Details
+    assert g.iconSize().width() == gallery.gallery_details.ICON_PX
+    g.set_view("grid")
+    assert not g.details and g.viewMode() == gallery.QListView.IconMode and g.iconSize().width() == 150
+    assert g._header.isHidden() and g.count() == n
+
+
+@needs_qt
+def test_details_header_click_asks_for_sorts(app):
+    import gallery
+    g = gallery.Gallery()
+    asked = []
+    g.sort_requested.connect(asked.append)
+    h = g._header
+    h.show_sort(0)
+    h._clicked(0)                      # Name again: reverse
+    h._clicked(2)                      # Size: largest first
+    g.set_sort(4)
+    h._clicked(2)                      # Size again: smallest first
+    h._clicked(4)                      # Rating: not sortable
+    assert asked == [1, 4, 5]
+
+
+@needs_qt
+def test_details_paints_a_row(app, tmp_path):
+    from PySide6.QtGui import QImage, QPainter
+    import gallery
+    folder = _folder(tmp_path)
+    g = gallery.Gallery()
+    g.related = True
+    g.populate(folder)
+    g.set_view("details")
+    g.resize(700, 300)
+    g.show()
+    app.processEvents()
+    img = QImage(700, 300, QImage.Format_RGB32)
+    g.render(img)
+    assert img.width() == 700
+    g.close()

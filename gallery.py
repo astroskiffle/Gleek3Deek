@@ -25,6 +25,7 @@ from vtkmodules.vtkRenderingCore import (
     vtkPolyDataMapper, vtkRenderer, vtkRenderWindow, vtkWindowToImageFilter)
 import fileops
 import filetypes
+import gallery_details
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
                      cutout_attach, human_size, load_scene)
@@ -694,10 +695,13 @@ class _ImageThumbTask(QRunnable):
 
 
 class Gallery(QListWidget):
+    details = False                    # Details view (rows with columns) instead of cards
+    _card_px = 88
     DRAG_MIME = "application/x-gleek3deek-drag"      # marks a drag that started in this gallery
     files_dropped = Signal(list, str, bool)          # files, folder they were dropped on, move (True) or copy (False)
     open_asset = Signal(str)
     open_folder = Signal(str)
+    sort_requested = Signal(int)       # a column heading was clicked in the Details view (an index into SORTS)
     open_related = Signal(str)         # a picture / text / data file was opened (double-click)
     current_changed = Signal(str)      # the file under the cursor changed ("" = none or a folder)
     counts = Signal(int, int)          # models shown, models total
@@ -725,7 +729,13 @@ class Gallery(QListWidget):
         self.setMovement(QListView.Static)
         self.set_card_size(88)
         self.setUniformItemSizes(True)
-        self.setItemDelegate(CardDelegate(self))
+        self._card_delegate = CardDelegate(self)
+        self.setItemDelegate(self._card_delegate)
+        self._header = gallery_details.DetailsHeader(self)
+        self._header.hide()
+        self._header.sectionResized.connect(self._columns_resized)
+        self._header.sort_wanted.connect(self.sort_requested)
+        self._details_delegate = gallery_details.DetailsDelegate(self, self._header)
         self.setWordWrap(True)
         self.setTextElideMode(Qt.ElideMiddle)
         self.setSpacing(4)
@@ -784,8 +794,66 @@ class Gallery(QListWidget):
 
     # ----- view options
     def set_card_size(self, px: int):
-        self.setIconSize(QSize(px, px))
-        self.setGridSize(QSize(px + 44, px + 50))
+        self._card_px = px
+        if not self.details:
+            self.setIconSize(QSize(px, px))
+            self.setGridSize(QSize(px + 44, px + 50))
+
+    # ----- Details view: rows with columns instead of cards (the same items, selection, menus and drag and drop)
+    def set_view(self, mode: str):
+        details = mode == "details"
+        if details == self.details:
+            return
+        self.details = details
+        hdr = self._header
+        if details:
+            hdr.set_widths(gallery_details.parse_widths(self._col_settings().value("details_cols", "")))
+            self.setViewMode(QListView.ListMode)
+            self.setFlow(QListView.TopToBottom)
+            self.setWrapping(False)
+            self.setSpacing(0)
+            self.setGridSize(QSize())
+            self.setIconSize(QSize(gallery_details.ICON_PX, gallery_details.ICON_PX))
+            self.setItemDelegate(self._details_delegate)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            hdr.setFixedHeight(max(24, hdr.sizeHint().height()))
+            self.setViewportMargins(0, hdr.height(), 0, 0)
+            hdr.show_sort(self._sort)
+            hdr.show()
+            self._place_header()
+        else:
+            hdr.hide()
+            self.setViewportMargins(0, 0, 0, 0)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            self.setViewMode(QListView.IconMode)
+            self.setFlow(QListView.LeftToRight)
+            self.setWrapping(True)
+            self.setSpacing(4)
+            self.setItemDelegate(self._card_delegate)
+            self.setIconSize(QSize(self._card_px, self._card_px))
+            self.setGridSize(QSize(self._card_px + 44, self._card_px + 50))
+        self._rebuild()
+
+    @staticmethod
+    def _col_settings():
+        return app_settings()
+
+    def _place_header(self):
+        if self.details:
+            fw = self.frameWidth()
+            self._header.setGeometry(fw, fw, self.viewport().width(), self._header.height())
+
+    def _columns_resized(self, *_a):
+        self.viewport().update()
+        if self.details:
+            try:
+                self._col_settings().setValue("details_cols", ",".join(str(w) for w in self._header.widths()))
+            except Exception:
+                pass
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place_header()
 
     def set_filter(self, text: str):
         self._filter = text
@@ -793,6 +861,7 @@ class Gallery(QListWidget):
 
     def set_sort(self, idx: int):
         self._sort = max(0, min(idx, len(SORTS) - 1))
+        self._header.show_sort(self._sort)
         self._rebuild()
 
     def set_related(self, on: bool) -> list[str]:
@@ -960,12 +1029,14 @@ class Gallery(QListWidget):
             if e["dir"]:
                 it = QListWidgetItem(asset_icon("folder"), e["name"])
                 it.setData(Qt.UserRole, (e["path"], True))
+                it.setData(gallery_details.ROLE_COLS, gallery_details.row_cells(e, None))
             else:
                 pm = self._thumbs.get(e["path"])
                 m = self._meta(e["path"]) or {}
                 it = QListWidgetItem(QIcon(pm) if pm is not None else asset_icon(e["ext"]), e["name"])
                 it.setData(Qt.UserRole, (e["path"], False))
                 it.setData(ROLE_RELATED, bool(e.get("related")))
+                it.setData(gallery_details.ROLE_COLS, gallery_details.row_cells(e, m))
                 it.setData(ROLE_RATING, int(m.get("rating", 0) or 0))
                 when = datetime.fromtimestamp(e["mtime"]).strftime("%Y-%m-%d %H:%M")
                 tip = f'{e["path"]}\n{human_size(e["size"])}  ·  {when}'

@@ -1,6 +1,10 @@
 {
  "gleek3deek_library": 1,
  "files": {
+  "../../../tmp/rf/models/tex.png": {
+   "rating": 3,
+   "fp": "658:377e854b11c727a5"
+  },
   "../../Documents/Blender/AnisotropyBarnLamp.glb": {
    "color": "green",
    "rating": 3,

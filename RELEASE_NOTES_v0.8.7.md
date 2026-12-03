@@ -9,6 +9,8 @@
 
 - **Related files and a preview pane in the gallery.** **Related files** (toolbar) also lists the pictures, `.mtl`, `.json` and `.bin` files beside your models, with real thumbnails for pictures; **Preview** (`F4`) shows the selected file in a pane beside the gallery (pictures, GIFs, text, model thumbnail). Model-only things (counts, stepping, compare, contact sheet) are unchanged. Pictures are drawn a quarter smaller than models, in a photo-print frame with their extension (PNG, JPG…) in the lower strip, so they can't be mistaken for models. New modules `filetypes.py` and `preview.py`.
 
+- **Details view for the gallery (`F7`).** The same files as rows with columns (Name, Type, Size, Modified, Rating, Tags); click a heading to sort, drag its edge to resize. Everything that works on thumbnails (selection, drag and drop, menus, keys, Related files, Preview) works on rows. New module `gallery_details.py`.
+
 ## Changed
 - **The UV tab folds into sections.** Generate UVs and bake colours, Heatmap, Texture size estimate, Tests and Layout display each have a heading you click to open or fold, and the program remembers which are open. The Run button and the Part box stay in view, and a status line takes no room while it is empty.
 - **Code layout (no change in behaviour).** `analysis.py` is now five modules (`analysis_model`, `analysis_audit`, `analysis_uv`, `analysis_maps`, `analysis_tasks`) and `panels.py` three (`panels_scene`, `panels_dialogs`, `panels_materials`, plus `panels_widgets`). `analysis.py` and `panels.py` re-export everything, so `import analysis` and `from panels import ...` work as before. Tests that replaced `analysis.numpy_support` now replace it in the module that uses it.
