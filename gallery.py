@@ -619,6 +619,36 @@ def scan_folder(folder: str, related: bool = False) -> list:
     return entries
 
 
+def polaroid(img: QImage, label: str = "") -> QImage:
+    """A picture in a photo-print frame: paper border, a thicker strip underneath and the file's extension in that
+    strip. Model thumbnails have no frame, so a picture can never be mistaken for a model."""
+    if img.isNull():
+        return img
+    w, h = img.width(), img.height()
+    b = max(5, round(max(w, h) * 0.05))
+    low = b * 3
+    out = QImage(w + 2 * b, h + b + low, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setPen(QPen(QColor("#8d8a82"), 1))
+    p.setBrush(QColor("#f5f2ea"))
+    p.drawRoundedRect(QRectF(0.5, 0.5, out.width() - 1, out.height() - 1), 2, 2)
+    p.drawImage(b, b, img)
+    p.setPen(QPen(QColor(0, 0, 0, 60), 1))
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(QRectF(b - 0.5, b - 0.5, w + 1, h + 1))
+    if label:
+        f = QFont("Sans")
+        f.setBold(True)
+        f.setPixelSize(max(7, int(low * 0.62)))
+        p.setFont(f)
+        p.setPen(QColor("#4a4740"))
+        p.drawText(QRectF(b, b + h, w, low), Qt.AlignRight | Qt.AlignVCenter, label.lstrip(".").upper())
+    p.end()
+    return out
+
+
 class _ImgSignals(QObject):
     done = Signal(str, object)
 
@@ -635,10 +665,12 @@ class _ImageThumbTask(QRunnable):
             r = QImageReader(self.path)
             r.setAutoTransform(True)
             sz = r.size()
-            if sz.isValid() and max(sz.width(), sz.height()) > self.px:
-                sz.scale(self.px, self.px, Qt.KeepAspectRatio)
+            if sz.isValid() and max(sz.width(), sz.height()) > self.px * 0.85:
+                sz.scale(int(self.px * 0.85), int(self.px * 0.85), Qt.KeepAspectRatio)
                 r.setScaledSize(sz)
             img = r.read()
+            if not img.isNull():
+                img = polaroid(img, filetypes.ext_of(self.path))
         except Exception:
             img = None
         self.sig.done.emit(self.path, img)

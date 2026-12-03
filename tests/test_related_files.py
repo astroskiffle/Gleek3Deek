@@ -120,7 +120,26 @@ def test_image_thumbnail_is_made_in_the_background(app, tmp_path):
     app.processEvents()
     pm = g._thumbs.get(str(png))
     assert pm is not None and not pm.isNull()
-    assert max(pm.width(), pm.height()) <= g.iconSize().width() * 2
+    assert max(pm.width(), pm.height()) <= g.iconSize().width() * 2 + 40
+    fr = pm.toImage()
+    assert fr.pixelColor(fr.width() // 2, 2).red() > 200          # paper border at the top, not the red picture
+    assert fr.pixelColor(fr.width() // 2, fr.height() // 2).red() > 200 and fr.pixelColor(fr.width() // 2, fr.height() // 2).green() < 80
+
+
+@needs_qt
+def test_polaroid_frame_and_label(app):
+    from PySide6.QtGui import QImage, QColor
+    import gallery
+    img = QImage(100, 60, QImage.Format_RGB32)
+    img.fill(QColor("blue"))
+    framed = gallery.polaroid(img, ".png")
+    assert framed.width() > 100 and framed.height() > 60 + 2 * (framed.width() - 100) // 2
+    bottom = framed.height() - (framed.width() - 100) // 2 - 1
+    assert framed.pixelColor(framed.width() // 2, 1).red() > 200            # paper edge
+    dark = sum(1 for x in range(framed.width() - 60, framed.width() - 4)
+               for y in range(framed.height() - 14, framed.height() - 2) if framed.pixelColor(x, y).red() < 140)
+    assert dark > 5                                                           # the PNG label sits in the lower strip
+    assert gallery.polaroid(QImage(), ".png").isNull()
 
 
 @needs_qt
