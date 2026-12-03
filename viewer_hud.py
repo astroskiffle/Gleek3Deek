@@ -85,6 +85,10 @@ class HudMixin:
         self.act_perf.setToolTip("Times the frames of the model on screen, with and without FXAA, ground and overlays, and with the model "
                                  "far away, and says whether geometry or per-pixel work limits the speed.")
         self.act_perf.triggered.connect(self.perf_check)
+        self.act_gpupref = QAction("Use the high-performance graphics card…", self)
+        self.act_gpupref.setToolTip("Windows laptops with two graphics cards: ask Windows to run this program on the faster one "
+                                    "(the same setting as Settings > System > Display > Graphics).")
+        self.act_gpupref.triggered.connect(self.gpu_prefer_high_performance)
         self.act_aatest = QAction("Test anti-aliasing…", self)
         self.act_aatest.triggered.connect(self.check_antialiasing)
         self.act_vtint = QAction("Vertex colours on textured parts", self, checkable=True)
@@ -242,6 +246,7 @@ class HudMixin:
         menu.addAction(self.act_link)
         menu.addSeparator()
         menu.addAction(self.act_perf)
+        menu.addAction(self.act_gpupref)
         menu.addSeparator()
         for a in (self.act_ref_sheet, self.act_ctrl_maps, self.act_ai_render):
             menu.addAction(a)

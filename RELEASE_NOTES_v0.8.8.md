@@ -9,4 +9,5 @@
 
 ## Changed
 - **Smoother dragging.** FXAA (a full-screen pass) is left out while you drag the camera and comes back when the view rests, and the model's mappers are marked static, so VTK no longer checks the geometry for changes every frame. Pictures are unchanged (the render check matches all 29 references).
+- **Tools → Use the high-performance graphics card… (Windows laptops with two graphics cards).** Windows gives programs it has not seen the integrated card, which made a 5-million-triangle model run at 18 fps instead of 90+ on the dedicated card. The action asks Windows to use the high-performance card for the program that is actually running (the real interpreter behind a virtual environment or a Microsoft Store Python, whose path cannot be browsed to in Settings): it shows the paths, asks first, and writes the same per-user setting as Settings > System > Display > Graphics > High performance. It applies at the next start. The Performance check suggests it when it sees an Intel or software renderer. New module `gpu_pref.py`.
 

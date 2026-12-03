@@ -43,7 +43,7 @@ def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "") -> list:
         out.append(f"{tris:,} triangles is a lot for an integrated graphics card.")
     if weak:
         out.append("If this computer also has a dedicated graphics card (NVIDIA or AMD), Windows may be running Gleek3Deek on the "
-                   "integrated one: open Settings → System → Display → Graphics, add Gleek3Deek, and choose High performance.")
+                   "integrated one: choose Tools → Use the high-performance graphics card…, then restart the program.")
     if base <= 16.7:
         out.append("Already at 60 frames per second or better; any difference to other viewers is not from rendering speed.")
     return out
@@ -133,6 +133,39 @@ class PerfMixin:
         lines.append("")
         lines += perf_verdict(rows, n, tris, gpu)
         QMessageBox.information(self.window(), "Performance check", "\n".join(lines))
+
+    def gpu_prefer_high_performance(self):
+        """Tools menu: register this program with Windows as one that wants the high-performance graphics card."""
+        import os
+        from PySide6.QtWidgets import QMessageBox
+        import gpu_pref
+        if os.name != "nt":
+            QMessageBox.information(self.window(), "High-performance graphics card",
+                                    "This setting exists only on Windows. On Linux, start the program with DRI_PRIME=1 (or "
+                                    "__NV_PRIME_RENDER_OFFLOAD=1 for NVIDIA).")
+            return
+        paths = gpu_pref.candidate_paths()
+        if gpu_pref.already_high(paths):
+            QMessageBox.information(self.window(), "High-performance graphics card",
+                                    "Windows is already set to use the high-performance graphics card for this program. If the "
+                                    "Performance check still names the integrated card, restart the program; if it still does, "
+                                    "open Settings > System > Display > Graphics and check the entry for it.")
+            return
+        text = ("Windows picks one graphics card per program, and on a laptop with two it often gives the integrated one to "
+                "programs it has not seen. This asks Windows to use the high-performance card (NVIDIA or AMD) for:\n\n"
+                + "\n".join(paths)
+                + "\n\nIt is the same per-user setting as Settings > System > Display > Graphics > High performance, needs no "
+                  "administrator rights, and can be changed there later. It applies the next time the program starts.")
+        if QMessageBox.question(self.window(), "High-performance graphics card", text) != QMessageBox.Yes:
+            return
+        try:
+            gpu_pref.set_high_performance(paths)
+        except Exception as e:
+            QMessageBox.warning(self.window(), "High-performance graphics card", f"Windows did not accept the setting: {e}")
+            return
+        QMessageBox.information(self.window(), "High-performance graphics card",
+                                "Done. Close Gleek3Deek and start it again, then run Tools > Performance check to see which "
+                                "graphics card is used.")
 
     def _perf_props(self):
         props = self.renderer.GetViewProps()
