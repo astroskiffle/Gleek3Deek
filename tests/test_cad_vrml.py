@@ -142,3 +142,15 @@ def test_a_missing_picture_leaves_no_empty_texture(tmp_path):
     p.write_text(VRML2.replace("material Material { diffuseColor 1 0 0 }", "texture ImageTexture { url \"gone.png\" } material Material { diffuseColor 1 0 0 }"))
     acts = formats.load_scene(str(p))
     assert acts and all(a.GetTexture() is None for a in acts)
+
+
+def test_vrml_parser_crash_is_contained(tmp_path, monkeypatch):
+    """A native crash inside VTK's VRML parser must only fail that file, never the app."""
+    import sys
+    if formats.vtkVRMLImporter is None:
+        pytest.skip("no VRML reader")
+    p = tmp_path / "x.wrl"
+    p.write_text("#VRML V2.0 utf8\nShape{geometry Box{}}\n")
+    monkeypatch.setattr(formats, "_vrml_cmd", lambda path, out: [sys.executable, "-c", "import os; os._exit(139)"])
+    with pytest.raises(formats.LoadError):
+        formats._vrml_actors(str(p))

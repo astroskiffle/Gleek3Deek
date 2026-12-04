@@ -21,6 +21,7 @@ from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkPolyDataNormals
+from vtkmodules.vtkCommonMath import vtkMatrix4x4
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 from vtkmodules.vtkFiltersGeometry import vtkCompositeDataGeometryFilter
@@ -849,13 +850,10 @@ def _vrml_version_problem(path: str) -> str:
 _VRML_LOCK = threading.Lock()      # VTK's VRML parser keeps its state in globals: one file at a time (thumbnails load on two threads)
 
 
-def _vrml_actors(path: str) -> list:
-    """The shapes of a VRML 2.0 file as actors (one per shape, with the file's colours, transparency and placement)."""
+def _vrml_import_raw(path: str) -> list:
+    """Parse a VRML 2.0 file in THIS process (VTK's parser can crash natively, so callers normally use _vrml_actors)."""
     if vtkVRMLImporter is None:
         raise LoadError("This VTK has no VRML reader.")
-    problem = _vrml_version_problem(path)
-    if problem:
-        raise LoadError(problem)
     rw = vtkRenderWindow()                        # never rendered: no GL context is created
     ren = vtkRenderer()
     rw.AddRenderer(ren)
@@ -878,11 +876,100 @@ def _vrml_actors(path: str) -> list:
         ds = _mapper_data(m)
         if ds is None or ds.GetNumberOfPoints() == 0:
             continue
-        a._faces = _face_count(ds)
-        a._verts = ds.GetNumberOfPoints()
-        if not mark_unlit(a, ds):
-            _phongify(a)
-        out.append(a)
+        out.append((a, ds))
+    return out
+
+
+def vrml_worker(path: str, outdir: str) -> int:
+    """Subprocess entry: parse `path`, write each shape as shape_N.vtp plus manifest.json into `outdir`."""
+    import json
+    from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter
+    shapes = []
+    for i, (a, ds) in enumerate(_vrml_import_raw(path)):
+        pd = vtkPolyData()
+        if isinstance(ds, vtkPolyData):
+            pd.ShallowCopy(ds)
+        else:
+            continue
+        w = vtkXMLPolyDataWriter()
+        w.SetFileName(os.path.join(outdir, f"shape_{i}.vtp"))
+        w.SetInputData(pd)
+        w.SetDataModeToBinary()
+        w.Write()
+        p = a.GetProperty()
+        mx = a.GetMatrix()
+        shapes.append({"file": f"shape_{i}.vtp",
+                       "matrix": [mx.GetElement(r, c) for r in range(4) for c in range(4)],
+                       "color": list(p.GetColor()), "ambient": list(p.GetAmbientColor()),
+                       "specular": list(p.GetSpecularColor()), "ka": p.GetAmbient(), "kd": p.GetDiffuse(),
+                       "ks": p.GetSpecular(), "power": p.GetSpecularPower(), "opacity": p.GetOpacity()})
+    with open(os.path.join(outdir, "manifest.json"), "w") as fh:
+        json.dump(shapes, fh)
+    return 0
+
+
+def _vrml_cmd(path: str, outdir: str) -> list:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "vrmlconv", path, outdir]
+    return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py"), "vrmlconv", path, outdir]
+
+
+def _vrml_actors(path: str) -> list:
+    """The shapes of a VRML 2.0 file as actors (one per shape, with the file's colours, transparency and placement).
+    VTK's VRML parser can take the whole process down on some files, so it runs in a child process."""
+    import json
+    import subprocess
+    import tempfile
+    if vtkVRMLImporter is None:
+        raise LoadError("This VTK has no VRML reader.")
+    problem = _vrml_version_problem(path)
+    if problem:
+        raise LoadError(problem)
+    from vtkmodules.vtkIOXML import vtkXMLPolyDataReader
+    with tempfile.TemporaryDirectory(prefix="gleek_vrml_") as td:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            r = subprocess.run(_vrml_cmd(path, td), capture_output=True, timeout=90, creationflags=flags)
+        except subprocess.TimeoutExpired:
+            raise LoadError("Reading this VRML file took too long and was stopped.")
+        except OSError as e:
+            raise LoadError(f"Could not start the VRML reader: {e}")
+        mf = os.path.join(td, "manifest.json")
+        if r.returncode != 0 or not os.path.exists(mf):
+            raise LoadError("VTK's VRML reader failed on this file (it crashed or could not parse it)." + _vtk_hint())
+        with open(mf) as fh:
+            shapes = json.load(fh)
+        out = []
+        for sh in shapes:
+            rd = vtkXMLPolyDataReader()
+            rd.SetFileName(os.path.join(td, sh["file"]))
+            rd.Update()
+            ds = vtkPolyData()
+            ds.DeepCopy(rd.GetOutput())
+            if ds.GetNumberOfPoints() == 0:
+                continue
+            m = vtkPolyDataMapper()
+            m.SetInputData(ds)
+            a = vtkActor()
+            a.SetMapper(m)
+            p = a.GetProperty()
+            p.SetColor(*sh["color"])
+            p.SetAmbientColor(*sh["ambient"])
+            p.SetSpecularColor(*sh["specular"])
+            p.SetAmbient(sh["ka"])
+            p.SetDiffuse(sh["kd"])
+            p.SetSpecular(sh["ks"])
+            p.SetSpecularPower(sh["power"])
+            p.SetOpacity(sh["opacity"])
+            mt = vtkMatrix4x4()
+            for k, v in enumerate(sh["matrix"]):
+                mt.SetElement(k // 4, k % 4, v)
+            a.SetUserMatrix(mt)
+            a._faces = _face_count(ds)
+            a._verts = ds.GetNumberOfPoints()
+            if not mark_unlit(a, ds):
+                _phongify(a)
+            out.append(a)
     if not out:
         raise LoadError("The VRML file holds no renderable shapes (only VRML 2.0 / VRML97 files can be read)." + _vtk_hint())
     return out

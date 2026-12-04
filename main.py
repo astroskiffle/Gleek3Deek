@@ -24,6 +24,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))
 
+if len(sys.argv) > 3 and sys.argv[1] == "vrmlconv":              # child process: VTK's VRML parser may crash natively, so it never runs in the app
+    from formats import vrml_worker
+    sys.exit(vrml_worker(sys.argv[2], sys.argv[3]))
+
 from PySide6.QtCore import (
     QByteArray, QDir, QEasingCurve, QEvent, QFile, QMimeData, QObject, QSettings, QStandardPaths, Qt,
     QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)
@@ -541,6 +545,12 @@ def _install_crash_handler():
 
 
 def main():
+    try:                                                 # native crashes (access violations) leave a stack in the log
+        import faulthandler
+        _fh = open(os.path.join(tempfile.gettempdir(), "gleek3deek_native.log"), "a")
+        faulthandler.enable(_fh, all_threads=True)
+    except Exception:
+        pass
     if len(sys.argv) > 1 and sys.argv[1] == "render":
         from render_cli import run as render_run          # image output without the interface
         sys.exit(render_run(sys.argv[2:]))
