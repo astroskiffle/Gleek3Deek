@@ -248,4 +248,6 @@ class ScenePanel(QWidget):
 
 
 VIEW_CHANNELS = [("surface", "Shaded"), ("albedo", "Albedo (no lighting)"),
-                 ("normals", "Normals (red = back faces)"), ("emissive", "Emissive (glow map)")]
+                 ("normals", "Normals (red = back faces)"), ("emissive", "Emissive (glow map)"),
+                 ("lines_see", "Outline only (see-through)"), ("lines_fill", "Outline only (hidden lines)")]
+OUTLINE_MODES = ("lines_see", "lines_fill")

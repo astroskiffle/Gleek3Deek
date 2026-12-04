@@ -165,6 +165,8 @@ class HudMixin:
         for key, label, fn in (("surface", "Shaded\tS", lambda: self.set_mode("surface", force=True)),
                                ("albedo", "Albedo (no lighting)\tV", lambda: self.set_view_channel("albedo")),
                                ("normals", "Normals (red = back faces)", lambda: self.set_view_channel("normals")),
+                               ("lines_see", "Outline only (see-through)", lambda: self.set_view_channel("lines_see")),
+                               ("lines_fill", "Outline only (hidden lines)", lambda: self.set_view_channel("lines_fill")),
                                ("wire", "Wireframe\tW", lambda: self.set_mode("wire")),
                                ("points", "Points\tP", lambda: self.set_mode("points"))):
             act = QAction(label, self, checkable=True)
@@ -202,6 +204,9 @@ class HudMixin:
         menu.aboutToShow.connect(self._sync_mode_actions)
         a = self._mode_acts
         for k in ("surface", "albedo", "normals"):
+            menu.addAction(a[k])
+        menu.addSeparator()
+        for k in ("lines_see", "lines_fill"):
             menu.addAction(a[k])
         menu.addSeparator()
         menu.addAction(a["wire"])

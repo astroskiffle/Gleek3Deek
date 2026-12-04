@@ -72,7 +72,9 @@ class ShadingMixin:
                 self._env_code = ""
         self._sync_env_lights(mode)
         self._apply_edges(mode)
+        old_mode = self.mode
         self.mode = mode
+        self._outline_follow(old_mode, mode)
         self._sync_mode_actions()
         self._ao_mode = None
         self._split_sync()
@@ -199,7 +201,8 @@ class ShadingMixin:
 
     def cycle_view_channel(self):
         """V: shaded -> albedo (no lighting) -> normals -> shaded."""
-        order = [k for k, _l in VIEW_CHANNELS if k != "emissive" or self._has_emissive()]    # no Emissive stop without a map
+        order = [k for k, _l in VIEW_CHANNELS
+                 if not k.startswith("lines_") and (k != "emissive" or self._has_emissive())]       # no Emissive stop without a map, no outline stops
         nxt = order[(order.index(self.mode) + 1) % len(order)] if self.mode in order else "albedo"
         self.set_view_channel(nxt)
 
@@ -207,8 +210,27 @@ class ShadingMixin:
         for a in self.actors:
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()
-            sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, VIEW_SHADERS[mode], False)
+            sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, self._view_shader_code(mode), False)
             cutout_attach(a)
+
+    def _view_shader_code(self, mode: str) -> str:
+        code = VIEW_SHADERS[mode]
+        if mode == "lines_fill":                  # a flat fill the colour of the background (the middle of a gradient)
+            c1, c2 = self.renderer.GetBackground(), self.renderer.GetBackground2()
+            c = [(c1[i] + c2[i]) / 2.0 if self.renderer.GetGradientBackground() else c1[i] for i in range(3)]
+            code = code.replace("@FILL@", "vec3(%.4f, %.4f, %.4f)" % tuple(c))
+        return code
+
+    def _outline_follow(self, old: str, new: str):
+        """Outline-only modes need the sharp edges: switch them on when entering, and off again on leaving if it was us."""
+        if new.startswith("lines_"):
+            if not self.sharp_on():
+                self._outline_auto = True
+                self.act_sharp.setChecked(True)
+                self.message.emit("Sharp edges switched on for the outline view")
+        elif old.startswith("lines_") and getattr(self, "_outline_auto", False):
+            self._outline_auto = False
+            self.act_sharp.setChecked(False)
 
     def _view_failed(self):
         self._clear_replacements()

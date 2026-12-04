@@ -379,6 +379,8 @@ class EnvironmentMixin:
             self.renderer.SetBackground2(*self.env["sky"])
             self.renderer.SetGradientBackground(True)
             self._bg_from_env = True
+            if self.mode == "lines_fill" and self.actors:
+                self._install_view_shader("lines_fill")      # the fill follows the background
             self._style_axes()
         elif self._bg_from_env:
             self._bg_from_env = False

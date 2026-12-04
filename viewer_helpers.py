@@ -104,6 +104,12 @@ VIEW_SHADERS = {
     "albedo": """
   fragOutput0 = vec4(clamp(diffuseColor, 0.0, 1.0), opacity);
 """,
+    "lines_see": """
+  discard;
+""",                  # Outline only (see-through): the surface draws nothing, only the sharp-edge lines remain
+    "lines_fill": """
+  fragOutput0 = vec4(@FILL@, opacity);
+""",                  # Outline only (hidden lines): a flat fill in the background colour hides the lines behind the model
     "normals": """
   vec3 nvCol = normalize(normalVCVSOutput) * 0.5 + 0.5;
   if (!gl_FrontFacing) nvCol = mix(nvCol, vec3(0.95, 0.10, 0.10), 0.65);

@@ -266,6 +266,8 @@ class SceneMixin:
         self.settings.setValue("bg_idx", idx)
         self.renderer.SetBackground(*c1)
         self.renderer.SetBackground2(*c2)
+        if self.mode == "lines_fill" and self.actors:
+            self._install_view_shader("lines_fill")          # the fill follows the background
         self.renderer.SetGradientBackground(tuple(c1) != tuple(c2))
         self._style_axes()
         self.rw.Render()
