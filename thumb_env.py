@@ -149,6 +149,8 @@ class ThumbEnv:
         """Give each actor the environment shader (and the reflection map) and light the scene."""
         self._set_lights(ren, up)
         for a in actors:
+            if getattr(a, "_unlit", False):
+                continue                                  # lines only: drawn flat, no lighting shader
             code = self.code_for(a, up)
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()

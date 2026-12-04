@@ -812,6 +812,27 @@ def _load_step(path: str) -> vtkPolyData:
                     + "\n".join(errors))
 
 
+def _drop_empty_texture(a):
+    """A picture the importer could not read leaves a texture with no image; drawing it can crash the graphics driver."""
+    try:
+        t = a.GetTexture()
+        if t is None:
+            return
+        alg = t.GetInputAlgorithm()
+        if alg is None:
+            a.SetTexture(None)
+            return
+        alg.Update()
+        img = alg.GetOutputDataObject(0)
+        if img is None or img.GetNumberOfPoints() == 0:
+            a.SetTexture(None)
+    except Exception:
+        try:
+            a.SetTexture(None)
+        except Exception:
+            pass
+
+
 def _vrml_version_problem(path: str) -> str:
     """'' for a VRML 2.0 (VRML97) file; otherwise why VTK's reader cannot open it."""
     try:
@@ -823,6 +844,9 @@ def _vrml_version_problem(path: str) -> str:
         return ("This is a VRML 1.0 file; only VRML 2.0 (VRML97) can be read.\n"
                 "Convert it with a tool such as Blender or MeshLab (File > Export > glTF or OBJ) and open that.")
     return ""
+
+
+_VRML_LOCK = threading.Lock()      # VTK's VRML parser keeps its state in globals: one file at a time (thumbnails load on two threads)
 
 
 def _vrml_actors(path: str) -> list:
@@ -838,13 +862,15 @@ def _vrml_actors(path: str) -> list:
     imp = vtkVRMLImporter()
     imp.SetFileName(path)
     imp.SetRenderWindow(rw)
-    imp.Update()
+    with _VRML_LOCK:
+        imp.Update()
     col = ren.GetActors()
     col.InitTraversal()
     out = []
     for _i in range(col.GetNumberOfItems()):
         a = col.GetNextActor()
         ren.RemoveActor(a)
+        _drop_empty_texture(a)
         m = a.GetMapper()
         if m is None:
             continue
@@ -854,7 +880,8 @@ def _vrml_actors(path: str) -> list:
             continue
         a._faces = _face_count(ds)
         a._verts = ds.GetNumberOfPoints()
-        _phongify(a)
+        if not mark_unlit(a, ds):
+            _phongify(a)
         out.append(a)
     if not out:
         raise LoadError("The VRML file holds no renderable shapes (only VRML 2.0 / VRML97 files can be read)." + _vtk_hint())
@@ -1380,6 +1407,22 @@ def _obj_vertex_colors(path: str, pd: vtkPolyData):
         pd.GetPointData().SetScalars(arr)
     except Exception:
         pass
+
+
+def mark_unlit(a: vtkActor, ds) -> bool:
+    """A part made only of lines or points (a VRML line set, a point cloud) has no surface normals, so the lighting and view
+    shaders cannot be built for it (the graphics driver rejects them, and some drivers crash). Draw it flat in its own
+    colour instead and flag it, so nothing installs a shader on it."""
+    try:
+        if ds is not None and ds.GetNumberOfPolys() == 0 and ds.GetNumberOfStrips() == 0 \
+                and (ds.GetNumberOfLines() > 0 or ds.GetNumberOfVerts() > 0):
+            a._unlit = True
+            a.GetProperty().LightingOff()
+            a.GetProperty().SetLineWidth(1.5)
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def make_actor(pd: vtkPolyData) -> vtkActor:

@@ -113,3 +113,32 @@ def test_a_failed_iges_read_and_a_missing_backend_are_explained(monkeypatch, tmp
         formats._load_step(str(tmp_path / "a.brep"))
     with pytest.raises(formats.LoadError, match=r"(?s)IGES .*pip install cadquery"):
         formats._load_step(str(tmp_path / "a.iges"))
+
+
+LINES = """#VRML V2.0 utf8
+Shape { appearance Appearance { material Material { diffuseColor 1 0.8 0 } }
+  geometry IndexedLineSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0] } coordIndex [0 1 2 -1] } }
+"""
+
+
+@needs_vtk
+def test_a_lines_only_vrml_is_drawn_flat_and_gets_no_shader(tmp_path):
+    p = tmp_path / "lines.wrl"
+    p.write_text(LINES)
+    acts = formats.load_scene(str(p))
+    assert len(acts) == 1 and acts[0]._unlit and acts[0]._faces == 0
+    assert not acts[0].GetProperty().GetLighting()
+    import thumb_env
+    env = thumb_env.ThumbEnv.__new__(thumb_env.ThumbEnv)                 # the lighting step must pass the actor by
+    env.code_for = lambda a, up: (_ for _ in ()).throw(AssertionError("a flat line part must not get a lighting shader"))
+    env._set_lights = lambda ren, up: None
+    env.apply(None, acts, "Y")
+    assert acts[0].GetShaderProperty().GetNumberOfShaderReplacements() == 0
+
+
+@needs_vtk
+def test_a_missing_picture_leaves_no_empty_texture(tmp_path):
+    p = tmp_path / "tex.wrl"
+    p.write_text(VRML2.replace("material Material { diffuseColor 1 0 0 }", "texture ImageTexture { url \"gone.png\" } material Material { diffuseColor 1 0 0 }"))
+    acts = formats.load_scene(str(p))
+    assert acts and all(a.GetTexture() is None for a in acts)

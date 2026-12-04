@@ -137,6 +137,8 @@ class ShadingMixin:
         for a in self.actors:
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()
+            if getattr(a, "_unlit", False):
+                continue
             if decl:                              # global declarations (e.g. the image table)
                 sp.AddFragmentShaderReplacement(
                     "//VTK::Light::Dec", True, "//VTK::Light::Dec\n" + decl, False)
@@ -210,6 +212,8 @@ class ShadingMixin:
         for a in self.actors:
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()
+            if getattr(a, "_unlit", False):
+                continue
             sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, self._view_shader_code(mode), False)
             cutout_attach(a)
 

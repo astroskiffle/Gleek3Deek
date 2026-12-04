@@ -48,6 +48,8 @@ class EnvironmentMixin:
         """The environment shader; with an actor, in the PBR form for that actor's material when PBR is on."""
         if not self._env_on("lighting"):
             return ""
+        if a is not None and getattr(a, "_unlit", False):
+            return ""                                 # lines only: no normals, so no lighting shader can be built for it
         if a is not None and id(a) in getattr(self, "_uv_saved", {}):
             return ""                                 # a heatmap is showing: plain colours, no reflections or shading
         pbr = self._pbr_values(a) if (a is not None and self._pbr_wanted()) else None
