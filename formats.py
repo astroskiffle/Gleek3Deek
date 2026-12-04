@@ -920,7 +920,7 @@ def _vrml_actors(path: str) -> list:
         p.SetOpacity(sh["opacity"])
         m.ScalarVisibilityOff()
         _apply_color_mode(m, ds)
-        a._faces = _face_count(ds) if ds.GetNumberOfPolys() else 0
+        a._faces = len(sh["polys"])                          # the file's own faces, not the triangles they were cut into
         a._verts = ds.GetNumberOfPoints()
         if not mark_unlit(a, ds):
             _phongify(a)
