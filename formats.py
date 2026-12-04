@@ -891,6 +891,28 @@ def vrml_worker(path: str, outdir: str) -> int:
             pd.ShallowCopy(ds)
         else:
             continue
+        m = a.GetMapper()
+        cols = None
+        if m.GetScalarVisibility() and pd.GetPointData().GetScalars() is not None:
+            try:                                          # the file's Color node: indices into the importer's own table -> real RGB
+                m.MapScalars(1.0)
+                cols = m.GetColorMapColors()
+            except Exception:
+                cols = None
+        for src in (pd.GetPointData(), pd.GetCellData()):          # the importer's index arrays mean nothing without its table
+            while src.GetNumberOfArrays():
+                src.RemoveArray(0)
+        pd.GetPointData().SetTCoords(None)                # no texture is carried over, so stray coordinates only get in the way
+        if cols is not None and cols.GetNumberOfTuples() >= pd.GetNumberOfPoints():       # the importer pads its array by one
+            from vtkmodules.vtkCommonCore import vtkUnsignedCharArray
+            rgb = vtkUnsignedCharArray()
+            rgb.SetName("Colors")
+            rgb.SetNumberOfComponents(3)
+            rgb.SetNumberOfTuples(pd.GetNumberOfPoints())
+            for k in range(pd.GetNumberOfPoints()):
+                t = cols.GetTuple4(k)
+                rgb.SetTuple3(k, t[0], t[1], t[2])
+            pd.GetPointData().SetScalars(rgb)
         w = vtkXMLPolyDataWriter()
         w.SetFileName(os.path.join(outdir, f"shape_{i}.vtp"))
         w.SetInputData(pd)
@@ -965,6 +987,8 @@ def _vrml_actors(path: str) -> list:
             for k, v in enumerate(sh["matrix"]):
                 mt.SetElement(k // 4, k % 4, v)
             a.SetUserMatrix(mt)
+            m.ScalarVisibilityOff()
+            _apply_color_mode(m, ds)
             a._faces = _face_count(ds)
             a._verts = ds.GetNumberOfPoints()
             if not mark_unlit(a, ds):

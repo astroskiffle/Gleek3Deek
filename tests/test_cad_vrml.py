@@ -154,3 +154,21 @@ def test_vrml_parser_crash_is_contained(tmp_path, monkeypatch):
     monkeypatch.setattr(formats, "_vrml_cmd", lambda path, out: [sys.executable, "-c", "import os; os._exit(139)"])
     with pytest.raises(formats.LoadError):
         formats._vrml_actors(str(p))
+
+
+def test_vrml_importer_index_scalars_do_not_leak(tmp_path):
+    """The importer's index array (no Color node) must not colour the lines through a default table; a Color node becomes RGB."""
+    if formats.vtkVRMLImporter is None:
+        pytest.skip("no VRML reader")
+    lines = tmp_path / "l.wrl"
+    lines.write_text("#VRML V2.0 utf8\nShape{appearance Appearance{material Material{emissiveColor 1 0.8 0}} geometry IndexedLineSet{"
+                     "coord Coordinate{point[0 0 0, 1 0 0, 1 1 0]} coordIndex[0 1 2 -1]}}\n")
+    a = formats._vrml_actors(str(lines))[0]
+    ds = formats._mapper_data(a.GetMapper())
+    assert not a.GetMapper().GetScalarVisibility() and ds.GetPointData().GetNumberOfArrays() == 0
+    col = tmp_path / "c.wrl"
+    col.write_text("#VRML V2.0 utf8\nShape{geometry IndexedFaceSet{coord Coordinate{point[0 0 0, 1 0 0, 1 1 0]} coordIndex[0 1 2 -1]"
+                   "color Color{color[1 0 0, 0 1 0, 0 0 1]} colorPerVertex TRUE}}\n")
+    a = formats._vrml_actors(str(col))[0]
+    sc = formats._mapper_data(a.GetMapper()).GetPointData().GetScalars()
+    assert a.GetMapper().GetScalarVisibility() and sc.GetNumberOfComponents() == 3 and sc.GetTuple3(0) == (255.0, 0.0, 0.0)
