@@ -5,24 +5,165 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QSlider
 from PySide6.QtWidgets import QAbstractItemView
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget
 from PySide6.QtCore import Signal
 from analysis import _fmt_len
 
 
-class PartsList(QListWidget):
-    """The parts list: Shift/Ctrl-click select several parts; Space (or Enter) shows or hides all the selected ones."""
+def part_tree_plan(paths: list) -> list:
+    """Where each part sits in the Parts tree: for part number i, (groups, label) where `groups` is the tuple of node names
+    it hangs under and `label` is the node name to show for it (None keeps the part's own name). `paths` has, per part, the
+    names of the file's nodes from the top down to the node that holds it (an empty or missing path means no hierarchy).
+    A node holding one part is shown as that part; a node holding several becomes a group of its own."""
+    paths = [tuple(p) if p else () for p in paths]
+    held = {}
+    for p in paths:
+        if p:
+            held[p] = held.get(p, 0) + 1
+    plan = []
+    for p in paths:
+        if not p:
+            plan.append(((), None))
+        elif held[p] == 1:
+            plan.append((p[:-1], p[-1]))
+        else:
+            plan.append((p, None))
+    return plan
+
+
+class PartsList(QTreeWidget):
+    """The parts tree. Parts the file keeps under named nodes hang under groups (a car under its wheels, doors, ...); a
+    file without a hierarchy is a plain list. Shift/Ctrl-click select several parts or whole groups; Space (or Enter) shows
+    or hides all the selected parts; a group's tick box shows or hides everything under it."""
     toggle_selected = Signal()
+    ROLE_PART = Qt.UserRole
+    ROLE_KEY = Qt.UserRole + 1
 
     def __init__(self):
         super().__init__()
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setHeaderHidden(True)
+        self.setIndentation(16)
+        self.setUniformRowHeights(True)
+        self._leaf: list = []
 
     def keyPressEvent(self, e):
-        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and self.selectedItems():
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and self.selected_rows():
             self.toggle_selected.emit()
             return
         super().keyPressEvent(e)
+
+    # ----- building
+    def set_parts(self, entries: list):
+        """entries: one dict per part, in actor order: name (may be empty), info, icon (QIcon or None), checked, path."""
+        was_open = set()
+        it = QTreeWidgetItemIterator(self)
+        while it.value():
+            n = it.value()
+            if n.data(0, self.ROLE_PART) == -1 and n.isExpanded():
+                was_open.add(n.data(0, self.ROLE_KEY))
+            it += 1
+        first = not self.topLevelItemCount()
+        self.clear()
+        self._leaf = [None] * len(entries)
+        plan = part_tree_plan([e.get("path") for e in entries])
+        groups = {}
+        for i, (e, (chain, label)) in enumerate(zip(entries, plan)):
+            parent = self.invisibleRootItem()
+            for d in range(len(chain)):
+                key = tuple(chain[:d + 1])
+                g = groups.get(key)
+                if g is None:
+                    g = QTreeWidgetItem(parent)
+                    g.setText(0, chain[d])
+                    g.setData(0, self.ROLE_PART, -1)
+                    g.setData(0, self.ROLE_KEY, key)
+                    g.setFlags(g.flags() | Qt.ItemIsUserCheckable)
+                    g.setCheckState(0, Qt.Checked)
+                    groups[key] = g
+                parent = g
+            leaf = QTreeWidgetItem(parent)
+            text = f"{label or e.get('name') or 'Part %d' % (i + 1)}  \u00b7  {e['info']}"
+            leaf.setText(0, text)
+            if e.get("icon") is not None:
+                leaf.setIcon(0, e["icon"])
+            leaf.setData(0, self.ROLE_PART, i)
+            leaf.setFlags(leaf.flags() | Qt.ItemIsUserCheckable)
+            leaf.setCheckState(0, Qt.Checked if e.get("checked", True) else Qt.Unchecked)
+            self._leaf[i] = leaf
+        self._group_labels()
+        self.sync_groups()
+        if groups:
+            if first:
+                self.expandToDepth(0)
+            for key, g in groups.items():
+                if key in was_open:
+                    g.setExpanded(True)
+
+    def _group_labels(self):
+        for g in self._groups():
+            n = len(self.leaves(g))
+            g.setText(0, f"{g.data(0, self.ROLE_KEY)[-1]}  \u00b7  {n} part{'s' if n != 1 else ''}")
+
+    def _groups(self) -> list:
+        out, it = [], QTreeWidgetItemIterator(self)
+        while it.value():
+            if it.value().data(0, self.ROLE_PART) == -1:
+                out.append(it.value())
+            it += 1
+        return out
+
+    # ----- the list-like interface the panel uses
+    def count(self) -> int:
+        return len(self._leaf)
+
+    def item(self, row: int):
+        return self._leaf[row] if 0 <= row < len(self._leaf) else None
+
+    def row(self, item) -> int:
+        v = item.data(0, self.ROLE_PART)
+        return -1 if v is None else int(v)
+
+    def currentRow(self) -> int:
+        c = self.currentItem()
+        return -1 if c is None else self.row(c)
+
+    def setCurrentRow(self, row: int):
+        it = self.item(row)
+        if it is not None:
+            self.setCurrentItem(it)
+
+    def leaves(self, item) -> list:
+        if item.data(0, self.ROLE_PART) != -1:
+            return [item]
+        out = []
+        for i in range(item.childCount()):
+            out += self.leaves(item.child(i))
+        return out
+
+    def selected_rows(self) -> list:
+        """The parts that are selected, counting every part under a selected group."""
+        rows = set()
+        for it in self.selectedItems():
+            rows.update(self.row(x) for x in self.leaves(it))
+        return sorted(rows)
+
+    def reveal(self, item):
+        p = item.parent()
+        while p is not None:
+            p.setExpanded(True)
+            p = p.parent()
+
+    def sync_groups(self):
+        """Give every group the tick state of what is under it (ticked, unticked or partly)."""
+        was = self.blockSignals(True)
+        try:
+            for g in reversed(self._groups()):                  # deepest first
+                states = {g.child(i).checkState(0) for i in range(g.childCount())}
+                g.setCheckState(0, Qt.Checked if states == {Qt.Checked} else
+                                Qt.Unchecked if states <= {Qt.Unchecked} else Qt.PartiallyChecked)
+        finally:
+            self.blockSignals(was)
 
 
 class InfoPanel(QFrame):

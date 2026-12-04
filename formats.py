@@ -924,6 +924,23 @@ def _material_texture(mat, mdir: str, kinds=(1, 12)):
     return None
 
 
+def _assimp_node_paths(scene) -> dict:
+    """Scene mesh number -> the names of the nodes above (and including) the node that holds it; the file's own root is left
+    out. A mesh used by several nodes keeps its first place. Empty when the importer gives no node tree."""
+    out = {}
+    try:
+        stack = [(c, ()) for c in reversed(list(scene.root_node.children))]
+        while stack:
+            n, above = stack.pop()
+            here = above + (str(n.name),)
+            for mi in n.mesh_indices:
+                out.setdefault(int(mi), here)
+            stack += [(c, here) for c in reversed(list(n.children))]
+    except Exception:
+        return {}
+    return out
+
+
 def _assimp_py_meshes(path: str) -> list:
     import assimp_py  # type: ignore
     flags = assimp_py.Process_Triangulate | assimp_py.Process_JoinIdenticalVertices
@@ -931,7 +948,8 @@ def _assimp_py_meshes(path: str) -> list:
     mats = list(getattr(scene, "materials", None) or [])
     mdir = os.path.dirname(path)
     out = []
-    for m in scene.meshes:
+    node_paths = _assimp_node_paths(scene)
+    for mesh_no, m in enumerate(scene.meshes):
         v = np.asarray(m.vertices, dtype=np.float32).reshape(-1, 3)
         n = len(v)
         faces = _faces_array(m.indices) if n else np.empty((0, 3), np.int64)
@@ -980,7 +998,7 @@ def _assimp_py_meshes(path: str) -> list:
             continue
         mi = getattr(m, "material_index", -1)
         mat = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else None
-        out.append({"pd": pd,
+        out.append({"pd": pd, "path": node_paths.get(mesh_no),
                     "color": _material_color(mat) if mat is not None else None,
                     "opacity": _material_opacity(mat) if mat is not None else 1.0,
                     "shininess": (mat.get("SHININESS") if mat is not None and hasattr(mat, "get") else None),
@@ -1066,6 +1084,7 @@ def _assimp_actors(path: str) -> list:
         if info.get("mat", -1) >= 0:
             a._mat = ("assimp", info["mat"])
         a._name = info.get("name", "")
+        a._path = info.get("path")
         m = a.GetMapper()
         if tint and info.get("ao"):
             key = ("ao", info["ao"])
@@ -2074,15 +2093,17 @@ def gltf_primitive_materials(path: str) -> list:
         scenes = doc.get("scenes") or []
         roots = (scenes[doc.get("scene", 0)].get("nodes", []) if scenes else
                  [i for i in range(len(nodes)) if not any(i in n.get("children", []) for n in nodes)])
-        order, stack = [], list(reversed(roots))
+        order, stack = [], [(r, ()) for r in reversed(roots)]
         while stack:
-            i = stack.pop()
+            i, above = stack.pop()
             n = nodes[i]
+            here = above + (str(n.get("name") or f"Node {i}"),)
             if "mesh" in n:
-                order += [(pr.get("material"), _primitive_faces(doc, pr)) for pr in meshes[n["mesh"]].get("primitives", [])]
-            stack += list(reversed(n.get("children", [])))
+                order += [(pr.get("material"), _primitive_faces(doc, pr), here)
+                          for pr in meshes[n["mesh"]].get("primitives", [])]
+            stack += [(c, here) for c in reversed(n.get("children", []))]
         out = []
-        for mi, faces in order:
+        for mi, faces, node_path in order:
             m = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else {}
             col = [float(x) for x in (m.get("pbrMetallicRoughness", {}).get("baseColorFactor") or [1, 1, 1, 1])[:3]]
             em = None
@@ -2098,7 +2119,7 @@ def gltf_primitive_materials(path: str) -> list:
                 except Exception:
                     occ = None
             out.append({"color": tuple(col), "emissive": em, "occlusion": occ,
-                        "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces,
+                        "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces, "path": node_path,
                         "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr")})
         return out
     except Exception:
@@ -2230,6 +2251,7 @@ def _import_actors(path: str, ext: str) -> list:
                 tame_obj_lighting(a)
             prim = match_primitive(a.GetProperty().GetColor(), gprims, fi, a._faces) if gprims else None
             if prim is not None:
+                a._path = prim.get("path")                # the node names above this part (the Parts tree)
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:
                     a._emis_flat = prim["emissive"]       # a plain emissive colour (a flame, an LED) with no map

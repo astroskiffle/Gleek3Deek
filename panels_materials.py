@@ -145,7 +145,7 @@ class MaterialsPanel(QWidget):
                                       "out of the shell around it. Skipped for models with more than 500 parts.")
         self.explode_avoid.toggled.connect(lambda on: viewer.set_explode_avoid(on))
         pl.addWidget(self.explode_avoid)
-        hint = QLabel("Untick a part to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
+        hint = QLabel("Untick a part (or a whole group) to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
                       "selects several (Ctrl+A selects all), and Space or the buttons show or hide the whole "
                       "selection. Hidden parts are left out of exports.")
         hint.setObjectName("barLabel")
@@ -572,6 +572,7 @@ class MaterialsPanel(QWidget):
         else:
             self.parts.clearSelection()
             item.setSelected(True)
+        self.parts.reveal(item)
         self.parts.scrollToItem(item)
 
     def _explode_changed(self, value: int):
@@ -612,18 +613,15 @@ class MaterialsPanel(QWidget):
         v = self.viewer
         row = self.parts.currentRow()
         self.parts.blockSignals(True)
-        self.parts.clear()
+        entries = []
         for i, a in enumerate(v.actors):
-            name = getattr(a, "_name", "") or f"Part {i + 1}"
-            tag = "  ·  textured" if (a.GetTexture() is not None or id(a) in getattr(v, "_uv_saved", {})
+            tag = "  \u00b7  textured" if (a.GetTexture() is not None or id(a) in getattr(v, "_uv_saved", {})
                                        and v._uv_saved[id(a)].get("tex") is not None) else ""
-            it = QListWidgetItem(f"{name}  ·  {_cells(a):,} faces{tag}")
             pix = QPixmap(14, 14)
             pix.fill(QColor.fromRgbF(*a.GetProperty().GetColor()))
-            it.setIcon(QIcon(pix))
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if a.GetVisibility() else Qt.Unchecked)
-            self.parts.addItem(it)
+            entries.append({"name": getattr(a, "_name", "") or "", "info": f"{_cells(a):,} faces{tag}", "icon": QIcon(pix),
+                            "checked": bool(a.GetVisibility()), "path": getattr(a, "_path", None)})
+        self.parts.set_parts(entries)
         if 0 <= row < self.parts.count():
             self.parts.setCurrentRow(row)
         self.parts.blockSignals(False)
@@ -930,15 +928,25 @@ class MaterialsPanel(QWidget):
             self.lod_table.setText("")
 
     def _selected_rows(self) -> list:
-        return sorted(self.parts.row(i) for i in self.parts.selectedItems())
+        return self.parts.selected_rows()
 
-    def _part_toggled(self, item):
-        on = item.checkState() == Qt.Checked
+    def _part_toggled(self, item, _col=0):
+        on = item.checkState(0) == Qt.Checked
+        if self.parts.row(item) < 0:                           # a group: everything under it follows
+            leaves = self.parts.leaves(item)
+            self.parts.blockSignals(True)
+            for lf in leaves:
+                lf.setCheckState(0, Qt.Checked if on else Qt.Unchecked)
+            self.parts.blockSignals(False)
+            self.viewer.set_parts_visible([self.parts.row(lf) for lf in leaves], on)
+            self.parts.sync_groups()
+            return
         rows = self._selected_rows()
         if len(rows) > 1 and self.parts.row(item) in rows:     # ticking one of several selected parts ticks them all
             self._set_selected(on)
             return
         self.viewer.set_part_visible(self.parts.row(item), on)
+        self.parts.sync_groups()
 
     def _set_selected(self, on: bool):
         rows = self._selected_rows()
@@ -947,20 +955,24 @@ class MaterialsPanel(QWidget):
             return
         self.parts.blockSignals(True)
         for r in rows:
-            self.parts.item(r).setCheckState(Qt.Checked if on else Qt.Unchecked)
+            self.parts.item(r).setCheckState(0, Qt.Checked if on else Qt.Unchecked)
         self.parts.blockSignals(False)
+        self.parts.sync_groups()
         self.viewer.set_parts_visible(rows, on)
 
     def _toggle_selected(self):
         """Space: if every selected part is showing, hide them; otherwise show them all."""
         rows = self._selected_rows()
-        self._set_selected(not all(self.parts.item(r).checkState() == Qt.Checked for r in rows))
+        self._set_selected(not all(self.parts.item(r).checkState(0) == Qt.Checked for r in rows))
 
     def _parts_menu(self, pos):
         if not self.parts.count():
             return
         menu = QMenu(self.parts)
         menu.addAction("Select all", self.parts.selectAll)
+        if any(g for g in self.parts._groups()):
+            menu.addAction("Expand all", self.parts.expandAll)
+            menu.addAction("Collapse all", self.parts.collapseAll)
         menu.addSeparator()
         menu.addAction("Show selected", lambda: self._set_selected(True))
         menu.addAction("Hide selected", lambda: self._set_selected(False))
