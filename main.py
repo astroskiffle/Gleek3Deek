@@ -1058,18 +1058,24 @@ class MainWindow(QMainWindow):
         on_left = self.pane_split.indexOf(self._panes[self._active]) == 0
         other = self._galleries[1 - self._active]
         usable = not other.virtual and bool(other.folder) and os.path.isdir(other.folder)
-        picked = bool(self.gallery.selected_files())
+        n_files, n_dirs = len(self.gallery.selected_files()), len(self.gallery.selected_folders())
+        picked = bool(n_files or n_dirs)
+        what = "files" if n_files and not n_dirs else "folders" if n_dirs and not n_files else "items"
         side = "right" if on_left else "left"
         for b, kind, verb, key in ((self.copy_btn, "copy", "Copy", "Ctrl+Alt+Y"), (self.move_btn, "move", "Move", "Ctrl+Alt+M")):
             b.setIcon(tool_icon(kind, flip=not on_left))
             b.setEnabled(picked and usable)
-            why = "" if picked else "\n(select one or more files first)"
+            why = "" if picked else "\n(select one or more files or folders first)"
             if picked and not usable:
                 why = "\n(the other pane is not showing a normal folder)"
-            b.setToolTip(f"{verb} the selected files to the {side} pane  ({key}){why}")
+            b.setToolTip(f"{verb} the selected {what} to the {side} pane  ({key}){why}")
 
     def _pane_button(self, move: bool):
-        self._to_other_pane(self.gallery, self.gallery.selected_files(), move)
+        files, folders = self.gallery.selected_files(), self.gallery.selected_folders()
+        if files:
+            self._to_other_pane(self.gallery, files, move)
+        if folders:
+            self._folders_to_other_pane(self.gallery, folders, move)
 
     def _keep_left_pane(self):
         """Leaving two-pane mode: the single pane shows what the LEFT pane shows now. After a swap that is the second

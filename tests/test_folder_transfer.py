@@ -179,3 +179,42 @@ def test_copy_to_the_other_pane_and_the_refusals(app, tmp_path, monkeypatch):
     s._galleries[1].folder = ""                                          # the other pane shows nothing usable
     main.MainWindow._folders_to_other_pane(s, active, [a], False)
     assert "nowhere" in msgs[-1]
+
+
+class _Btn:
+    def __init__(self):
+        self.enabled, self.tip, self.shown = None, "", None
+
+    def setVisible(self, v): self.shown = v
+    def setIcon(self, i): pass
+    def setEnabled(self, e): self.enabled = e
+    def setToolTip(self, t): self.tip = t
+
+
+@needs_qt
+def test_toolbar_buttons_work_for_folders_and_files(app, tmp_path, monkeypatch):
+    import main
+    monkeypatch.setattr(main, "tool_icon", lambda *a, **k: None)
+    calls = []
+    sel = {"files": [], "dirs": []}
+    other = types.SimpleNamespace(virtual="", folder=str(tmp_path))
+    gal = types.SimpleNamespace(selected_files=lambda: sel["files"], selected_folders=lambda: sel["dirs"])
+    split = types.SimpleNamespace(indexOf=lambda p: 0)
+    s = types.SimpleNamespace(copy_btn=_Btn(), move_btn=_Btn(), swap_btn=_Btn(), _dual_on=lambda: True, _active=0,
+                              pane_split=split, _panes=[object(), object()], _galleries=[gal, other], gallery=gal,
+                              _to_other_pane=lambda g, f, mv: calls.append(("files", f, mv)),
+                              _folders_to_other_pane=lambda g, f, mv: calls.append(("folders", f, mv)))
+    main.MainWindow._update_pane_buttons(s)
+    assert s.copy_btn.enabled is False and "files or folders first" in s.copy_btn.tip
+    sel["dirs"] = ["/x/dir"]
+    main.MainWindow._update_pane_buttons(s)
+    assert s.copy_btn.enabled and s.move_btn.enabled and "selected folders" in s.copy_btn.tip
+    sel["files"] = ["/x/a.obj"]
+    main.MainWindow._update_pane_buttons(s)
+    assert "selected items" in s.move_btn.tip
+    main.MainWindow._pane_button(s, True)
+    assert calls == [("files", ["/x/a.obj"], True), ("folders", ["/x/dir"], True)]
+    sel["dirs"] = []
+    sel["files"] = ["/x/a.obj"]
+    main.MainWindow._update_pane_buttons(s)
+    assert "selected files" in s.copy_btn.tip
