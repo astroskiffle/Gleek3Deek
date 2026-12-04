@@ -134,6 +134,8 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         first = self._make_gallery()
         self.tree.files_dropped.connect(self._files_dropped)
         self.thumbs = ThumbnailManager()
+        import formats as _formats
+        _formats.CAD_CACHE_DIR = self.thumbs.cache_dir.parent / "cad"       # converted STEP / IGES / BREP meshes, capped at 2 GB
         self._apply_thumb_look()
         self.thumbs.ready.connect(self._thumb_ready)
 
@@ -443,6 +445,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         tm_.addAction("Choose thumbnail panorama…", self._choose_thumb_pano)
         tm_.addAction("Use the built-in studio panorama for thumbnails", lambda: self._set_thumb_pano(""))
         tm_.addAction("Refresh all thumbnails", self._refresh_all_thumbnails)
+        vm.addAction("Clear the CAD conversion cache…", self._clear_cad_cache)
         self.look_menu = mb.addMenu("&Look")
         self.viewer.fill_look_menu(self.look_menu)
         self.tools_menu = mb.addMenu("&Tools")

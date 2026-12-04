@@ -861,13 +861,93 @@ def _cad_cmd(path: str, out: str) -> list:
 
 
 CAD_TIMEOUT_S = 30 * 60
+CAD_CACHE_DIR: "Path | None" = None          # set by the app; None = a folder in the system temp directory
+CAD_CACHE_MAX_BYTES = 2 * 1024 ** 3          # the converted meshes never take more than 2 GB together
+_CAD_CACHE_TAG = "cad1"                      # bump when the conversion changes, so old meshes are not reused
+
+
+def cad_cache_dir() -> Path:
+    return Path(CAD_CACHE_DIR) if CAD_CACHE_DIR else Path(tempfile.gettempdir()) / "gleek3deek_cad"
+
+
+def _cad_cache_file(path: str):
+    """Where the converted mesh of this file lives. The key holds the name, size and modified time, so an edited file misses."""
+    import hashlib
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = f"{_CAD_CACHE_TAG}|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}"
+    return cad_cache_dir() / (hashlib.sha1(key.encode("utf-8", "replace")).hexdigest() + ".vtp")
+
+
+def cad_cache_size() -> int:
+    try:
+        return sum(f.stat().st_size for f in cad_cache_dir().glob("*.vtp"))
+    except OSError:
+        return 0
+
+
+def clear_cad_cache() -> int:
+    """Delete every cached mesh; returns the bytes freed."""
+    freed = 0
+    for f in list(cad_cache_dir().glob("*.vtp")):
+        try:
+            n = f.stat().st_size
+            f.unlink()
+            freed += n
+        except OSError:
+            pass
+    return freed
+
+
+def _prune_cad_cache(keep=None):
+    """Oldest-used meshes go first until the folder fits in the limit (the one just written always stays)."""
+    try:
+        files = [(f.stat().st_mtime, f.stat().st_size, f) for f in cad_cache_dir().glob("*.vtp")]
+    except OSError:
+        return
+    total = sum(sz for _m, sz, _f in files)
+    for _m, sz, f in sorted(files, key=lambda t: t[0]):
+        if total <= CAD_CACHE_MAX_BYTES:
+            break
+        if keep is not None and f == keep:
+            continue
+        try:
+            f.unlink()
+            total -= sz
+        except OSError:
+            pass
+
+
+def _read_vtp(path) -> vtkPolyData:
+    from vtkmodules.vtkIOXML import vtkXMLPolyDataReader
+    rd = vtkXMLPolyDataReader()
+    rd.SetFileName(str(path))
+    rd.Update()
+    pd = vtkPolyData()
+    pd.DeepCopy(rd.GetOutput())
+    return pd
 
 
 def _load_step(path: str) -> vtkPolyData:
     """STEP / IGES / BREP files. OpenCASCADE reads and meshes in a child process: a big file (100 MB of IGES takes minutes)
-    holds Python's lock the whole time inside this process, which froze the window, and a bad file can crash it outright."""
+    holds Python's lock the whole time inside this process, which froze the window, and a bad file can crash it outright.
+    The finished mesh is kept in a size-capped cache, so opening the same file again takes seconds."""
     import time
-    from vtkmodules.vtkIOXML import vtkXMLPolyDataReader
+    cf = _cad_cache_file(path)
+    if cf is not None and cf.exists():
+        pd = _read_vtp(cf)
+        if pd.GetNumberOfPoints():
+            try:
+                os.utime(cf)                       # most recently used
+            except OSError:
+                pass
+            return pd
+        try:
+            cf.unlink()                            # unreadable: convert again
+        except OSError:
+            pass
     td = tempfile.mkdtemp(prefix="gleek_cad_")
     try:
         out = os.path.join(td, "mesh.vtp")
@@ -888,13 +968,16 @@ def _load_step(path: str) -> vtkPolyData:
                 raise LoadError(fh.read())
         if proc.returncode != 0 or not os.path.exists(out):
             raise LoadError("The CAD reader stopped unexpectedly (the file may be damaged, or too large for this PC's memory).")
-        rd = vtkXMLPolyDataReader()
-        rd.SetFileName(out)
-        rd.Update()
-        pd = vtkPolyData()
-        pd.DeepCopy(rd.GetOutput())
+        pd = _read_vtp(out)
         if pd.GetNumberOfPoints() == 0:
             raise LoadError("The CAD file holds no surfaces.")
+        if cf is not None and os.path.getsize(out) <= CAD_CACHE_MAX_BYTES:
+            try:
+                cf.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(out, str(cf))
+                _prune_cad_cache(keep=cf)
+            except OSError:
+                pass                               # no cache this time; the model still opens
         return pd
     finally:
         shutil.rmtree(td, ignore_errors=True)

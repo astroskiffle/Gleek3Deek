@@ -452,6 +452,23 @@ class PanesMixin:
         if path:
             self._set_thumb_pano(path)
 
+    def _clear_cad_cache(self):
+        """Delete the saved meshes of STEP / IGES / BREP files (they are rebuilt, slowly, the next time a file opens)."""
+        from PySide6.QtWidgets import QMessageBox
+        import formats
+        used = formats.cad_cache_size()
+        if used == 0:
+            self.statusBar().showMessage("The CAD conversion cache is already empty.", 5000)
+            return
+        mb = f"{used / 1024 ** 2:,.0f} MB"
+        if QMessageBox.question(self, "Clear the CAD conversion cache",
+                                f"Delete the saved meshes of CAD files ({mb})?\n\nYour CAD files are not touched. "
+                                "Each one is converted again, which can take minutes, the next time you open it."
+                                ) != QMessageBox.Yes:
+            return
+        freed = formats.clear_cad_cache()
+        self.statusBar().showMessage(f"Cleared the CAD conversion cache ({freed / 1024 ** 2:,.0f} MB freed).", 8000)
+
     def _refresh_all_thumbnails(self):
         paths = self.gallery.file_paths()
         for p in paths:

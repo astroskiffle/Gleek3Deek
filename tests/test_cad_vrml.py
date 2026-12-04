@@ -243,3 +243,34 @@ def test_cad_reading_runs_in_a_child_process(tmp_path, monkeypatch):
     monkeypatch.setattr(formats, "_cad_cmd", lambda path, out: [sys.executable, "-c", code, out])
     with pytest.raises(formats.LoadError, match="IGES nope"):
         formats._load_step(str(p))
+
+
+@needs_vtk
+def test_cad_cache_reuses_prunes_and_clears(tmp_path, monkeypatch):
+    import sys
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkPolyData
+    monkeypatch.setattr(formats, "CAD_CACHE_DIR", tmp_path / "cache")
+    src = tmp_path / "plane.igs"
+    src.write_text("x")
+    runs = tmp_path / "runs"
+    code = ("import sys; open(%r, 'a').write('x'); from vtkmodules.vtkCommonCore import vtkPoints; "
+            "from vtkmodules.vtkCommonDataModel import vtkPolyData, vtkCellArray; "
+            "from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter; p=vtkPoints(); "
+            "[p.InsertNextPoint(*c) for c in ((0,0,0),(1,0,0),(0,1,0))]; d=vtkPolyData(); d.SetPoints(p); "
+            "c=vtkCellArray(); c.InsertNextCell(3,[0,1,2]); d.SetPolys(c); w=vtkXMLPolyDataWriter(); "
+            "w.SetFileName(sys.argv[1]); w.SetInputData(d); w.Write()") % str(runs)
+    monkeypatch.setattr(formats, "_cad_cmd", lambda path, out: [sys.executable, "-c", code, out])
+    assert formats._load_step(str(src)).GetNumberOfPoints() == 3
+    assert formats._load_step(str(src)).GetNumberOfPoints() == 3
+    assert runs.read_text() == "x"                       # the second open came from the cache
+    assert formats.cad_cache_size() > 0
+    src.write_text("changed file")                        # a different size misses the cache
+    formats._load_step(str(src))
+    assert runs.read_text() == "xx"
+    monkeypatch.setattr(formats, "CAD_CACHE_MAX_BYTES", 1)
+    formats._prune_cad_cache()
+    assert len(list(formats.cad_cache_dir().glob("*.vtp"))) == 0
+    monkeypatch.setattr(formats, "CAD_CACHE_MAX_BYTES", 2 * 1024 ** 3)
+    formats._load_step(str(src))
+    assert formats.clear_cad_cache() > 0 and formats.cad_cache_size() == 0
