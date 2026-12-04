@@ -715,6 +715,7 @@ The `.exe` is large (VTK and Qt are bundled). STEP support through CadQuery is n
 - **A compressed GLB says to install a decoder:** run `pip install DracoPy meshoptimizer` inside `.venv` (use the one the message names).
 - **STEP files won't open:** run `pip install cadquery`.
 - **Black or blank 3D view:** update your graphics driver. VTK needs OpenGL 3.2 or newer.
+- **A GLB/glTF shows without its textures:** the model points at picture files that are not where it expects them (the textures folder was moved, renamed or deleted). It still opens, drawn with its plain material colours, and the status bar names the missing files. Put the folder back, or re-export the model with the textures embedded, to see them again.
 - **Thumbnails missing:** the generic icon stays if a file is too large, in an unsupported format, or can't be parsed. Thumbnail cache lives in your OS user cache folder under `Gleek3Deek/thumbs` and is safe to delete.
 
 ## Project layout

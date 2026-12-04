@@ -476,22 +476,129 @@ def _fix_glb_webp(path: str):
         raise
 
 
+def _tiny_png(path: str):
+    """A valid 1x1 PNG, written where a missing texture file was (VTK's glTF loaders crash on a file that is not there)."""
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff\xff")) + chunk(b"IEND", b""))
+
+
+def _external_path(uri: str, base: str) -> str:
+    from urllib.parse import unquote
+    return os.path.normpath(os.path.join(base, unquote(uri)))
+
+
+def missing_gltf_images(doc: dict, base: str) -> dict:
+    """{image index: uri} of the glTF images that are separate files (not embedded, not data: uris) that do not exist."""
+    out = {}
+    for i, im in enumerate(doc.get("images", [])):
+        uri = im.get("uri")
+        if uri and not uri.startswith("data:") and not os.path.isfile(_external_path(uri, base)):
+            out[i] = uri
+    return out
+
+
+def _drop_texture_slots(node, dead_textures: set) -> int:
+    """Remove every material slot (baseColorTexture, normalTexture, an extension's ...Texture) that uses a texture in
+    `dead_textures`. Returns how many were removed."""
+    n = 0
+    if isinstance(node, dict):
+        for key in list(node):
+            val = node[key]
+            if (key.lower().endswith("texture") and isinstance(val, dict)
+                    and isinstance(val.get("index"), int) and val["index"] in dead_textures):
+                del node[key]
+                n += 1
+            else:
+                n += _drop_texture_slots(val, dead_textures)
+    elif isinstance(node, list):
+        for v in node:
+            n += _drop_texture_slots(v, dead_textures)
+    return n
+
+
+def _repair_gltf_textures(path: str, origin: str):
+    """(file to load, temp folder or None, [names of the missing pictures]) for a glTF/GLB.
+
+    VTK's glTF reader and importer log "Failed to open file" for a texture that is a separate file which has gone (a
+    textures folder that was moved or deleted) and then crash the whole program. Assimp, which reads FBX, simply skips
+    such a picture. So the file is read here first: the material slots that use a missing picture are removed (the model
+    then shows its plain material colour), the missing picture is replaced by a 1x1 stand-in so VTK has nothing to
+    fail on, and the picture files that do exist are pointed at by their full path. `origin` is the file the person
+    chose (`path` may already be a temporary copy made for WebP / compressed files)."""
+    doc, bin_at = _gltf_document(path)
+    base = os.path.dirname(origin)
+    missing = missing_gltf_images(doc, base)
+    if not missing:
+        return path, None, []
+    tmp = tempfile.mkdtemp(prefix="gleek_gltf_")
+    try:
+        _tiny_png(os.path.join(tmp, "missing.png"))
+        for i, im in enumerate(doc.get("images", [])):
+            uri = im.get("uri")
+            if i in missing:
+                im["uri"] = "missing.png"
+                im.pop("mimeType", None)
+            elif uri and not uri.startswith("data:"):
+                im["uri"] = _external_path(uri, base)
+        dead = {t_i for t_i, t in enumerate(doc.get("textures", []))
+                if t.get("source") in missing or any(isinstance(e, dict) and e.get("source") in missing
+                                                     for e in (t.get("extensions") or {}).values())}
+        _drop_texture_slots(doc.get("materials", []), dead)
+        if bin_at is not None:                                    # a GLB: its binary chunk becomes scene.bin
+            with open(path, "rb") as f:
+                f.seek(bin_at - 8)
+                ln, _t = struct.unpack("<II", f.read(8))
+                with open(os.path.join(tmp, "scene.bin"), "wb") as bf:
+                    bf.write(f.read(ln))
+            if doc.get("buffers"):
+                doc["buffers"][0]["uri"] = "scene.bin"
+        for k, b in enumerate(doc.get("buffers", [])):
+            u = b.get("uri")
+            if u and not u.startswith("data:") and not os.path.isabs(u) and not (k == 0 and bin_at is not None):
+                b["uri"] = _external_path(u, base)
+        out = os.path.join(tmp, "scene.gltf")
+        with open(out, "w", encoding="utf-8") as jf:
+            json.dump(doc, jf)
+        return out, tmp, sorted(set(missing.values()))
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
 @contextmanager
 def _glb_compat(path: str):
-    tmp = None
+    tmps = []
     out = path
     try:
-        if path.lower().endswith(".glb"):
+        low = path.lower()
+        if low.endswith(".glb"):
             try:
                 out, tmp = _fix_glb_webp(path)
+                if tmp:
+                    tmps.append(tmp)
             except LoadError:
                 raise
             except Exception:
-                out, tmp = path, None
+                out = path
+        if low.endswith((".glb", ".gltf")):
+            try:
+                out2, tmp2, missing = _repair_gltf_textures(out, path)
+                if tmp2:
+                    tmps.append(tmp2)
+                    out = out2
+                if missing:
+                    _tls.missing_textures = missing
+            except Exception:
+                pass                                  # the plain file is still tried as it is
         yield out
     finally:
-        if tmp:
-            shutil.rmtree(tmp, ignore_errors=True)
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -613,10 +720,11 @@ def _simple_reader(reader, path: str) -> vtkPolyData:
 
 
 def _load_gltf(path: str) -> vtkPolyData:
-    r = vtkGLTFReader()
-    r.SetFileName(path)
-    r.Update()
-    return flatten_to_polydata(r.GetOutput())
+    with _glb_compat(path) as p:                  # (a missing texture file would crash VTK's reader)
+        r = vtkGLTFReader()
+        r.SetFileName(p)
+        r.Update()
+        return flatten_to_polydata(r.GetOutput())
 
 
 def _load_step(path: str) -> vtkPolyData:
@@ -2140,7 +2248,21 @@ def _import_actors(path: str, ext: str) -> list:
 
 
 def load_scene(path: str) -> list:
+    """The actors of a model. When it names picture files that are not there, the model is still shown without those
+    pictures, and the first actor carries `missing_textures` (their names) so the window can say so."""
     _tls.log_pos = _log_size()
+    _tls.missing_textures = []
+    actors = _load_scene(path)
+    missing = list(getattr(_tls, "missing_textures", []))
+    if actors and missing:
+        try:
+            actors[0].missing_textures = missing
+        except Exception:
+            pass
+    return actors
+
+
+def _load_scene(path: str) -> list:
     with _glb_compat(path) as p:
         ext = asset_ext(p)
         can_import = vtkGLTFImporter is not None and (

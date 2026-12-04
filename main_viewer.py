@@ -54,12 +54,20 @@ class ViewerOpsMixin:
             self._link.paused = True                  # the new model's own front view should not drag the other pane
         try:
             self.viewer.show_model(actors, os.path.basename(path), path)
+            self._say_missing_textures(actors)
         except Exception as e:
             self.viewer.show_error(f"Render failed:\n{e}")
         finally:
             if self._link is not None:
                 self._link.paused = False
                 self._link.sync()
+
+    def _say_missing_textures(self, actors):
+        names = list(getattr(actors[0], "missing_textures", []) if actors else [])
+        if names:
+            shown = ", ".join(os.path.basename(n.replace("\\", "/")) for n in names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            self.statusBar().showMessage(f"{len(names)} texture file{'s' if len(names) != 1 else ''} could not be found ({shown}); "
+                                         "the model is shown without them.", 15000)
 
     # ----- side-by-side compare: a second viewer beside the first that copies its look (see compare.py)
     def _comparing(self) -> bool:
