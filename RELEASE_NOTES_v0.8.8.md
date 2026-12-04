@@ -1,7 +1,5 @@
 # Gleek3Deek v0.8.8
 
-(In progress. Entries are added here as each change is made.)
-
 ## New
 - **Smoother edges (anti-aliasing options).** The viewport only used 4× MSAA, which smooths polygon outlines but not the edges of cut-out textures (leaves, fences), shader highlights or thin lines. **Look** now has: **Smooth edges (FXAA)** (on by default; a smoothing pass over the finished picture, changes at once, screenshots include it), **Smooth lines** (on by default; wireframe and edge overlays), **Graphics-card anti-aliasing (MSAA)** (Off, 2×, 4×, 8×; the window fixes it when it is made, so a change applies at the next start and the menu says so) and **Test anti-aliasing…**, which draws a test edge off screen at your MSAA level and tells you whether the graphics driver really delivered it. All are remembered; the two compare panes follow the first pane's FXAA and line smoothing. The render check pins FXAA off so its reference pictures stay valid. New module `viewer_aa.py`.
 
@@ -19,6 +17,7 @@
 - **The toolbar copy / move buttons (two-pane mode) now work for folders too.** They light up when files or folders are selected and send both kinds across; the tooltip says what will go ("files", "folders" or "items").
 - **Copy to… / Move to… for folders, with or without two panes.** Right-click a folder → **Copy to…** / **Move to…** (or Ctrl+Shift+Y / Ctrl+Shift+M): a folder chooser opens at your last destination, which is added to the recent list. Files and folders selected together go to one destination. Same rules as the other-pane transfer (nothing overwritten, never into itself, a move keeps its data, Ctrl+Z puts it back).
 
+- **New: `QUICKSTART.md`**, a short guide for everyday users, linked from the README, the guide and **Help → Quick start guide**.
 - **Internal: `main.py` is split into smaller modules** (`main_widgets`, `main_panes`, `main_docks`, `main_files`, `main_folders`, `main_library`, `main_nav`, `main_viewer`). No change in behaviour.
 - **New folder.** Right-click an empty part of the gallery → New folder… (Ctrl+Shift+N), or New folder inside… on a folder tile, row or tree entry. The name is checked like a rename; Ctrl+Z removes it while it is still empty and never touches a folder that got files.
 - **Sub-folders view.** The Sub-folders button (Ctrl+Shift+F) shows the models of a folder and all folders inside it as one flat list (up to 20,000 files, hidden folders skipped), so search, sort, tags and selection work across a whole library. It is refreshed by hand (Ctrl+R, new **Reload the folder** entry) instead of every second.
