@@ -53,6 +53,11 @@ _VTK_LOG_PATH = os.path.join(tempfile.gettempdir(), "gleek3deek_vtk.log")
 
 
 try:
+    if os.path.exists(_VTK_LOG_PATH):               # keep the last session's log: a start-up wipes the evidence of a shader problem
+        try:
+            os.replace(_VTK_LOG_PATH, _VTK_LOG_PATH[:-4] + ".prev.log")
+        except OSError:
+            pass
     from vtkmodules.vtkCommonCore import vtkFileOutputWindow, vtkOutputWindow
     _vtk_win = vtkFileOutputWindow()
     _vtk_win.SetFileName(_VTK_LOG_PATH)
@@ -60,6 +65,15 @@ try:
     vtkOutputWindow.SetInstance(_vtk_win)
 except Exception:  # pragma: no cover
     pass
+
+
+def log_note(text: str):
+    """Write one line of our own into the VTK log (which graphics card is in use, and so on)."""
+    try:
+        from vtkmodules.vtkCommonCore import vtkOutputWindow
+        vtkOutputWindow.GetInstance().DisplayText("Gleek3Deek: " + text + "\n")
+    except Exception:
+        pass
 
 
 def _log_size() -> int:

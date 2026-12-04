@@ -279,6 +279,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
 
         self._aa_init()
         self._bloom_init()
+        QTimer.singleShot(3000, self._log_gpu_once)       # which graphics card this session uses, in the VTK log
         self._orbit_timer = QTimer(self)
         self._orbit_timer.timeout.connect(self._orbit_tick)
 

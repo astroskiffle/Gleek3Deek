@@ -192,6 +192,18 @@ class PerfMixin:
         props = self.renderer.GetViewProps()
         return [props.GetItemAsObject(i) for i in range(props.GetNumberOfItems())]
 
+    def _log_gpu_once(self):
+        if getattr(self, "_gpu_logged", False):
+            return
+        self._gpu_logged = True
+        try:
+            from formats import log_note
+            lines = [x.strip() for x in self.rw.ReportCapabilities().splitlines()
+                     if x.strip().startswith(("OpenGL vendor", "OpenGL renderer", "OpenGL version"))]
+            log_note("graphics: " + "; ".join(lines))
+        except Exception:
+            pass
+
     def _perf_gpu(self) -> str:
         try:
             for line in self.rw.ReportCapabilities().splitlines():

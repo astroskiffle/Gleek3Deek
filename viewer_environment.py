@@ -532,8 +532,11 @@ class EnvironmentMixin:
         self._env_code = ""
         self._sync_env_lights()
         self.rw.Render()
-        self.message.emit("This GPU rejected the environment shader, so environment lighting was "
-                          "switched off (details are in the VTK log in your temp folder)")
+        gpu = self._perf_gpu()
+        from formats import log_note
+        log_note(f"environment shader rejected on {gpu}; file: {self.path or '?'}")
+        self.message.emit(f"This GPU ({gpu}) rejected the environment shader, so environment lighting was "
+                          "switched off (details are in gleek3deek_vtk.log in your temp folder)")
         if self._env_panel is not None:
             self._env_panel.set_env(self.env)
 
