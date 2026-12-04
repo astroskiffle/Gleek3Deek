@@ -694,7 +694,7 @@ python main.py render --help
 | STEP | `.step` `.stp` | VTK OpenCASCADE, else CadQuery | Requires `pip install cadquery` on most setups |
 | IGES | `.iges` `.igs` | VTK OpenCASCADE, else CadQuery (its OpenCASCADE IGES reader) | Same requirement as STEP. Surfaces and solids are tessellated into a mesh, and the 20 MB thumbnail limit for STEP applies too |
 | BREP | `.brep` `.brp` | CadQuery (OpenCASCADE) | OpenCASCADE's own solid format; needs `pip install cadquery` |
-| VRML | `.wrl` `.vrml` | VTK VRML importer | **VRML 2.0 (VRML97) only**: each shape keeps its colour, transparency and placement. A VRML 1.0 file (it starts `#VRML V1.0`) is refused with a note to convert it; textures and vertex colours inside a shape may not come through. Shapes made only of lines (`IndexedLineSet`) are drawn as flat, unlit lines in the shape's colour, because lines have no surface to light |
+| VRML | `.wrl` `.vrml` | Gleek3Deek's own reader | **VRML 2.0 (VRML97) only**: shapes (IndexedFaceSet, IndexedLineSet, PointSet, Box, Sphere, Cylinder, Cone) keep their colour, transparency, Color nodes and placement (Transform, DEF/USE). Viewpoints, sensors, text, animation and textures are skipped. A VRML 1.0 file (it starts `#VRML V1.0`) is refused with a note to convert it. Shapes made only of lines are drawn as flat, unlit lines in the shape's colour, because lines have no surface to light |
 | Blender | `.blend` | Blender command line | Needs Blender installed (set `BLENDER_PATH` if it isn't on your PATH). Without it, Assimp's legacy reader is tried, which only handles older files |
 | Cinema 4D, Maya, 3ds Max | `.c4d` `.mb` `.ma` `.max` | not readable | Closed formats. Export to glTF, FBX or OBJ from the original app |
 
