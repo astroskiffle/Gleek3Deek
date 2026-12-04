@@ -4,7 +4,8 @@ Methods of MainWindow, split out of main.py. The widget classes they use are in 
 from __future__ import annotations
 
 import os
-from PySide6.QtCore import QFile, QMimeData, Qt, QUrl
+from PySide6.QtCore import QFile, QMimeData, QProcess, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QDialog, QInputDialog, QLineEdit, QMessageBox
 from PySide6.QtWidgets import QApplication
 from formats import asset_ext
@@ -143,12 +144,41 @@ class FileActionsMixin:
         self.settings.setValue("fileops/recent", push_recent(self._fileops_recent(), dest, 8))
         self._run_transfer(paths, dest, move, self._companions_pref())
 
+    def _duplicate_files(self, paths: list):
+        """Ctrl+D: a copy of each model beside the original, named "name - Copy", with its companion files shared."""
+        by_folder = {}
+        for p in paths:
+            if os.path.isfile(p):
+                by_folder.setdefault(os.path.dirname(p), []).append(p)
+        for folder, files in by_folder.items():
+            self._run_transfer(files, folder, False, self._companions_pref(), quiet=True)
+
+    def _reveal(self, path: str, inside: bool = False):
+        """Show a file or folder in Explorer / Finder / the file manager."""
+        cmd = fileops.reveal_command(path, inside)
+        if cmd is None or not os.path.exists(path):
+            self.statusBar().showMessage("That is no longer there", 5000)
+            return
+        prog, args, native = cmd
+        proc = QProcess(self)
+        proc.setProgram(prog)
+        if native is not None and hasattr(proc, "setNativeArguments"):
+            proc.setNativeArguments(native)
+        else:
+            proc.setArguments(args)
+        started = proc.startDetached()
+        if isinstance(started, tuple):
+            started = started[0]
+        if not started:                                   # no such program: let the system open the folder
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path if inside else os.path.dirname(path)))
+
     def _fileops_recent(self) -> list:
         v = self.settings.value("fileops/recent", [])
         return [str(p) for p in ([v] if isinstance(v, str) else (v or []))]
 
-    def _run_transfer(self, paths: list, dest: str, move: bool, companions: bool) -> bool:
-        """Plan, do and report one copy or move. True if at least one model was transferred."""
+    def _run_transfer(self, paths: list, dest: str, move: bool, companions: bool, quiet: bool = False) -> bool:
+        """Plan, do and report one copy or move. True if at least one model was transferred. `quiet` leaves out the
+        information box that only lists notes (a duplicate is always saved under a new name, which is no news)."""
         title = "Move" if move else "Copy"
         try:
             plan = fileops.plan_transfer(paths, dest, move, companions)
@@ -188,7 +218,7 @@ class FileActionsMixin:
             msg += f" and {extra} companion file{'s' if extra != 1 else ''}"
         self.statusBar().showMessage(msg + f" to {os.path.basename(dest) or dest}", 8000)
         problems = [f"{os.path.basename(p)}: {why}" for p, why in plan.skipped] + res.errors
-        if problems or plan.notes:
+        if problems or (plan.notes and not quiet):
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Warning if problems else QMessageBox.Information)
             box.setWindowTitle(title)

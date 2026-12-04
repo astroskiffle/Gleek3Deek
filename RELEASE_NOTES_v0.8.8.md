@@ -22,3 +22,6 @@
 - **Internal: `main.py` is split into smaller modules** (`main_widgets`, `main_panes`, `main_docks`, `main_files`, `main_folders`, `main_library`, `main_nav`, `main_viewer`). No change in behaviour.
 - **New folder.** Right-click an empty part of the gallery → New folder… (Ctrl+Shift+N), or New folder inside… on a folder tile, row or tree entry. The name is checked like a rename; Ctrl+Z removes it while it is still empty and never touches a folder that got files.
 - **Sub-folders view.** The Sub-folders button (Ctrl+Shift+F) shows the models of a folder and all folders inside it as one flat list (up to 20,000 files, hidden folders skipped), so search, sort, tags and selection work across a whole library. It is refreshed by hand (Ctrl+R, new **Reload the folder** entry) instead of every second.
+- **Search sub-folders.** Right-click an empty part of the gallery → Search this folder and its sub-folders…: turns the Sub-folders view on and goes to the search box, so a name search covers the whole tree below.
+- **Show in Explorer** (Finder / file manager on other systems) for models, folder tiles and rows, tree folders, and **Open this folder in Explorer** for the open folder.
+- **Duplicate here** (Ctrl+D): a copy beside the original, `name - Copy`, `name - Copy (2)`…, never overwriting; companion files are shared, not copied again.

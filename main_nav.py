@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFileDialog, QMenu
 from PySide6.QtWidgets import QListWidgetItem, QAbstractItemView
 from library import push_recent
+from gallery import reveal_label
 
 
 class NavigationMixin:
@@ -154,6 +155,7 @@ class NavigationMixin:
             menu.addAction("Add to favourites", lambda: self._add_favourite(path))
         menu.addSeparator()
         menu.addAction("New folder inside…", lambda: self._new_folder(path))
+        menu.addAction(reveal_label(), lambda: self._reveal(path, False))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _fav_list_menu(self, pos):

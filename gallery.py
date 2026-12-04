@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import shutil
 import tempfile
 import traceback
@@ -652,6 +653,12 @@ def scan_folder(folder: str, related: bool = False) -> list:
     return entries
 
 
+def reveal_label(inside: bool = False) -> str:
+    """The menu wording for showing something in the system's file manager."""
+    app = "Explorer" if sys.platform.startswith("win") else "Finder" if sys.platform == "darwin" else "the file manager"
+    return f"Open this folder in {app}" if inside else f"Show in {app}"
+
+
 TREE_CAP = 20000            # most files read when a folder is shown together with its sub-folders
 
 
@@ -766,6 +773,9 @@ class Gallery(QListWidget):
     transfer_requested = Signal(list, bool)   # files, move (True) or copy (False) to a folder to be chosen
     refresh_thumb_requested = Signal(str)
     refresh_all_requested = Signal()
+    duplicate_requested = Signal(list)             # files: make a copy of each beside the original
+    reveal_requested = Signal(str, bool)           # path, open it (a folder) instead of selecting it in its folder
+    search_subfolders_requested = Signal()         # turn the sub-folder view on and go to the search box
     reload_requested = Signal()                    # look at the folder again (new files, a flat sub-folder view)
     new_folder_requested = Signal(str)             # make a folder inside this one (the main window asks for the name)
     tags_requested = Signal(list)      # files whose tags should be edited
@@ -818,6 +828,7 @@ class Gallery(QListWidget):
                         ("Ctrl+I", self.invert_selection),
                         ("F5", self._refresh_key),
                         ("Ctrl+R", lambda: self.reload_requested.emit()),
+                        ("Ctrl+D", self._duplicate_key),
                         ("Ctrl+Shift+N", self._new_folder_key),
                         ("Ctrl+T", lambda: self._tags_key()),
                         *[(f"Ctrl+{n}", (lambda n=n: self.set_rating_selected(n))) for n in range(RATING_MAX + 1)]):
@@ -1219,6 +1230,11 @@ class Gallery(QListWidget):
         if self.library is not None and paths:
             self.tags_requested.emit(list(paths))
 
+    def _duplicate_key(self):
+        files = [p for p in self.selected_files() if not self._is_related(p)]
+        if files:
+            self.duplicate_requested.emit(files)
+
     def _new_folder_key(self):
         if self.folder and not self.virtual and os.path.isdir(self.folder):
             self.new_folder_requested.emit(self.folder)
@@ -1494,6 +1510,7 @@ class Gallery(QListWidget):
             menu.addAction("Open" if not rel else "Open with the default app",
                            lambda _=False: (self.open_folder if is_dir else
                                             self.open_related if rel else self.open_asset).emit(path))
+            menu.addAction(reveal_label(), lambda _=False, p=path: self.reveal_requested.emit(p, False))
             if is_dir and self.library is not None and os.path.isdir(path):
                 menu.addSeparator()
                 if self.library.is_fav(path):
@@ -1549,6 +1566,9 @@ class Gallery(QListWidget):
                 elif n == 1 and self.dual and not rel:
                     menu.addAction("Compare with the selected file in the other pane\tCtrl+K",
                                    lambda _=False, f=files: self.compare_requested.emit(list(f)))
+                if not rel:
+                    menu.addAction("Duplicate here\tCtrl+D", lambda _=False, f=files: self.duplicate_requested.emit(
+                        [x for x in f if not self._is_related(x)]))
                 menu.addAction("Cut\tCtrl+X", lambda _=False, f=files: self.cut_requested.emit(f))
                 menu.addAction("Copy\tCtrl+C", lambda _=False, f=files: self.copy_requested.emit(f))
                 if self.dual:
@@ -1569,6 +1589,9 @@ class Gallery(QListWidget):
             menu.addSeparator()
             if self.folder and not self.virtual and os.path.isdir(self.folder):
                 menu.addAction("New folder…\tCtrl+Shift+N", lambda _=False: self.new_folder_requested.emit(self.folder))
+            if self.folder and not self.virtual and os.path.isdir(self.folder):
+                menu.addAction("Search this folder and its sub-folders…", lambda _=False: self.search_subfolders_requested.emit())
+                menu.addAction(reveal_label(inside=True), lambda _=False: self.reveal_requested.emit(self.folder, True))
             menu.addAction("Reload the folder\tCtrl+R", lambda _=False: self.reload_requested.emit())
             menu.addAction("Refresh all thumbnails\tF5", lambda _=False: self.refresh_all_requested.emit())
         if item is not None and not is_dir:

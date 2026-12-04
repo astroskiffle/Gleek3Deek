@@ -113,3 +113,51 @@ def test_gallery_flat_view_follows_the_toggle(app, tmp_path):
     assert g.set_recursive(True) == []
     g.set_recursive(False)
     assert g.file_paths() == [a]
+
+
+def test_reveal_command_per_platform():
+    import fileops
+    w = fileops.reveal_command(r"D:\Models\car.glb", False, "win32")
+    assert w == ("explorer", [], r'/select,"D:\Models\car.glb"')
+    assert fileops.reveal_command(r"D:\Models", True, "win32")[2] == r'"D:\Models"'
+    assert fileops.reveal_command("/m/car.glb", False, "darwin") == ("open", ["-R", "/m/car.glb"], None)
+    assert fileops.reveal_command("/m/car.glb", False, "linux") == ("xdg-open", ["/m"], None)
+    assert fileops.reveal_command("/m", True, "linux") == ("xdg-open", ["/m"], None)
+    assert fileops.reveal_command("", False, "linux") is None
+
+
+@needs_qt
+def test_duplicate_makes_a_numbered_copy_beside_the_original(app, tmp_path):
+    import fileops
+    a = _obj(tmp_path / "car.obj")
+    plan = fileops.plan_transfer([a], str(tmp_path), False, True)
+    assert os.path.basename(plan.bundles[0].model.dst) == "car - Copy.obj"
+    fileops.execute(plan)
+    plan2 = fileops.plan_transfer([a], str(tmp_path), False, True)
+    assert os.path.basename(plan2.bundles[0].model.dst) == "car - Copy (2).obj"
+    assert os.path.exists(a)                                            # the original is untouched
+
+
+@needs_qt
+def test_menus_offer_the_new_entries(app, tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    _obj(tmp_path / "a.obj")
+    g = G.Gallery()
+    g.populate(str(tmp_path))
+    g.show()
+    app.processEvents()
+    got = {}
+
+    def grab(key):
+        pop = QApplication.activePopupWidget()
+        got[key] = [a.text() for a in pop.actions()] if pop else None
+        if pop:
+            pop.close()
+    item = g.item(0)
+    QTimer.singleShot(150, lambda: grab("item"))
+    g._context_menu(g.visualItemRect(item).center())
+    QTimer.singleShot(150, lambda: grab("blank"))
+    g._context_menu(g.viewport().rect().bottomRight())
+    assert any(t.startswith("Duplicate here") for t in got["item"]) and any(t.startswith("Show in") for t in got["item"])
+    assert any(t.startswith("Search this folder") for t in got["blank"]) and any(t.startswith("Open this folder in") for t in got["blank"])

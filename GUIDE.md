@@ -13,6 +13,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Copying and moving folders](#copying-and-moving-folders)
   - [Making a new folder](#making-a-new-folder)
   - [Showing the sub-folders too](#showing-the-sub-folders-too)
+  - [Searching sub-folders, Show in Explorer and Duplicate here](#searching-sub-folders-show-in-explorer-and-duplicate-here)
   - [Renaming folders](#renaming-folders)
   - [Deleting folders](#deleting-folders)
   - [Favourite and recent folders](#favourite-and-recent-folders)
@@ -199,6 +200,12 @@ Right-click an empty part of the gallery → **New folder…** (or press **Ctrl+
 ## Showing the sub-folders too
 
 The **Sub-folders** button (or `Ctrl+Shift+F`) shows the models of the open folder **and of every folder inside it** together as one list, without folder tiles, so you can search, sort, tag, select and compare across a whole library without remembering where each model lives. The tooltip of a card shows its full path. It applies to both panes and is remembered. Hidden folders (starting with a dot) are skipped, and at most 20,000 files are read. This list is not updated by itself, because looking through a whole tree every second would be too much work: use **Reload the folder** (right-click an empty part of the gallery, or `Ctrl+R`) after files change.
+
+## Searching sub-folders, Show in Explorer and Duplicate here
+
+- **Search by name across sub-folders:** right-click an empty part of the gallery → **Search this folder and its sub-folders…**. It switches the **Sub-folders** view on and puts the cursor in the search box; type part of a name (or `tag:`, `color:`, `rating:`) and the list narrows to matches from this folder and every folder inside it. Hover a card for its full path, or use **Show in Explorer** to see where it lives. Turn the Sub-folders button off to go back.
+- **Show in Explorer** (Finder on a Mac): right-click a model, a folder tile or row, or a folder in the tree to open its folder with it selected. Right-click an empty part of the gallery → **Open this folder in Explorer** opens the folder itself.
+- **Duplicate here** (`Ctrl+D`, or right-click a model): makes a copy of each selected model next to the original, named `name - Copy`, then `name - Copy (2)` and so on. Nothing is overwritten. The copy shares the original's `.mtl`, `.bin` and texture files rather than copying them again. It has no tags or rating of its own yet; it starts with the original's thumbnail and Z-up setting.
 
 ## Renaming folders
 

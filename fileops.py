@@ -615,3 +615,22 @@ def drop_is_move(paths, dest: str, ctrl: bool = False, shift: bool = False, inte
     if ctrl or not internal:
         return False
     return bool(paths) and all(same_volume(p, dest) for p in paths)
+
+
+# ----------------------------------------------------------------------------- showing a file in the system's file manager
+def reveal_command(path: str, inside: bool = False, platform: str = ""):
+    """(program, arguments, native) that shows `path` in Explorer / Finder / the file manager, selected in its folder, or with
+    `inside` (a folder) opened. `native` is a single command-line string for Windows' Explorer, which wants /select,"path"
+    written exactly so; otherwise None. Returns None when nothing sensible can be done."""
+    platform = platform or sys.platform
+    if not path:
+        return None
+    if platform.startswith("win"):
+        p = os.path.normpath(path)
+        if inside:
+            return ("explorer", [], f'"{p}"')
+        return ("explorer", [], f'/select,"{p}"')
+    if platform == "darwin":
+        return ("open", [path] if inside else ["-R", path], None)
+    target = path if inside else (os.path.dirname(path) or ".")
+    return ("xdg-open", [target], None)

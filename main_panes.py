@@ -55,6 +55,9 @@ class PanesMixin:
         g.refresh_thumb_requested.connect(self._refresh_thumbnail)
         g.refresh_all_requested.connect(self._refresh_all_thumbnails)
         g.reload_requested.connect(self._reload_folder)
+        g.duplicate_requested.connect(self._duplicate_files)
+        g.reveal_requested.connect(self._reveal)
+        g.search_subfolders_requested.connect(self._search_subfolders)
         g.new_folder_requested.connect(self._new_folder)
         g.set_library(self.library)
         g.tags_requested.connect(self._edit_tags)
@@ -389,6 +392,13 @@ class PanesMixin:
         self._request_thumbs(self.gallery.populate(folder))
         if select:
             self.gallery.select_path(select)
+
+    def _search_subfolders(self):
+        """Show the sub-folders' models too and put the cursor in the search box."""
+        self.sub_btn.setChecked(True)
+        self.search.setFocus()
+        self.search.selectAll()
+        self.statusBar().showMessage("Type part of a name: the search covers this folder and every folder inside it", 8000)
 
     def _reload_folder(self):
         """Look at the open folder again (and the other pane's), keeping search, selection and thumbnails."""
