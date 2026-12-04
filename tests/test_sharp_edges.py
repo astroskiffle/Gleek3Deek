@@ -141,3 +141,37 @@ def test_a_big_model_is_outlined_on_worker_threads_and_reuses_the_result(monkeyp
         assert v._sharp_actors == [] and not v.sharp_on()
     finally:
         v.close()
+
+
+def test_distance_fade_compiles_and_follows_the_camera():
+    import viewer as viewer_mod
+    if viewer_mod._QtBase is object:
+        pytest.skip("needs the real Qt")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.settings.setValue("sharp_fade", "false")
+        v.show_model([_cube_actor()], "c", "")
+        v.set_sharp(True)
+        la = v._sharp_actors[0]
+        assert la.GetShaderProperty().GetNumberOfShaderReplacements() == 0          # off: plain lines, no custom shader
+        v.set_sharp_fade(True)
+        la = v._sharp_actors[0]
+        assert la.GetShaderProperty().GetNumberOfShaderReplacements() == 4
+        v.rw.Render()
+        assert not v._sharp_fade_broken                                                      # the shader built
+        vals = v._sharp_fade_vals
+        assert vals["uD1"] > vals["uD0"] > 0                                                 # nearest and farthest distances
+        assert "uD0" in la.GetShaderProperty().GetFragmentCustomUniforms().GetDeclarations()
+        v.set_sharp_fade_strength(80)
+        assert abs(v._sharp_fade_vals["uK"] - 0.8) < 1e-6
+        before = vals["uD0"]
+        v.renderer.GetActiveCamera().Dolly(2.0)                                              # move closer: distances shrink
+        assert v._sharp_fade_vals["uD0"] < before
+        v.set_sharp_fade(False)
+        assert v._sharp_actors[0].GetShaderProperty().GetNumberOfShaderReplacements() == 0
+    finally:
+        v.settings.setValue("sharp_fade", "false")
+        v.close()
