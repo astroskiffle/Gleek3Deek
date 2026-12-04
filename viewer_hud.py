@@ -135,6 +135,10 @@ class HudMixin:
         self.act_edges = QAction("Edges over shaded\tShift+W", self, checkable=True)
         self.act_edges.setChecked(self.edges_on)
         self.act_edges.toggled.connect(self.set_edges)
+        self.act_sharp = QAction("Sharp edges (outline)", self, checkable=True)
+        self.act_sharp.setToolTip("Draw the creases and open borders of the model as a line; the angle and colour are in the Scene panel.")
+        self.act_sharp.setChecked(self.sharp_on())
+        self.act_sharp.toggled.connect(self.set_sharp)
         self.act_turntable = QAction("Lock horizon (turntable)\tH", self, checkable=True)
         self.act_turntable.setChecked(self.turntable)
         self.act_turntable.toggled.connect(self.set_turntable)
@@ -216,7 +220,7 @@ class HudMixin:
 
     def fill_look_menu(self, menu):
         """How the model is drawn and lit."""
-        for a in (self.act_transp, self.act_edges):
+        for a in (self.act_transp, self.act_edges, self.act_sharp):
             menu.addAction(a)
         menu.addAction(self.act_emissive)
         menu.addMenu(self.m_emissive)

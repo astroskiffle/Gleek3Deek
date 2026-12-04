@@ -44,6 +44,7 @@ class SceneMixin:
 
     def _after_move(self):
         self._pwire_update(render=False)
+        self.sharp_update(render=False)
         self._dims_rebuild(render=False)
         if self._ao_live():
             self._ao_refresh_arrays()
@@ -205,6 +206,7 @@ class SceneMixin:
         self._sync_shadow()
         self._update_info()
         self._pwire_update(render=False)
+        self.sharp_update(render=False)
         self._dims_rebuild(render=False)
         self.rw.Render()
 

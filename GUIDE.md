@@ -288,6 +288,7 @@ Press **Shift+G** (or **Panels → Scene**) for a small panel with:
 - **Orthographic (`C`) and Fit view (`F`):** *Fit* re-centres and re-frames the model without changing the angle you are looking from (`R` still resets to the front view).
 - **Saved views:** save up to three camera positions with `Ctrl+Shift+1…3` and come back with `Alt+1…3`. They belong to the open model and are cleared when you open another.
 - **Edges over shaded (`Shift+W`):** draws the mesh edges on top of the solid surface. It applies in the normal shaded view.
+- **Sharp edges (outline):** draws only the creases and open borders of the model as a line, instead of every triangle edge, so the shape reads clearly without mesh clutter. Switch it on in the **Look** menu or in the **Scene** panel (Display), where you also set the **crease angle** (an edge is drawn where the surface bends by more than this many degrees; 30° by default, lower outlines curved surfaces too, higher keeps only the sharpest corners) and its **colour**. All three are remembered. Hidden parts are not outlined, and the outline follows an exploded view.
 - **Screenshot size and transparency:** choose 1×, 2× or 4× the window size, and optionally a **transparent background**. `F12` and `Ctrl+C` use these settings. The shadow blob stays semi-transparent in the PNG, so it drops straight onto another image.
 
 ## Environment (sky, lighting, shadow)

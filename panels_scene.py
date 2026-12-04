@@ -151,6 +151,24 @@ class ScenePanel(QWidget):
         self.edges_cb = QCheckBox("Edges over shaded  (Shift+W)")
         self.edges_cb.toggled.connect(viewer.act_edges.setChecked)
         root.addWidget(self.edges_cb)
+        self.sharp_cb = QCheckBox("Sharp edges (outline of creases and borders)")
+        self.sharp_cb.toggled.connect(viewer.act_sharp.setChecked)
+        root.addWidget(self.sharp_cb)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Crease angle"))
+        self.sharp_angle = QSlider(Qt.Horizontal)
+        self.sharp_angle.setRange(5, 85)
+        self.sharp_angle.setToolTip("An edge is drawn where the surface bends by more than this many degrees.\n"
+                                    "Lower: more edges (curved surfaces get outlined too). Higher: only the sharpest corners.")
+        self.sharp_angle.valueChanged.connect(self._sharp_angle_changed)
+        self.sharp_angle_label = QLabel("30°")
+        self.sharp_angle_label.setMinimumWidth(36)
+        self.sharp_color_btn = QPushButton("Colour…")
+        self.sharp_color_btn.clicked.connect(self._pick_sharp_color)
+        row.addWidget(self.sharp_angle, 1)
+        row.addWidget(self.sharp_angle_label)
+        row.addWidget(self.sharp_color_btn)
+        root.addLayout(row)
 
         heading("Screenshot")
         row = QHBoxLayout()
@@ -172,7 +190,7 @@ class ScenePanel(QWidget):
         root.addLayout(row)
 
         root.addStretch(1)
-        for act in (viewer.act_grid, viewer.act_edges, viewer.act_ortho, viewer.act_turntable):
+        for act in (viewer.act_grid, viewer.act_edges, viewer.act_sharp, viewer.act_ortho, viewer.act_turntable):
             act.toggled.connect(self.sync)             # keep in step when a key is used instead
         self.sync()
 
@@ -188,6 +206,14 @@ class ScenePanel(QWidget):
             cb.blockSignals(True)
             cb.setChecked(bool(on))
             cb.blockSignals(False)
+        self.sharp_cb.blockSignals(True)
+        self.sharp_cb.setChecked(v.sharp_on())
+        self.sharp_cb.blockSignals(False)
+        self.sharp_angle.blockSignals(True)
+        self.sharp_angle.setValue(v.sharp_angle())
+        self.sharp_angle.blockSignals(False)
+        self.sharp_angle_label.setText(f"{v.sharp_angle()}°")
+        self.sharp_color_btn.setStyleSheet(f"border-left: 14px solid {v.sharp_color()};")
         self.fov.blockSignals(True)
         self.fov.setValue(int(round(v.fov)))
         self.fov.blockSignals(False)
@@ -195,6 +221,18 @@ class ScenePanel(QWidget):
         self.scale_box.blockSignals(True)
         self.scale_box.setCurrentIndex(SHOT_SCALES.index(v.shot_scale) if v.shot_scale in SHOT_SCALES else 1)
         self.scale_box.blockSignals(False)
+
+    def _sharp_angle_changed(self, deg: int):
+        self.sharp_angle_label.setText(f"{deg}°")
+        self.viewer.set_sharp_angle(deg)
+
+    def _pick_sharp_color(self):
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(QColor(self.viewer.sharp_color()), self, "Colour of the sharp edges")
+        if c.isValid():
+            self.viewer.set_sharp_color(c.name())
+            self.sync()
 
     def _fov_changed(self, deg: int):
         self.fov_label.setText(f"{deg}°")

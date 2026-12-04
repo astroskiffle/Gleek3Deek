@@ -148,5 +148,6 @@ class ExplodeMixin:
         self._sync_floor()
         self._sync_shadow()
         self._pwire_update(render=False)
+        self.sharp_update(render=False)
         if render:
             self.rw.Render()
