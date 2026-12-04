@@ -502,6 +502,7 @@ class UvMixin:
                 um = a.GetUserMatrix()
                 if um is not None:
                     ov.SetUserMatrix(um)
+                ov.SetPosition(a.GetPosition())          # follows an exploded part
                 ov.UseBoundsOff()
                 ov.SetPickable(False)
                 self.renderer.AddActor(ov)

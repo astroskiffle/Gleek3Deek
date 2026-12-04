@@ -39,6 +39,7 @@ from viewer_hud import HudMixin
 from viewer_shading import ShadingMixin
 from viewer_aa import AAMixin, valid_msaa
 from viewer_perf import PerfMixin
+from viewer_explode import ExplodeMixin
 from viewer_bloom import BloomMixin
 from viewer_compare import CompareMixin
 from viewer_split import SplitMixin
@@ -58,7 +59,7 @@ from viewer_capture import CaptureMixin
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -191,6 +192,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, BloomMixin, CompareMixi
         self.part_wire_on = False                  # wireframe overlay of the part chosen in the UV tab (Q)
         self._pwire = []                           # overlay actors
         self.sel_parts: list = []                  # parts selected in the Parts list (shown as wireframe)
+        self.explode = 0.0                         # exploded view, 0 (together) to 1 (fully apart)
         self.uv_tab_active = False                 # the UV tab is showing: Q (part wireframe) works only there
         self.parts_pick_on = False                 # the Parts tab is showing: a click on the model selects in its list
         self._pwire_press = None
@@ -340,6 +342,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, BloomMixin, CompareMixi
         for a in self.actors:
             self.renderer.RemoveActor(a)
         self.actors = []
+        self.explode = 0.0
         self.overlay.hide()
         self._remove_shadow()
         self._remove_floor()

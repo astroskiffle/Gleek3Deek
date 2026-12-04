@@ -14,7 +14,7 @@ APP_NAME = "Gleek3Deek"
 ABOUT = {
     "app_name": APP_NAME,
     "tagline": "A fast, minimal 3D asset viewer and manager.",
-    "version": "0.8.8",                      # shown in the About dialog; update it for each release (leave empty to hide)
+    "version": "0.8.9",                      # shown in the About dialog; update it for each release (leave empty to hide)
     # --- who made it
     "author_heading": "Created by",
     "author_name": "Mark Billson",

@@ -117,6 +117,18 @@ class MaterialsPanel(QWidget):
                 b.clicked.connect(fn)
                 row.addWidget(b)
             pl.addLayout(row)
+        erow = QHBoxLayout()
+        erow.addWidget(QLabel("Explode"))
+        self.explode_slider = QSlider(Qt.Horizontal)
+        self.explode_slider.setRange(0, 100)
+        self.explode_slider.setToolTip("Move the parts apart from the centre of the model, to look inside an assembly.\n"
+                                       "Hidden parts move too. Measure is turned off while the parts are apart.")
+        self.explode_label = QLabel("0 %")
+        self.explode_label.setMinimumWidth(40)
+        self.explode_slider.valueChanged.connect(self._explode_changed)
+        erow.addWidget(self.explode_slider, 1)
+        erow.addWidget(self.explode_label)
+        pl.addLayout(erow)
         hint = QLabel("Untick a part to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
                       "selects several (Ctrl+A selects all), and Space or the buttons show or hide the whole "
                       "selection. Hidden parts are left out of exports.")
@@ -546,8 +558,21 @@ class MaterialsPanel(QWidget):
             item.setSelected(True)
         self.parts.scrollToItem(item)
 
+    def _explode_changed(self, value: int):
+        self.explode_label.setText(f"{value} %")
+        self.viewer.set_explode(value / 100.0)
+
+    def _explode_sync(self):
+        v = self.viewer
+        self.explode_slider.blockSignals(True)
+        self.explode_slider.setValue(int(round(getattr(v, "explode", 0.0) * 100)))
+        self.explode_slider.blockSignals(False)
+        self.explode_label.setText(f"{self.explode_slider.value()} %")
+        self.explode_slider.setEnabled(v.can_explode())
+
     def refresh(self):
         v = self.viewer
+        self._explode_sync()
         self.view_box.blockSignals(True)
         keys = [k for k, _l in VIEW_CHANNELS]
         self.view_box.setCurrentIndex(keys.index(v.mode) if v.mode in keys else 0)
