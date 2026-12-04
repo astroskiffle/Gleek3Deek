@@ -738,6 +738,7 @@ class Gallery(QListWidget):
     current_changed = Signal(str)      # the file under the cursor changed ("" = none or a folder)
     counts = Signal(int, int)          # models shown, models total
     rename_requested = Signal(str)
+    transfer_items_requested = Signal(list, list, bool)   # files, folders, move: Copy to… / Move to… when folders are involved
     other_pane_folders_requested = Signal(list, bool)   # folders, move (True) or copy (False) to the other pane's folder
     rename_folder_requested = Signal(str)         # a folder tile / row: rename it (the main window asks for the name)
     batch_rename_requested = Signal(list)
@@ -1344,9 +1345,19 @@ class Gallery(QListWidget):
             self.batch_rename_requested.emit(self._in_grid_order(paths))
 
     def _transfer_key(self, move: bool):
-        paths = self._targets(self._current_file())
-        if paths:
-            self.transfer_requested.emit(paths, move)
+        files = self.selected_files()
+        folders = self.selected_folders()
+        if not files and not folders:
+            cur = self._current_file()
+            files = [cur] if cur else []
+            item = self.currentItem()
+            ud = item.data(Qt.UserRole) if item is not None else None
+            if not files and ud and ud[1]:
+                folders = [ud[0]]
+        if folders:
+            self.transfer_items_requested.emit(files, folders, move)
+        elif files:
+            self.transfer_requested.emit(files, move)
 
     # ----- select all files with a colour, rating or tag
     def fill_select_menu(self, menu):
@@ -1454,6 +1465,8 @@ class Gallery(QListWidget):
                 menu.addSeparator()
                 ren_f = menu.addAction("Rename folder…\tF2", lambda _=False, p=path: self.rename_folder_requested.emit(p))
                 ren_f.setEnabled(len(folders) == 1)
+                menu.addAction("Copy to…\tCtrl+Shift+Y", lambda _=False, f=folders: self.transfer_items_requested.emit([], f, False))
+                menu.addAction("Move to…\tCtrl+Shift+M", lambda _=False, f=folders: self.transfer_items_requested.emit([], f, True))
                 if self.dual:
                     menu.addAction("Copy to the other pane\tCtrl+Alt+Y",
                                    lambda _=False, f=folders: self.other_pane_folders_requested.emit(f, False))

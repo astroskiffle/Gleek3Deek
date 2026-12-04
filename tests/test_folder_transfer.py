@@ -142,6 +142,7 @@ def _stub(tmp_path, lib, other_folder):
         _dual_on=lambda: True, _under=main.MainWindow._under, _swap_prefix=main.MainWindow._swap_prefix,
         _folder_protected=main.MainWindow._folder_protected, _model_snapshot=lambda f, cap=4000: [])
     s._apply_folder_rename = lambda a, b, mover=os.rename: main.MainWindow._apply_folder_rename(s, a, b, mover)
+    s._transfer_folders_to = lambda f, d, mv: main.MainWindow._transfer_folders_to(s, f, d, mv)
     return s, active, msgs
 
 
@@ -218,3 +219,72 @@ def test_toolbar_buttons_work_for_folders_and_files(app, tmp_path, monkeypatch):
     sel["files"] = ["/x/a.obj"]
     main.MainWindow._update_pane_buttons(s)
     assert "selected files" in s.copy_btn.tip
+
+
+@needs_qt
+@pytest.mark.parametrize("dual", [False, True])
+def test_copy_to_and_move_to_for_folders_in_every_mode(app, tmp_path, dual):
+    import gallery
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "a.obj").write_text("v 0 0 0\n")
+    g = gallery.Gallery()
+    g.resize(500, 400)
+    g.dual = dual
+    g.populate(str(tmp_path))
+    g.show()
+    app.processEvents()
+    sub = os.path.join(str(tmp_path), "sub")
+    a = os.path.join(str(tmp_path), "a.obj")
+    got, files = [], []
+    g.transfer_items_requested.connect(lambda f, d, mv: got.append((f, d, mv)))
+    g.transfer_requested.connect(lambda f, mv: files.append((f, mv)))
+    it = next(g.item(i) for i in range(g.count()) if g.item(i).data(0x0100)[0] == sub)
+    fi = next(g.item(i) for i in range(g.count()) if g.item(i).data(0x0100)[0] == a)
+    acts = _popup_actions(g, g.visualItemRect(it).center())
+    assert "Copy to…" in acts and "Move to…" in acts
+    acts["Move to…"].trigger()
+    assert got == [([], [sub], True)]
+    g.clearSelection()
+    g.setCurrentItem(it)
+    it.setSelected(True)
+    g._transfer_key(False)                                          # Ctrl+Shift+Y on a folder
+    assert got[-1] == ([], [sub], False) and files == []
+    fi.setSelected(True)
+    g._transfer_key(True)                                           # a folder and a file together
+    assert got[-1] == ([a], [sub], True)
+    g.clearSelection()
+    g.setCurrentItem(fi)
+    fi.setSelected(True)
+    g._transfer_key(False)                                          # a file alone still uses the file path
+    assert files == [([a], False)]
+    g.close()
+
+
+@needs_qt
+def test_transfer_items_asks_once_and_sends_files_and_folders(app, tmp_path, monkeypatch):
+    import main
+    a, b = _tree(tmp_path)
+    lib = L.Library(str(tmp_path / L.LIB_NAME))
+    s, active, msgs = _stub(tmp_path, lib, b)
+    s._fileops_recent = lambda: []
+    s._companions_pref = lambda: True
+    s._transfer_folders_to = lambda f, d, mv: s.__dict__.setdefault("fold", []).append((f, d, mv))
+    s._run_transfer = lambda f, d, mv, c: s.__dict__.setdefault("filed", []).append((f, d, mv, c))
+    s.settings = types.SimpleNamespace(value=lambda k, d=None: d, setValue=lambda k, v: s.__dict__.setdefault("saved", {}).__setitem__(k, v))
+    monkeypatch.setattr(main, "push_recent", lambda lst, d, n: [d])
+    monkeypatch.setattr(main.QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(tmp_path / "B")))
+    main.MainWindow._transfer_items(s, [], [a], False)                 # folders only: a plain folder chooser
+    assert s.fold == [([a], os.path.normpath(str(tmp_path / "B")), False)] and "filed" not in s.__dict__
+    assert s.saved["fileops/recent"] == [os.path.normpath(str(tmp_path / "B"))]
+    monkeypatch.setattr(main.QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: ""))
+    main.MainWindow._transfer_items(s, [], [a], True)                  # cancelled: nothing happens
+    assert len(s.fold) == 1
+
+    class _Dlg:
+        def __init__(self, *a): pass
+        def exec(self): return main.QDialog.Accepted
+        def folder(self): return str(tmp_path / "B")
+        def include_companions(self): return False
+    monkeypatch.setattr(main, "TransferDialog", _Dlg)
+    main.MainWindow._transfer_items(s, ["/x/a.obj"], [a], True)       # mixed: one dialog, both sent to the same place
+    assert s.filed == [(["/x/a.obj"], str(tmp_path / "B"), True, False)] and s.fold[-1] == ([a], str(tmp_path / "B"), True)

@@ -865,6 +865,7 @@ class MainWindow(QMainWindow):
         g.cut_requested.connect(self._cut_files)
         g.paste_requested.connect(self._paste_files)
         g.transfer_requested.connect(self._transfer_files)
+        g.transfer_items_requested.connect(self._transfer_items)
         g.delete_requested.connect(self._delete_files)
         g.delete_folders_requested.connect(self._delete_folders)
         g.folder_changed.connect(lambda g=g: self._folder_changed(g))
@@ -1161,8 +1162,12 @@ class MainWindow(QMainWindow):
         if other.virtual or not other.folder or not os.path.isdir(other.folder):
             self.statusBar().showMessage("The other pane is not showing a normal folder, so there is nowhere to put the folders", 6000)
             return
+        self._transfer_folders_to(folders, other.folder, move)
+
+    def _transfer_folders_to(self, folders: list, dest: str, move: bool):
+        """Plan, do and report the copy or move of folders into `dest`."""
         title = "Move" if move else "Copy"
-        plan = folderops.plan_folder_transfer(folders, other.folder, move, self._folder_protected)
+        plan = folderops.plan_folder_transfer(folders, dest, move, self._folder_protected)
         done, errors = [], []
         if plan.items:
             QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -1199,13 +1204,36 @@ class MainWindow(QMainWindow):
         n = len(done)
         if n:
             self.statusBar().showMessage(
-                f"{'Moved' if move else 'Copied'} {n} folder{'s' if n != 1 else ''} to {os.path.basename(other.folder.rstrip(chr(92) + '/')) or other.folder}", 8000)
+                f"{'Moved' if move else 'Copied'} {n} folder{'s' if n != 1 else ''} to {os.path.basename(dest.rstrip(chr(92) + '/')) or dest}", 8000)
         else:
             self.statusBar().showMessage(f"Nothing was {title.lower()}d", 6000)
         problems = [f"{os.path.basename(p.rstrip(chr(92) + '/'))}: {why}" for p, why in plan.skipped] + errors
         if problems:
             QMessageBox.warning(self, title, "Some folders were left alone:\n\n" + "\n".join(problems[:10])
                                 + (f"\n… and {len(problems) - 10} more" if len(problems) > 10 else ""))
+
+    def _transfer_items(self, files: list, folders: list, move: bool):
+        """Copy to… / Move to… when folders are involved: one destination for the files and the folders."""
+        recent = [p for p in self._fileops_recent() if os.path.isdir(p)]
+        start = recent[0] if recent else (self.gallery.folder or "")
+        if files:
+            dlg = TransferDialog(self, move, len(files), recent, start, self._companions_pref())
+            if dlg.exec() != QDialog.Accepted:
+                return
+            dest = dlg.folder()
+            self.settings.setValue("fileops/companions", dlg.include_companions())
+            companions = dlg.include_companions()
+        else:
+            dest = QFileDialog.getExistingDirectory(self, ("Move" if move else "Copy") + " the folder" + ("s" if len(folders) != 1 else "") + " to…", start)
+            companions = False
+            if not dest:
+                return
+            dest = os.path.normpath(dest)
+        self.settings.setValue("fileops/recent", push_recent(self._fileops_recent(), dest, 8))
+        if files:
+            self._run_transfer(files, dest, move, companions)
+        if folders:
+            self._transfer_folders_to(folders, dest, move)
 
     def _metadata_changed(self):
         self._library_saved()

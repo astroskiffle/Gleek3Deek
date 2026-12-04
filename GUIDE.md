@@ -10,7 +10,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Controls](#controls)
 - **Your library**
   - [Managing files from the gallery](#managing-files-from-the-gallery)
-  - [Copying and moving folders between the two panes](#copying-and-moving-folders-between-the-two-panes)
+  - [Copying and moving folders](#copying-and-moving-folders)
   - [Renaming folders](#renaming-folders)
   - [Deleting folders](#deleting-folders)
   - [Favourite and recent folders](#favourite-and-recent-folders)
@@ -186,9 +186,9 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 
 **Large STEP files:** thumbnails for `.step` / `.stp` files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
 
-## Copying and moving folders between the two panes
+## Copying and moving folders
 
-With **two folders side by side** (F3) on, right-click a folder tile or row → **Copy to the other pane** or **Move to the other pane**, or select it and press **Ctrl+Alt+Y** (copy) / **Ctrl+Alt+M** (move). The whole folder, with everything in it, goes into the folder the other pane shows. Nothing is overwritten: if the name is taken the folder arrives as "Name (2)". A folder is never put inside itself, and a folder already in the target is left alone; anything skipped is listed afterwards. A move keeps the tags, colours and ratings of the files inside, favourites and thumbnails, and **Undo** (Ctrl+Z) puts the folder back; a copy cannot be undone (delete the copy). Only local drives are supported. The two toolbar buttons beside the swap button do the same for whatever is selected, files, folders or both. The **Copy to…** and **Move to…** dialogs (Ctrl+Shift+Y/M) are still for model files.
+With **two folders side by side** (F3) on, right-click a folder tile or row → **Copy to the other pane** or **Move to the other pane**, or select it and press **Ctrl+Alt+Y** (copy) / **Ctrl+Alt+M** (move). The whole folder, with everything in it, goes into the folder the other pane shows. Nothing is overwritten: if the name is taken the folder arrives as "Name (2)". A folder is never put inside itself, and a folder already in the target is left alone; anything skipped is listed afterwards. A move keeps the tags, colours and ratings of the files inside, favourites and thumbnails, and **Undo** (Ctrl+Z) puts the folder back; a copy cannot be undone (delete the copy). Only local drives are supported. The two toolbar buttons beside the swap button do the same for whatever is selected, files, folders or both. **Copy to…** and **Move to…** (right-click a folder, or Ctrl+Shift+Y / Ctrl+Shift+M) do the same without needing two panes: a folder chooser opens at your last destination. With files and folders selected together there is one destination for both.
 
 ## Renaming folders
 
