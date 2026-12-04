@@ -791,7 +791,7 @@ def _cq_brep(path: str):
     return cq.Compound.makeCompound(list(wp.vals()))
 
 
-def _load_step(path: str) -> vtkPolyData:
+def _load_step_inprocess(path: str) -> vtkPolyData:
     """STEP, IGES and BREP (OpenCASCADE) files: the VTK OpenCASCADE reader for STEP and IGES when this VTK has it, otherwise
     cadquery (which also reads BREP)."""
     ext = asset_ext(path)
@@ -828,6 +828,76 @@ def _load_step(path: str) -> vtkPolyData:
     raise LoadError(f"{kind} ({ext}) needs an OpenCASCADE backend.\n"
                     "Install one:  pip install cadquery" + ("   (or a VTK build with IOOCCT)" if kind != "BREP" else "") + ".\n\n"
                     + "\n".join(errors))
+
+
+def cad_worker(path: str, out: str) -> int:
+    """Child-process entry: read the CAD file, write the mesh to `out` (.vtp). Errors go to out + '.err'."""
+    from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter
+    try:
+        pd = _load_step_inprocess(path)
+        w = vtkXMLPolyDataWriter()
+        w.SetFileName(out)
+        w.SetInputData(pd)
+        w.SetDataModeToBinary()
+        if not w.Write():
+            raise LoadError("The mesh could not be passed back from the CAD reader.")
+        return 0
+    except LoadError as e:
+        msg, code = str(e), 2
+    except BaseException:
+        msg, code = "The CAD reader failed:\n" + traceback.format_exc(limit=3), 3
+    try:
+        with open(out + ".err", "w", encoding="utf-8") as fh:
+            fh.write(msg)
+    except OSError:
+        pass
+    return code
+
+
+def _cad_cmd(path: str, out: str) -> list:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "cad-worker", path, out]
+    return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py"), "cad-worker", path, out]
+
+
+CAD_TIMEOUT_S = 30 * 60
+
+
+def _load_step(path: str) -> vtkPolyData:
+    """STEP / IGES / BREP files. OpenCASCADE reads and meshes in a child process: a big file (100 MB of IGES takes minutes)
+    holds Python's lock the whole time inside this process, which froze the window, and a bad file can crash it outright."""
+    import time
+    from vtkmodules.vtkIOXML import vtkXMLPolyDataReader
+    td = tempfile.mkdtemp(prefix="gleek_cad_")
+    try:
+        out = os.path.join(td, "mesh.vtp")
+        try:
+            proc = subprocess.Popen(_cad_cmd(path, out), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e:
+            raise LoadError(f"Could not start the CAD reader: {e}")
+        t0 = time.time()
+        while proc.poll() is None:
+            if time.time() - t0 > CAD_TIMEOUT_S:
+                proc.kill()
+                raise LoadError("Reading this CAD file took more than 30 minutes and was stopped.")
+            time.sleep(0.1)
+        err = out + ".err"
+        if os.path.exists(err):
+            with open(err, encoding="utf-8", errors="replace") as fh:
+                raise LoadError(fh.read())
+        if proc.returncode != 0 or not os.path.exists(out):
+            raise LoadError("The CAD reader stopped unexpectedly (the file may be damaged, or too large for this PC's memory).")
+        rd = vtkXMLPolyDataReader()
+        rd.SetFileName(out)
+        rd.Update()
+        pd = vtkPolyData()
+        pd.DeepCopy(rd.GetOutput())
+        if pd.GetNumberOfPoints() == 0:
+            raise LoadError("The CAD file holds no surfaces.")
+        return pd
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
 
 
 def _drop_empty_texture(a):

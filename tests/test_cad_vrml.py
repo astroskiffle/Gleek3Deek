@@ -98,7 +98,7 @@ def test_cad_files_go_to_the_right_reader(monkeypatch, tmp_path, name, kind):
     calls = []
     _install_fake_cadquery(monkeypatch, calls)
     monkeypatch.setattr(formats, "vtkOCCTReader", None)                  # this VTK has no OpenCASCADE: cadquery is used
-    pd = formats._load_step(str(tmp_path / name))
+    pd = formats._load_step_inprocess(str(tmp_path / name))
     assert pd.GetNumberOfPoints() == 3 and pd.GetNumberOfPolys() == 1
     assert calls[0][0] == kind
 
@@ -109,13 +109,13 @@ def test_a_failed_iges_read_and_a_missing_backend_are_explained(monkeypatch, tmp
     _install_fake_cadquery(monkeypatch, calls, iges_ok=False)
     monkeypatch.setattr(formats, "vtkOCCTReader", None)
     with pytest.raises(formats.LoadError, match="IGES reader could not read"):
-        formats._load_step(str(tmp_path / "bad.igs"))
+        formats._load_step_inprocess(str(tmp_path / "bad.igs"))
     for name in ("cadquery", "OCP", "OCP.IFSelect", "OCP.IGESControl"):
         monkeypatch.setitem(sys.modules, name, None)                      # not installed
     with pytest.raises(formats.LoadError, match=r"(?s)BREP .*needs an OpenCASCADE backend"):
-        formats._load_step(str(tmp_path / "a.brep"))
+        formats._load_step_inprocess(str(tmp_path / "a.brep"))
     with pytest.raises(formats.LoadError, match=r"(?s)IGES .*pip install cadquery"):
-        formats._load_step(str(tmp_path / "a.iges"))
+        formats._load_step_inprocess(str(tmp_path / "a.iges"))
 
 
 LINES = """#VRML V2.0 utf8
@@ -228,3 +228,18 @@ def test_cad_mesh_is_welded_with_smooth_normals():
     pd = formats.smooth_cad_mesh(formats.arrays_to_polydata(np.array(v, np.float32), np.array(t, np.int64)))
     assert pd.GetNumberOfPoints() == 2 * n          # welded: two rings of n points
     assert pd.GetPointData().GetNormals() is not None
+
+
+@needs_vtk
+def test_cad_reading_runs_in_a_child_process(tmp_path, monkeypatch):
+    """A crash or a refusal in the child becomes a LoadError; the app itself is never touched."""
+    import sys
+    p = tmp_path / "big.igs"
+    p.write_text("x")
+    monkeypatch.setattr(formats, "_cad_cmd", lambda path, out: [sys.executable, "-c", "import os; os._exit(139)"])
+    with pytest.raises(formats.LoadError, match="stopped unexpectedly"):
+        formats._load_step(str(p))
+    code = "import sys; open(sys.argv[1] + '.err', 'w').write('IGES nope'); sys.exit(2)"
+    monkeypatch.setattr(formats, "_cad_cmd", lambda path, out: [sys.executable, "-c", code, out])
+    with pytest.raises(formats.LoadError, match="IGES nope"):
+        formats._load_step(str(p))
