@@ -20,7 +20,7 @@ import numpy as np
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkPolyDataNormals
+from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkPolyDataNormals, vtkTriangleFilter
 from vtkmodules.vtkCommonMath import vtkMatrix4x4
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
@@ -913,6 +913,24 @@ def vrml_worker(path: str, outdir: str) -> int:
                 t = cols.GetTuple4(k)
                 rgb.SetTuple3(k, t[0], t[1], t[2])
             pd.GetPointData().SetScalars(rgb)
+        faces = _face_count(pd)
+        if pd.GetNumberOfPolys() or pd.GetNumberOfStrips():          # plain triangles with smooth-where-gentle normals draw the same everywhere
+            tri = vtkTriangleFilter()
+            tri.SetInputData(pd)
+            tri.PassLinesOn()
+            tri.PassVertsOn()
+            tri.Update()
+            pd2 = vtkPolyData()
+            pd2.ShallowCopy(tri.GetOutput())
+            nf = vtkPolyDataNormals()
+            nf.SetInputData(pd2)
+            nf.SetFeatureAngle(40.0)
+            nf.SplittingOn()
+            nf.ConsistencyOff()
+            nf.AutoOrientNormalsOff()
+            nf.Update()
+            pd = vtkPolyData()
+            pd.ShallowCopy(nf.GetOutput())
         w = vtkXMLPolyDataWriter()
         w.SetFileName(os.path.join(outdir, f"shape_{i}.vtp"))
         w.SetInputData(pd)
@@ -924,7 +942,8 @@ def vrml_worker(path: str, outdir: str) -> int:
                        "matrix": [mx.GetElement(r, c) for r in range(4) for c in range(4)],
                        "color": list(p.GetColor()), "ambient": list(p.GetAmbientColor()),
                        "specular": list(p.GetSpecularColor()), "ka": p.GetAmbient(), "kd": p.GetDiffuse(),
-                       "ks": p.GetSpecular(), "power": p.GetSpecularPower(), "opacity": p.GetOpacity()})
+                       "ks": p.GetSpecular(), "power": p.GetSpecularPower(), "opacity": p.GetOpacity(),
+                       "faces": faces})
     with open(os.path.join(outdir, "manifest.json"), "w") as fh:
         json.dump(shapes, fh)
     return 0
@@ -948,7 +967,8 @@ def _vrml_actors(path: str) -> list:
     if problem:
         raise LoadError(problem)
     from vtkmodules.vtkIOXML import vtkXMLPolyDataReader
-    with tempfile.TemporaryDirectory(prefix="gleek_vrml_") as td:
+    td = tempfile.mkdtemp(prefix="gleek_vrml_")
+    try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             r = subprocess.run(_vrml_cmd(path, td), capture_output=True, timeout=90, creationflags=flags)
@@ -989,11 +1009,13 @@ def _vrml_actors(path: str) -> list:
             a.SetUserMatrix(mt)
             m.ScalarVisibilityOff()
             _apply_color_mode(m, ds)
-            a._faces = _face_count(ds)
+            a._faces = sh.get("faces") or _face_count(ds)
             a._verts = ds.GetNumberOfPoints()
             if not mark_unlit(a, ds):
                 _phongify(a)
             out.append(a)
+    finally:
+        shutil.rmtree(td, ignore_errors=True)       # a lingering file handle on Windows must not fail the load
     if not out:
         raise LoadError("The VRML file holds no renderable shapes (only VRML 2.0 / VRML97 files can be read)." + _vtk_hint())
     return out

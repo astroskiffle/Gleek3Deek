@@ -144,6 +144,7 @@ def test_a_missing_picture_leaves_no_empty_texture(tmp_path):
     assert acts and all(a.GetTexture() is None for a in acts)
 
 
+@needs_vtk
 def test_vrml_parser_crash_is_contained(tmp_path, monkeypatch):
     """A native crash inside VTK's VRML parser must only fail that file, never the app."""
     import sys
@@ -156,6 +157,7 @@ def test_vrml_parser_crash_is_contained(tmp_path, monkeypatch):
         formats._vrml_actors(str(p))
 
 
+@needs_vtk
 def test_vrml_importer_index_scalars_do_not_leak(tmp_path):
     """The importer's index array (no Color node) must not colour the lines through a default table; a Color node becomes RGB."""
     if formats.vtkVRMLImporter is None:
