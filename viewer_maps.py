@@ -22,6 +22,45 @@ from viewer_helpers import _fit_long_side, _tex_has_alpha, SEE_THROUGH_BELOW
 from viewer_widgets import ControlMapsDialog, ReferenceSheetDialog
 
 
+def feature_edges_pipeline(ds, angle: float):
+    """The (not yet run) filter chain that finds the creases (past `angle` degrees) and open borders of a mesh. Built on the
+    calling thread; `.Update()` may then run on a worker thread, and `feature_edges_result` collects the outcome back on the
+    main one (creating VTK objects from two Python threads at once is not safe, running a pipeline is)."""
+    from vtkmodules.vtkFiltersCore import vtkCleanPolyData, vtkFeatureEdges, vtkTriangleFilter
+    tri = vtkTriangleFilter()
+    tri.SetInputData(ds)
+    tri.PassLinesOff()
+    tri.PassVertsOff()
+    weld = vtkCleanPolyData()
+    weld.SetInputConnection(tri.GetOutputPort())
+    weld.ConvertPolysToLinesOff()
+    weld.ConvertLinesToPointsOff()
+    weld.SetTolerance(1e-6)
+    fe = vtkFeatureEdges()
+    fe.SetInputConnection(weld.GetOutputPort())
+    fe.BoundaryEdgesOn()
+    fe.FeatureEdgesOn()
+    fe.NonManifoldEdgesOff()
+    fe.ManifoldEdgesOff()
+    fe.SetFeatureAngle(float(angle))
+    fe.ColoringOff()
+    fe._chain = (tri, weld)                              # keep the whole chain alive with its last filter
+    return fe
+
+
+def feature_edges_result(fe):
+    edges = vtkPolyData()
+    edges.ShallowCopy(fe.GetOutput())
+    return edges if edges.GetNumberOfCells() else None
+
+
+def feature_edges_of(ds, angle: float):
+    """The creases and open borders of a mesh as a line mesh, or None when there are none."""
+    fe = feature_edges_pipeline(ds, angle)
+    fe.Update()
+    return feature_edges_result(fe)
+
+
 class MapsMixin:
     """Methods of Viewer: The reference sheet for AI 3D tools and the control maps (depth, normal, Canny, lines, part IDs)"""
 
@@ -225,7 +264,6 @@ class MapsMixin:
     def _feature_line_actors(self, angle: float, scale: int = 1):
         """White line actors for the sharp edges (creases past `angle` degrees and open borders) of every visible part.
         The mesh is welded by position first, because imported meshes are split at every UV seam and hard normal."""
-        from vtkmodules.vtkFiltersCore import vtkCleanPolyData, vtkFeatureEdges, vtkTriangleFilter
         out = []
         for a in self.actors:
             if not a.GetVisibility():
@@ -233,41 +271,26 @@ class MapsMixin:
             ds = _mapper_data(a.GetMapper()) if a.GetMapper() is not None else None
             if ds is None or not isinstance(ds, vtkPolyData) or ds.GetNumberOfPolys() == 0:
                 continue
-            tri = vtkTriangleFilter()
-            tri.SetInputData(ds)
-            tri.PassLinesOff()
-            tri.PassVertsOff()
-            weld = vtkCleanPolyData()
-            weld.SetInputConnection(tri.GetOutputPort())
-            weld.ConvertPolysToLinesOff()
-            weld.ConvertLinesToPointsOff()
-            weld.SetTolerance(1e-6)
-            fe = vtkFeatureEdges()
-            fe.SetInputConnection(weld.GetOutputPort())
-            fe.BoundaryEdgesOn()
-            fe.FeatureEdgesOn()
-            fe.NonManifoldEdgesOff()
-            fe.ManifoldEdgesOff()
-            fe.SetFeatureAngle(float(angle))
-            fe.ColoringOff()
-            fe.Update()
-            edges = vtkPolyData()
-            edges.ShallowCopy(fe.GetOutput())
-            if edges.GetNumberOfCells() == 0:
+            edges = feature_edges_of(ds, angle)
+            if edges is None:
                 continue
-            m = vtkPolyDataMapper()
-            m.SetInputData(edges)
-            m.ScalarVisibilityOff()
-            la = vtkActor()
-            la.SetMapper(m)
-            la.SetUserMatrix(a.GetMatrix())
-            p = la.GetProperty()
-            p.SetColor(1.0, 1.0, 1.0)
-            p.LightingOff()
-            p.SetLineWidth(float(max(1, scale)))
-            la.SetPickable(False)
-            out.append(la)
+            out.append(self._line_actor(a, edges, scale))
         return out
+
+    @staticmethod
+    def _line_actor(a, edges, scale: int = 1):
+        m = vtkPolyDataMapper()
+        m.SetInputData(edges)
+        m.ScalarVisibilityOff()
+        la = vtkActor()
+        la.SetMapper(m)
+        la.SetUserMatrix(a.GetMatrix())
+        p = la.GetProperty()
+        p.SetColor(1.0, 1.0, 1.0)
+        p.LightingOff()
+        p.SetLineWidth(float(max(1, scale)))
+        la.SetPickable(False)
+        return la
 
     def render_control_maps(self, opt: dict) -> dict:
         """{'depth': rgb, 'normal': rgb, 'canny': rgb} uint8 arrays of the current view (camera untouched)."""

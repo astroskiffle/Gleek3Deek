@@ -113,3 +113,31 @@ def test_a_newly_opened_model_starts_without_the_outline():
         assert v.sharp_on()
     finally:
         v.close()
+
+
+def test_a_big_model_is_outlined_on_worker_threads_and_reuses_the_result(monkeypatch):
+    import time
+    import viewer as viewer_mod
+    if viewer_mod._QtBase is object:
+        pytest.skip("needs the real Qt")
+    import viewer_sharp
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(viewer_sharp, "SYNC_FACES", 0)                   # treat every model as big
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.show_model([_cube_actor(), _cube_actor()], "two", "")
+        v.set_sharp(True)
+        assert v._sharp_actors == [] and v._sharp_pending is not None     # building in slices: the window is not blocked
+        end = time.time() + 20
+        while v._sharp_pending is not None and time.time() < end:
+            app.processEvents(); time.sleep(0.01)
+        assert len(v._sharp_actors) == 2
+        v.set_part_visible(1, False)                                      # cached outlines: instant, no new build
+        assert len(v._sharp_actors) == 1 and v._sharp_pending is None
+        v.set_sharp(True)
+        v.show_model([_cube_actor()], "next", "")                         # a new model drops the old results and builds
+        assert v._sharp_actors == [] and not v.sharp_on()
+    finally:
+        v.close()

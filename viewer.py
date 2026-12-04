@@ -355,6 +355,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self._remove_outline()
         self.sel_parts = []
         self._pwire_clear()
+        self.sharp_forget()
         self._sharp_clear()
         self._sync_env_lights()
         if getattr(self, "info_panel", None) is not None:
@@ -376,6 +377,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         if self.sharp_on():                               # every model opens without the outline: building it can take
             self.settings.setValue("sharp_on", "false")   # a long time on a dense model, so it is asked for each time
             self.act_sharp.setChecked(False)              # (toggled keeps the Scene panel's tick box in step)
+            self.sync_sharp_ui()
         self.path = path
         self.up_axis = ORIENT.get(path) if path else "Y"
         self.act_upz.blockSignals(True)
@@ -597,4 +599,5 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self._uv_stop()
         self._mesh_stop()
         self._orbit_timer.stop()
+        self.sharp_forget()                             # no outline build may finish into a window that has gone
         self.vtk_widget.Finalize()
