@@ -164,3 +164,59 @@ def test_count_overlaps():
     hi = np.array([[1.0, 1, 1], [1.5, 1, 1]])
     assert ex.count_overlaps(lo, hi, np.zeros((2, 3))) == 1
     assert ex.count_overlaps(lo, hi, np.array([[-1.0, 0, 0], [1.0, 0, 0]])) == 0
+
+
+def test_mesh_components_and_piece_groups():
+    import numpy as np
+    tris = np.array([[0, 1, 2], [2, 3, 0], [4, 5, 6], [8, 9, 10], [10, 11, 8]])        # three pieces and a lone point 7
+    lab = ex.mesh_components(tris, 12)
+    assert len({lab[0], lab[1], lab[2], lab[3]}) == 1 and len({lab[4], lab[5], lab[6]}) == 1 and len({lab[8], lab[11]}) == 1
+    assert len({lab[0], lab[4], lab[8], lab[7]}) == 4
+    pts = np.zeros((12, 3))
+    pts[0:4, 0] = (0, 1, 1, 0)
+    pts[4:7, 0] = (4, 5, 4)
+    pts[8:12, 0] = (-8, -7, -7, -8)
+    pts[7, 0] = 0
+    g = ex.piece_groups(pts, lab)
+    assert g[8] != g[4] and g[8] != g[0]                                      # the piece far to the left is a group of its own
+
+
+@needs_qt
+def test_one_mesh_of_separate_pieces_explodes_and_returns(monkeypatch):
+    """A car in one mesh: wheels left and right of the middle are separate pieces, so they move apart sideways."""
+    pytest.importorskip("PySide6")
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+    from vtkmodules.vtkFiltersCore import vtkAppendPolyData
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    from vtkmodules.util import numpy_support as ns
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200)
+        app.processEvents()
+        ap = vtkAppendPolyData()
+        for x in (-4, 0, 4):
+            s = vtkCubeSource(); s.SetCenter(x, 0, 0); s.Update()
+            ap.AddInputData(s.GetOutput())
+        ap.Update()
+        m = vtkPolyDataMapper(); m.SetInputData(ap.GetOutput())
+        a = vtkActor(); a.SetMapper(m)
+        v.show_model([a], "pieces", "")
+        v.set_explode_style("radial")
+        v.set_explode_split("auto")
+        assert v.can_explode()                                   # one actor, three pieces
+        before = ns.vtk_to_numpy(ap.GetOutput().GetPoints().GetData()).copy()
+        v.set_explode(1.0)
+        now = ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData())
+        assert now[:, 0].min() < before[:, 0].min() - 1 and now[:, 0].max() > before[:, 0].max() + 1
+        v.set_explode_split("off")
+        assert np.allclose(ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData()), before)
+        assert not v.can_explode()
+        v.set_explode_split("auto")
+        v.set_explode(1.0)
+        v.set_explode(0.0)
+        assert np.allclose(ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData()), before)
+    finally:
+        v.close()

@@ -153,6 +153,14 @@ class MaterialsPanel(QWidget):
                                       "out of the shell around it. Skipped for models with more than 500 parts.")
         self.explode_avoid.toggled.connect(lambda on: viewer.set_explode_avoid(on))
         pl.addWidget(self.explode_avoid)
+        self.explode_split = QCheckBox("Split parts into pieces")
+        self.explode_split.setTristate(True)
+        self.explode_split.setToolTip("For a model whose parts are each one big mesh (a whole car body, wheels and interior in a few objects):\n"
+                                      "every separate piece inside a part is moved on its own, grouped by which side of the part it lies on.\n"
+                                      "Partly ticked = automatic: only for models with fewer than 30 parts. Ticked = always. Unticked = never.")
+        self.explode_split.stateChanged.connect(lambda _s: viewer.set_explode_split(
+            {Qt.Unchecked: "off", Qt.PartiallyChecked: "auto", Qt.Checked: "on"}[self.explode_split.checkState()]))
+        pl.addWidget(self.explode_split)
         hint = QLabel("Untick a part (or a whole group) to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
                       "selects several (Ctrl+A selects all), and Space or the buttons show or hide the whole "
                       "selection. Hidden parts are left out of exports.")
@@ -602,6 +610,10 @@ class MaterialsPanel(QWidget):
             w.blockSignals(True)
         self.explode_style.setCurrentIndex(max(0, self.explode_style.findData(v._explode_style())))
         self.explode_avoid.setChecked(v._explode_avoid())
+        self.explode_split.blockSignals(True)
+        self.explode_split.setEnabled(bool(v.actors))
+        self.explode_split.setCheckState({"off": Qt.Unchecked, "auto": Qt.PartiallyChecked, "on": Qt.Checked}[v._explode_split_mode()])
+        self.explode_split.blockSignals(False)
         for w in (self.explode_style, self.explode_avoid):
             w.blockSignals(False)
 
