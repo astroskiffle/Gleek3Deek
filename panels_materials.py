@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QMenu, QProgressBar
 from formats import _cells, human_size
 from analysis import LOD_LEVELS, MESH_TESTS, UNITS, UV_HEAT_DEFAULTS, UV_HEAT_MODES, UV_ISLAND_TESTS, UV_ISLAND_MAX_TRIS, UV_TESTS, collect_textures, fmt_num, material_summary, texture_channel_rgb, texture_facts, texture_fingerprint, texture_to_array, unit_scale
 from panels_scene import PartsList, VIEW_CHANNELS
+from viewer_explode import STYLES as EXPLODE_STYLES
 from panels_widgets import CollapsibleSection, NoteLabel
 
 
@@ -129,6 +130,21 @@ class MaterialsPanel(QWidget):
         erow.addWidget(self.explode_slider, 1)
         erow.addWidget(self.explode_label)
         pl.addLayout(erow)
+        srow = QHBoxLayout()
+        srow.addWidget(QLabel("Style"))
+        self.explode_style = QComboBox()
+        for key, label in EXPLODE_STYLES:
+            self.explode_style.addItem(label, key)
+        self.explode_style.setToolTip("Radial: every part moves away from the centre of the model.\n"
+                                      "Along X / Y / Z: parts move only along that axis, like a technical drawing.")
+        self.explode_style.currentIndexChanged.connect(lambda _i: viewer.set_explode_style(self.explode_style.currentData()))
+        srow.addWidget(self.explode_style, 1)
+        pl.addLayout(srow)
+        self.explode_avoid = QCheckBox("Keep parts from overlapping")
+        self.explode_avoid.setToolTip("After moving the parts, push apart any whose boxes still overlap, so a small part comes\n"
+                                      "out of the shell around it. Skipped for models with more than 500 parts.")
+        self.explode_avoid.toggled.connect(lambda on: viewer.set_explode_avoid(on))
+        pl.addWidget(self.explode_avoid)
         hint = QLabel("Untick a part to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
                       "selects several (Ctrl+A selects all), and Space or the buttons show or hide the whole "
                       "selection. Hidden parts are left out of exports.")
@@ -569,6 +585,13 @@ class MaterialsPanel(QWidget):
         self.explode_slider.blockSignals(False)
         self.explode_label.setText(f"{self.explode_slider.value()} %")
         self.explode_slider.setEnabled(v.can_explode())
+        for w in (self.explode_style, self.explode_avoid):
+            w.setEnabled(v.can_explode())
+            w.blockSignals(True)
+        self.explode_style.setCurrentIndex(max(0, self.explode_style.findData(v._explode_style())))
+        self.explode_avoid.setChecked(v._explode_avoid())
+        for w in (self.explode_style, self.explode_avoid):
+            w.blockSignals(False)
 
     def refresh(self):
         v = self.viewer

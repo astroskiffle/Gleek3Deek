@@ -343,6 +343,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, BloomMixi
             self.renderer.RemoveActor(a)
         self.actors = []
         self.explode = 0.0
+        self._explode_cache = None
         self.overlay.hide()
         self._remove_shadow()
         self._remove_floor()

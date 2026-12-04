@@ -66,3 +66,79 @@ def test_one_part_cannot_explode():
         assert v.explode == 0.0 and a.GetPosition() == (0.0, 0.0, 0.0)
     finally:
         v.close()
+
+
+def _overlaps(lo, hi, off):
+    import numpy as np
+    a, b = np.asarray(lo) + off, np.asarray(hi) + off
+    n = len(a)
+    return [(i, j) for i in range(n) for j in range(i + 1, n)
+            if all(min(b[i, k], b[j, k]) - max(a[i, k], a[j, k]) > 1e-3 for k in range(3))]
+
+
+def test_a_part_inside_a_shell_is_pushed_out_of_it():
+    import numpy as np
+    lo = np.array([[-5, -5, -5], [-1, -1, -1], [8, -1, -1]], float)      # a big shell, a part inside it, a part beside it
+    hi = np.array([[5, 5, 5], [1, 1, 1], [10, 1, 1]], float)
+    base = np.array(ex.explode_offsets(((lo + hi) / 2).tolist(), 1.0))
+    assert _overlaps(lo, hi, base)                                         # radial alone leaves the part inside the shell
+    out = ex.spread_offsets(lo, hi, base)
+    assert not _overlaps(lo, hi, out)
+
+
+def test_axis_style_only_moves_along_that_axis():
+    import numpy as np
+    lo = np.array([[0, 0, 0], [0, 0, 0.5]], float)
+    hi = np.array([[2, 2, 2], [2, 2, 1.5]], float)                         # the second sits inside the first
+    out = ex.spread_offsets(lo, hi, np.zeros((2, 3)), axes=(2,))
+    assert np.allclose(out[:, :2], 0) and not _overlaps(lo, hi, out)
+
+
+def test_parts_that_only_touch_are_left_alone():
+    import numpy as np
+    lo = np.array([[0, 0, 0], [1, 0, 0]], float)
+    hi = np.array([[1, 1, 1], [2, 1, 1]], float)
+    assert np.allclose(ex.spread_offsets(lo, hi, np.zeros((2, 3))), 0)
+
+
+@needs_qt
+def test_explode_follows_the_z_up_matrix_and_the_styles():
+    pytest.importorskip("PySide6")
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+    from vtkmodules.vtkCommonMath import vtkMatrix4x4
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200)
+        app.processEvents()
+        acts = []
+        for x in (-4, 0, 4):
+            s = vtkCubeSource(); s.SetCenter(x, 0, 0); s.Update()
+            m = vtkPolyDataMapper(); m.SetInputData(s.GetOutput())
+            a = vtkActor(); a.SetMapper(m)
+            acts.append(a)
+        v.show_model(acts, "row", "")
+        v.settings.setValue("explode_style", "radial")
+        v.set_explode_style("x")
+        v.set_explode(1.0)
+        xs = [(a.GetBounds()[0] + a.GetBounds()[1]) / 2 for a in v.actors]
+        assert xs[0] < -4 and xs[2] > 4 and abs(xs[1]) < 1e-6              # outer parts move out along X, the middle stays
+        ys = [(a.GetBounds()[2] + a.GetBounds()[3]) / 2 for a in v.actors]
+        assert max(abs(y) for y in ys) < 1e-6
+        # a model lying on its side (user matrix rotates X into Y): the world movement must still be along world X
+        U = vtkMatrix4x4(); U.Identity()
+        U.SetElement(0, 0, 0); U.SetElement(0, 1, -1); U.SetElement(1, 0, 1); U.SetElement(1, 1, 0)
+        v.set_explode(0.0)
+        for a in v.actors:
+            a.SetUserMatrix(U)
+        v._explode_cache = None
+        v.set_explode_style("y")
+        v.set_explode(1.0)
+        # the cubes now sit along world Y; "Along Y" must spread them there
+        ys = [(a.GetBounds()[2] + a.GetBounds()[3]) / 2 for a in v.actors]
+        assert ys[0] < -4 and ys[2] > 4
+    finally:
+        v.close()
