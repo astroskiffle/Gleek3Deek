@@ -152,6 +152,8 @@ class NavigationMixin:
             menu.addAction("Remove from favourites", lambda: self._remove_favourite(path))
         else:
             menu.addAction("Add to favourites", lambda: self._add_favourite(path))
+        menu.addSeparator()
+        menu.addAction("New folder inside…", lambda: self._new_folder(path))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _fav_list_menu(self, pos):

@@ -233,6 +233,14 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
                                     "Double-click one to open it with its default app.")
         self.related_btn.setChecked(self.settings.value("gallery_related", False, type=bool))
         self.related_btn.toggled.connect(self._related_toggled)
+        self.sub_btn = QToolButton()
+        self.sub_btn.setObjectName("toggleBtn")
+        self.sub_btn.setText("Sub-folders")
+        self.sub_btn.setCheckable(True)
+        self.sub_btn.setToolTip("Show the models of this folder and of every folder inside it together, as one list.\n"
+                                "It is not updated by itself; press Ctrl+R to look again.  (Ctrl+Shift+F)")
+        self.sub_btn.setChecked(self.settings.value("gallery_recursive", False, type=bool))
+        self.sub_btn.toggled.connect(self._sub_toggled)
         self.preview_btn = QToolButton()
         self.preview_btn.setObjectName("paneBtn")                 # an icon button like the side-by-side one, beside it
         self.preview_btn.setIcon(tool_icon("preview"))
@@ -248,6 +256,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
                                     "thumbnails.\nClick a heading to sort; drag its edge to resize a column.  (F7)")
         self.details_btn.setChecked(self.settings.value("view_details", False, type=bool))
         self.details_btn.toggled.connect(self._details_toggled)
+        row2.addWidget(self.sub_btn)
         row2.addWidget(self.related_btn)
         row2.addWidget(self.details_btn)
         row1.insertWidget(row1.indexOf(self.dual_btn) + 1, self.preview_btn)
@@ -274,6 +283,8 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         QShortcut(QKeySequence("F4"), self.gallery_page, activated=self.preview_btn.toggle,
                   context=Qt.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence("F7"), self.gallery_page, activated=self.details_btn.toggle,
+                  context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence("Ctrl+Shift+F"), self.gallery_page, activated=self.sub_btn.toggle,
                   context=Qt.WidgetWithChildrenShortcut)
         self.size_slider.setEnabled(not self.details_btn.isChecked())
         self.preview_btn.setChecked(self.settings.value("preview_on", False, type=bool))

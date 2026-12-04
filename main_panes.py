@@ -29,6 +29,7 @@ class PanesMixin:
     def _make_gallery(self):
         g = Gallery()
         g.related = self.settings.value("gallery_related", False, type=bool)
+        g.recursive = self.settings.value("gallery_recursive", False, type=bool)
         g.set_view("details" if self.settings.value("view_details", False, type=bool) else "grid")
         g.sort_requested.connect(lambda i: self.sort_box.setCurrentIndex(i))
         g.open_related.connect(self._open_related)
@@ -53,6 +54,8 @@ class PanesMixin:
         g.folder_changed.connect(lambda g=g: self._folder_changed(g))
         g.refresh_thumb_requested.connect(self._refresh_thumbnail)
         g.refresh_all_requested.connect(self._refresh_all_thumbnails)
+        g.reload_requested.connect(self._reload_folder)
+        g.new_folder_requested.connect(self._new_folder)
         g.set_library(self.library)
         g.tags_requested.connect(self._edit_tags)
         g.metadata_changed.connect(self._metadata_changed)
@@ -91,6 +94,15 @@ class PanesMixin:
             need = g.set_related(on)
             if need:
                 self._request_thumbs(need, g)
+
+    def _sub_toggled(self, on: bool):
+        self.settings.setValue("gallery_recursive", bool(on))
+        for g in self._galleries:
+            need = g.set_recursive(on)
+            if need:
+                self._request_thumbs(need, g)
+        if on and self.gallery.truncated:
+            self.statusBar().showMessage(f"Showing the first {len(self.gallery._entries):,} files; the folder has more than that.", 8000)
 
     def _details_toggled(self, on: bool):
         """The Details button works on the active pane only, so each pane can have its own view."""
@@ -377,6 +389,15 @@ class PanesMixin:
         self._request_thumbs(self.gallery.populate(folder))
         if select:
             self.gallery.select_path(select)
+
+    def _reload_folder(self):
+        """Look at the open folder again (and the other pane's), keeping search, selection and thumbnails."""
+        for g in self._galleries:
+            if not g.virtual and g.folder and g.isVisible():
+                need = g.rescan()
+                if need:
+                    self._request_thumbs(need, g)
+        self.statusBar().showMessage("Reloaded the folder", 3000)
 
     def _refresh_thumbnail(self, path: str):
         for g in self._galleries:

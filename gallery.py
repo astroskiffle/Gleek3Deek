@@ -652,6 +652,21 @@ def scan_folder(folder: str, related: bool = False) -> list:
     return entries
 
 
+TREE_CAP = 20000            # most files read when a folder is shown together with its sub-folders
+
+
+def scan_tree(folder: str, related: bool = False, cap: int = TREE_CAP) -> list:
+    """Every model (and, with `related`, the pictures / .mtl / .json / .bin) in a folder and all folders below it, as
+    one flat list with no folder entries. Stops at `cap` files; hidden folders (starting with a dot) are skipped."""
+    entries = []
+    for root, dirs, _files in os.walk(folder):
+        dirs[:] = sorted((d for d in dirs if not d.startswith(".")), key=str.lower)
+        entries.extend(e for e in scan_folder(root, related) if not e["dir"])
+        if len(entries) >= cap:
+            return entries[:cap]
+    return entries
+
+
 def polaroid(img: QImage, label: str = "") -> QImage:
     """A picture in a photo-print frame: paper border, a thicker strip underneath and the file's extension in that
     strip. Model thumbnails have no frame, so a picture can never be mistaken for a model."""
@@ -751,6 +766,8 @@ class Gallery(QListWidget):
     transfer_requested = Signal(list, bool)   # files, move (True) or copy (False) to a folder to be chosen
     refresh_thumb_requested = Signal(str)
     refresh_all_requested = Signal()
+    reload_requested = Signal()                    # look at the folder again (new files, a flat sub-folder view)
+    new_folder_requested = Signal(str)             # make a folder inside this one (the main window asks for the name)
     tags_requested = Signal(list)      # files whose tags should be edited
     metadata_changed = Signal()
     activated = Signal()               # this pane got the keyboard focus (dual pane: it becomes the active one)
@@ -800,6 +817,8 @@ class Gallery(QListWidget):
                         ("Ctrl+Shift+M", lambda: self._transfer_key(True)),
                         ("Ctrl+I", self.invert_selection),
                         ("F5", self._refresh_key),
+                        ("Ctrl+R", lambda: self.reload_requested.emit()),
+                        ("Ctrl+Shift+N", self._new_folder_key),
                         ("Ctrl+T", lambda: self._tags_key()),
                         *[(f"Ctrl+{n}", (lambda n=n: self.set_rating_selected(n))) for n in range(RATING_MAX + 1)]):
             QShortcut(QKeySequence(key), self, activated=fn, context=Qt.WidgetShortcut)
@@ -811,6 +830,7 @@ class Gallery(QListWidget):
         self._poll.setInterval(1500)
         self._poll.timeout.connect(self._poll_folder)
         self._poll.start()
+        self.recursive = False                     # show the files of all sub-folders too, as one flat list
         self.related = False                       # show the pictures, .mtl, .json, .bin that sit beside the models
         self._img_pool = QThreadPool(self)
         self._img_pool.setMaxThreadCount(2)
@@ -922,6 +942,21 @@ class Gallery(QListWidget):
             return []
         return self.rescan()
 
+    def set_recursive(self, on: bool) -> list[str]:
+        """Show (or stop showing) the files of all sub-folders together. Returns the models that still need a thumbnail."""
+        on = bool(on)
+        if on == self.recursive:
+            return []
+        self.recursive = on
+        if self.virtual or not self.folder:
+            return []
+        return self.rescan()
+
+    @property
+    def truncated(self) -> bool:
+        """True when the flat sub-folder view stopped at the file limit."""
+        return bool(self.recursive and not self.virtual and len(self._entries) >= TREE_CAP)
+
     def _want_image_thumbs(self):
         for e in self._entries:
             p = e.get("path", "")
@@ -995,8 +1030,8 @@ class Gallery(QListWidget):
     def _poll_folder(self):
         """Emit folder_changed once the open folder differs from what is shown AND has stopped changing for a
         moment (so a big copy that is still being written is not picked up half-finished)."""
-        if self.virtual or not self.folder or not self.isVisible() or self._sig is None:
-            return
+        if self.virtual or self.recursive or not self.folder or not self.isVisible() or self._sig is None:
+            return                                 # (a flat sub-folder view is refreshed by hand: walking a tree every second is too much)
         now = self._signature(self._scan(self.folder))
         if now == self._sig:
             self._seen = None
@@ -1007,7 +1042,8 @@ class Gallery(QListWidget):
             self._seen = now
 
     def _scan(self, folder: str, related=None) -> list:
-        return scan_folder(folder, self.related if related is None else related)
+        rel = self.related if related is None else related
+        return scan_tree(folder, rel) if self.recursive and not self.virtual else scan_folder(folder, rel)
 
     def _relink(self, folder: str, entries: list):
         if self.library is not None:
@@ -1182,6 +1218,10 @@ class Gallery(QListWidget):
         paths = paths or self._targets()
         if self.library is not None and paths:
             self.tags_requested.emit(list(paths))
+
+    def _new_folder_key(self):
+        if self.folder and not self.virtual and os.path.isdir(self.folder):
+            self.new_folder_requested.emit(self.folder)
 
     def _refresh_key(self):
         path = self._current_file()
@@ -1461,6 +1501,8 @@ class Gallery(QListWidget):
                 else:
                     menu.addAction("Add to favourites", lambda _=False, p=path: self.favourite_requested.emit(p, True))
             if is_dir and os.path.isdir(path):
+                menu.addSeparator()
+                menu.addAction("New folder inside…", lambda _=False, p=path: self.new_folder_requested.emit(p))
                 folders = self.selected_folders() if path in self.selected_folders() else [path]
                 menu.addSeparator()
                 ren_f = menu.addAction("Rename folder…\tF2", lambda _=False, p=path: self.rename_folder_requested.emit(p))
@@ -1525,6 +1567,9 @@ class Gallery(QListWidget):
         paste.setEnabled(bool(mime is not None and mime.hasUrls()))
         if item is None:
             menu.addSeparator()
+            if self.folder and not self.virtual and os.path.isdir(self.folder):
+                menu.addAction("New folder…\tCtrl+Shift+N", lambda _=False: self.new_folder_requested.emit(self.folder))
+            menu.addAction("Reload the folder\tCtrl+R", lambda _=False: self.reload_requested.emit())
             menu.addAction("Refresh all thumbnails\tF5", lambda _=False: self.refresh_all_requested.emit())
         if item is not None and not is_dir:
             menu.addSeparator()

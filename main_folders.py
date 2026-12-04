@@ -16,6 +16,13 @@ from library import push_recent
 from gallery import ORIENT
 
 
+def folder_name_problem(name: str) -> str:
+    """Why `name` cannot be a folder name ("" when it can)."""
+    if not name or name in (".", "..") or any(c in name for c in '\\/:*?"<>|') or name.endswith("."):
+        return 'A folder name can\'t be empty, contain any of:  \\ / : * ? " < > |  or end with a dot.'
+    return ""
+
+
 class FolderActionsMixin:
     """Folder actions from the gallery: rename, delete, copy and move (the disk work is in folderops.py)."""
 
@@ -160,6 +167,34 @@ class FolderActionsMixin:
         self._library_saved()
         return ""
 
+    def _new_folder(self, parent: str):
+        """Make a new, empty folder inside `parent` and select it. Ctrl+Z removes it again while it is still empty."""
+        if not os.path.isdir(parent):
+            return
+        name, ok = QInputDialog.getText(self, "New folder", f"Name of the new folder in “{os.path.basename(parent.rstrip(chr(92) + '/')) or parent}”:",
+                                        QLineEdit.Normal, "New folder")
+        name = name.strip()
+        if not ok or not name:
+            return
+        bad = folder_name_problem(name)
+        if bad:
+            QMessageBox.warning(self, "New folder", bad)
+            return
+        dst = os.path.join(parent, name)
+        if os.path.exists(dst):
+            QMessageBox.warning(self, "New folder", f"“{name}” already exists here.")
+            return
+        try:
+            os.mkdir(dst)
+        except OSError as e:
+            QMessageBox.warning(self, "New folder", f"Could not make the folder.\n\n{e}")
+            return
+        self._undo.append({"label": f"new folder {name}", "moves": [], "models": [], "batch": False, "made_folder": dst})
+        del self._undo[:-self.MAX_UNDO]
+        self._update_undo_action()
+        self._refresh_gallery(select=dst if os.path.normcase(parent) == os.path.normcase(self.gallery.folder or "?") else "")
+        self.statusBar().showMessage(f"Made the folder {name}", 6000)
+
     def _rename_folder(self, path: str):
         if not os.path.isdir(path):
             return
@@ -168,8 +203,9 @@ class FolderActionsMixin:
         new = new.strip()
         if not ok or not new or new == old:
             return
-        if new in (".", "..") or any(c in new for c in '\\/:*?"<>|') or new.endswith("."):
-            QMessageBox.warning(self, "Rename folder", 'A folder name can\'t contain any of:  \\ / : * ? " < > |  or end with a dot.')
+        bad = folder_name_problem(new)
+        if bad:
+            QMessageBox.warning(self, "Rename folder", bad)
             return
         dst = os.path.join(parent, new)
         if os.path.exists(dst) and os.path.normcase(dst) != os.path.normcase(path):

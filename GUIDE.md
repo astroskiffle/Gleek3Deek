@@ -11,6 +11,8 @@ The full details behind the [README](README.md): controls, every panel and tool,
 - **Your library**
   - [Managing files from the gallery](#managing-files-from-the-gallery)
   - [Copying and moving folders](#copying-and-moving-folders)
+  - [Making a new folder](#making-a-new-folder)
+  - [Showing the sub-folders too](#showing-the-sub-folders-too)
   - [Renaming folders](#renaming-folders)
   - [Deleting folders](#deleting-folders)
   - [Favourite and recent folders](#favourite-and-recent-folders)
@@ -189,6 +191,14 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 ## Copying and moving folders
 
 With **two folders side by side** (F3) on, right-click a folder tile or row → **Copy to the other pane** or **Move to the other pane**, or select it and press **Ctrl+Alt+Y** (copy) / **Ctrl+Alt+M** (move). The whole folder, with everything in it, goes into the folder the other pane shows. Nothing is overwritten: if the name is taken the folder arrives as "Name (2)". A folder is never put inside itself, and a folder already in the target is left alone; anything skipped is listed afterwards. A move keeps the tags, colours and ratings of the files inside, favourites and thumbnails, and **Undo** (Ctrl+Z) puts the folder back; a copy cannot be undone (delete the copy). Only local drives are supported. The two toolbar buttons beside the swap button do the same for whatever is selected, files, folders or both. **Copy to…** and **Move to…** (right-click a folder, or Ctrl+Shift+Y / Ctrl+Shift+M) do the same without needing two panes: a folder chooser opens at your last destination. With files and folders selected together there is one destination for both.
+
+## Making a new folder
+
+Right-click an empty part of the gallery → **New folder…** (or press **Ctrl+Shift+N**) to make a folder in the open folder; right-click a folder tile or row, or a folder in the tree, → **New folder inside…** to make one in that folder. Type the name (the same characters are refused as when renaming, and an existing name is never reused). The new folder is selected. **Ctrl+Z** removes it again, but only while it is still empty; once something is in it, undo leaves it alone.
+
+## Showing the sub-folders too
+
+The **Sub-folders** button (or `Ctrl+Shift+F`) shows the models of the open folder **and of every folder inside it** together as one list, without folder tiles, so you can search, sort, tag, select and compare across a whole library without remembering where each model lives. The tooltip of a card shows its full path. It applies to both panes and is remembered. Hidden folders (starting with a dot) are skipped, and at most 20,000 files are read. This list is not updated by itself, because looking through a whole tree every second would be too much work: use **Reload the folder** (right-click an empty part of the gallery, or `Ctrl+R`) after files change.
 
 ## Renaming folders
 

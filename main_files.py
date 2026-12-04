@@ -216,6 +216,16 @@ class FileActionsMixin:
             return
         entry = self._undo.pop()
         self._update_undo_action()
+        if entry.get("made_folder"):                         # a new folder: take it away again, but only while it is empty
+            made = entry["made_folder"]
+            try:
+                os.rmdir(made)
+            except OSError:
+                QMessageBox.warning(self, "Undo", "The new folder was not removed because it is no longer empty (or is in use).")
+                return
+            self._refresh_gallery()
+            self.statusBar().showMessage(f"Undid the {entry['label']}", 8000)
+            return
         if entry.get("folder"):                              # a folder rename: put the old name back
             src, dst = entry["folder"]
             if not os.path.isdir(dst) or os.path.exists(src):
