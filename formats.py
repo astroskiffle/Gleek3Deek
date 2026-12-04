@@ -21,6 +21,8 @@ from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkPolyDataNormals
+from vtkmodules.vtkCommonTransforms import vtkTransform
+from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 from vtkmodules.vtkFiltersGeometry import vtkCompositeDataGeometryFilter
 from vtkmodules.vtkIOGeometry import vtkGLTFReader, vtkOBJReader, vtkSTLReader
 from vtkmodules.vtkIOPLY import vtkPLYReader
@@ -36,6 +38,10 @@ try:
     from vtkmodules.vtkIOImport import vtkGLTFImporter, vtkOBJImporter
 except Exception:  # pragma: no cover
     vtkGLTFImporter = vtkOBJImporter = None
+try:
+    from vtkmodules.vtkIOImport import vtkVRMLImporter
+except Exception:  # pragma: no cover
+    vtkVRMLImporter = None
 try:
     from vtkmodules.vtkIOOCCT import vtkOCCTReader
 except Exception:  # pragma: no cover
@@ -618,10 +624,11 @@ def _glb_compat(path: str):
 # ---------------------------------------------------------------------------
 # Format registry
 # ---------------------------------------------------------------------------
-NATIVE = {".stl", ".ply", ".obj", ".gltf", ".glb"}
+NATIVE = {".stl", ".ply", ".obj", ".gltf", ".glb", ".wrl", ".vrml"}
+VRML = {".wrl", ".vrml"}
 
 
-CAD = {".step", ".stp"}
+CAD = {".step", ".stp", ".iges", ".igs", ".brep", ".brp"}
 
 
 # Everything below is routed through Assimp (assimp-py, or the assimp CLI as a fallback).
@@ -741,13 +748,45 @@ def _load_gltf(path: str) -> vtkPolyData:
         return flatten_to_polydata(r.GetOutput())
 
 
+def _cq_polydata(shape) -> vtkPolyData:
+    """Tessellate a cadquery/OpenCASCADE shape into polydata."""
+    verts, tris = shape.tessellate(0.05, 0.3)
+    v = np.array([(p.x, p.y, p.z) for p in verts], dtype=np.float32)
+    return arrays_to_polydata(v, np.array(tris, dtype=np.int64))
+
+
+def _cq_iges(path: str):
+    """The shape inside an IGES file, read with OpenCASCADE's own IGES reader (cadquery ships it as OCP)."""
+    import cadquery as cq  # type: ignore
+    from OCP.IFSelect import IFSelect_RetDone  # type: ignore
+    from OCP.IGESControl import IGESControl_Reader  # type: ignore
+    r = IGESControl_Reader()
+    if r.ReadFile(path) != IFSelect_RetDone:
+        raise LoadError("The IGES reader could not read this file.")
+    r.TransferRoots()
+    return cq.Shape.cast(r.OneShape())
+
+
+def _cq_brep(path: str):
+    import cadquery as cq  # type: ignore
+    wp = cq.importers.importBrep(path)
+    return cq.Compound.makeCompound(list(wp.vals()))
+
+
 def _load_step(path: str) -> vtkPolyData:
+    """STEP, IGES and BREP (OpenCASCADE) files: the VTK OpenCASCADE reader for STEP and IGES when this VTK has it, otherwise
+    cadquery (which also reads BREP)."""
+    ext = asset_ext(path)
+    kind = "STEP" if ext in (".step", ".stp") else "IGES" if ext in (".iges", ".igs") else "BREP"
     errors = []
-    if vtkOCCTReader is not None:
+    if vtkOCCTReader is not None and kind in ("STEP", "IGES"):
         try:
             r = vtkOCCTReader()
             r.SetFileName(path)
-            r.SetFileFormatToSTEP()
+            if kind == "STEP":
+                r.SetFileFormatToSTEP()
+            else:
+                r.SetFileFormatToIGES()
             r.SetLinearDeflection(0.1)
             r.SetAngularDeflection(0.5)
             r.Update()
@@ -756,18 +795,89 @@ def _load_step(path: str) -> vtkPolyData:
             errors.append(f"vtkOCCTReader: {e}")
     try:
         import cadquery as cq  # type: ignore
-        wp = cq.importers.importStep(path)
-        comp = cq.Compound.makeCompound(list(wp.vals()))
-        verts, tris = comp.tessellate(0.05, 0.3)
-        v = np.array([(p.x, p.y, p.z) for p in verts], dtype=np.float32)
-        return arrays_to_polydata(v, np.array(tris, dtype=np.int64))
+        if kind == "STEP":
+            wp = cq.importers.importStep(path)
+            return _cq_polydata(cq.Compound.makeCompound(list(wp.vals())))
+        if kind == "IGES":
+            return _cq_polydata(_cq_iges(path))
+        return _cq_polydata(_cq_brep(path))
     except ImportError:
         errors.append("cadquery not installed")
+    except LoadError:
+        raise
     except Exception as e:
         errors.append(f"cadquery: {e}")
-    raise LoadError("STEP/STP needs an OpenCASCADE backend.\n"
-                    "Install one:  pip install cadquery   (or a VTK build with IOOCCT).\n\n"
+    raise LoadError(f"{kind} ({ext}) needs an OpenCASCADE backend.\n"
+                    "Install one:  pip install cadquery" + ("   (or a VTK build with IOOCCT)" if kind != "BREP" else "") + ".\n\n"
                     + "\n".join(errors))
+
+
+def _vrml_version_problem(path: str) -> str:
+    """'' for a VRML 2.0 (VRML97) file; otherwise why VTK's reader cannot open it."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(64).decode("latin-1", "replace").lstrip("\ufeff").lower()
+    except OSError:
+        return ""
+    if head.startswith("#vrml v1"):
+        return ("This is a VRML 1.0 file; only VRML 2.0 (VRML97) can be read.\n"
+                "Convert it with a tool such as Blender or MeshLab (File > Export > glTF or OBJ) and open that.")
+    return ""
+
+
+def _vrml_actors(path: str) -> list:
+    """The shapes of a VRML 2.0 file as actors (one per shape, with the file's colours, transparency and placement)."""
+    if vtkVRMLImporter is None:
+        raise LoadError("This VTK has no VRML reader.")
+    problem = _vrml_version_problem(path)
+    if problem:
+        raise LoadError(problem)
+    rw = vtkRenderWindow()                        # never rendered: no GL context is created
+    ren = vtkRenderer()
+    rw.AddRenderer(ren)
+    imp = vtkVRMLImporter()
+    imp.SetFileName(path)
+    imp.SetRenderWindow(rw)
+    imp.Update()
+    col = ren.GetActors()
+    col.InitTraversal()
+    out = []
+    for _i in range(col.GetNumberOfItems()):
+        a = col.GetNextActor()
+        ren.RemoveActor(a)
+        m = a.GetMapper()
+        if m is None:
+            continue
+        m.Update()
+        ds = _mapper_data(m)
+        if ds is None or ds.GetNumberOfPoints() == 0:
+            continue
+        a._faces = _face_count(ds)
+        a._verts = ds.GetNumberOfPoints()
+        _phongify(a)
+        out.append(a)
+    if not out:
+        raise LoadError("The VRML file holds no renderable shapes (only VRML 2.0 / VRML97 files can be read)." + _vtk_hint())
+    return out
+
+
+def _load_vrml_mesh(path: str) -> vtkPolyData:
+    """All the shapes of a VRML file merged into one mesh, each placed where the file puts it."""
+    acts = _vrml_actors(path)
+    app = vtkAppendPolyData()
+    for a in acts:
+        ds = _mapper_data(a.GetMapper())
+        if not isinstance(ds, vtkPolyData):
+            continue
+        tf = vtkTransformPolyDataFilter()
+        tr = vtkTransform()
+        tr.SetMatrix(a.GetMatrix())
+        tf.SetTransform(tr)
+        tf.SetInputData(ds)
+        tf.Update()
+        app.AddInputData(tf.GetOutput())
+    app.Update()
+    return app.GetOutput()
 
 
 def _run(cmd: list[str], timeout: int = 600):
@@ -1203,6 +1313,8 @@ def load_any(path: str) -> vtkPolyData:
         pd = _load_gltf(path)
     elif ext in CAD:
         pd = _load_step(path)
+    elif ext in VRML:
+        pd = _load_vrml_mesh(path)
     elif ext in ASSIMP:
         pd = _load_assimp(path)
     elif ext in BLENDER:
@@ -2311,6 +2423,13 @@ def _load_scene(path: str) -> list:
                     return actors
             except Exception:
                 pass                              # fall back to untextured mesh
+        if ext in VRML:
+            try:
+                actors = _vrml_actors(p)
+                if actors:
+                    return actors
+            except Exception:
+                pass                              # load_any reports the detailed error
         if ext in ASSIMP:
             try:
                 actors = _assimp_actors(p)

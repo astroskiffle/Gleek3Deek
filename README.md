@@ -44,7 +44,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **AI texture editing**: edit a texture with a prompt, or upscale many at once, using your ComfyUI server. Saved actions, UV-island masking, tiled edits for big textures, upscale limits and UV-stretch warnings, a progress bar, and Revert. See the [guide](GUIDE.md#ai-actions-and-texture-editing).
 
 ### Works with what you have
-glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD, 3MF, STEP, `.blend` (with Blender installed) and dozens more through Assimp. See [Supported formats](GUIDE.md#supported-formats).
+glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD, 3MF, STEP, IGES, BREP, VRML 2.0, `.blend` (with Blender installed) and dozens more through Assimp. See [Supported formats](GUIDE.md#supported-formats).
 
 ## Download (Windows, no Python needed)
 

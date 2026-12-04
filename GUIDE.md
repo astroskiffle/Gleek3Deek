@@ -187,7 +187,7 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 - **Transparency in thumbnails** (**View** menu, on by default): glass and other transparent materials show through in the thumbnail. The viewer keeps its own **Respect transparency** (`T`) setting, which now starts on.
 - **Thumbnails:** **Refresh thumbnail** (or `F5` with a file selected) throws away the saved picture and renders it again. Right-click empty space, or press `F5` with nothing selected, to refresh every thumbnail in the folder.
 
-**Large STEP files:** thumbnails for `.step` / `.stp` files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
+**Large STEP files:** thumbnails for `.step` / `.stp` (and IGES / BREP) files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
 
 ## Copying and moving folders
 
@@ -692,6 +692,9 @@ python main.py render --help
 | Assimp formats | `.fbx` `.dae` `.usd` `.usda` `.usdc` `.usdz` `.3mf` `.amf` `.x3d` `.dxf` `.ifc` `.3ds` `.ase` `.lwo` `.lws` `.lxo` `.ac` `.b3d` `.cob` `.scn` `.ms3d` `.ndo` `.nff` `.off` `.sib` `.x` `.xgl` `.m3d` `.q3o` `.irr` `.irrmesh` `.ogex` `.pmx` `.mesh.xml` `.md2` `.md3` `.md5mesh` `.mdc` `.mdl` `.bsp` `.smd` `.vta` `.hmp` `.ter` | Assimp (`assimp-py`) | Requires `pip install assimp-py`. Which of these open depends on the Assimp build inside your `assimp-py` wheel (for example, USD needs a recent one). Files that fail show an error and keep a generic icon |
 | Motion capture | `.bvh` `.csm` | not displayable | Skeleton data only, no mesh |
 | STEP | `.step` `.stp` | VTK OpenCASCADE, else CadQuery | Requires `pip install cadquery` on most setups |
+| IGES | `.iges` `.igs` | VTK OpenCASCADE, else CadQuery (its OpenCASCADE IGES reader) | Same requirement as STEP. Surfaces and solids are tessellated into a mesh, and the 20 MB thumbnail limit for STEP applies too |
+| BREP | `.brep` `.brp` | CadQuery (OpenCASCADE) | OpenCASCADE's own solid format; needs `pip install cadquery` |
+| VRML | `.wrl` `.vrml` | VTK VRML importer | **VRML 2.0 (VRML97) only**: each shape keeps its colour, transparency and placement. A VRML 1.0 file (it starts `#VRML V1.0`) is refused with a note to convert it; textures and vertex colours inside a shape may not come through |
 | Blender | `.blend` | Blender command line | Needs Blender installed (set `BLENDER_PATH` if it isn't on your PATH). Without it, Assimp's legacy reader is tried, which only handles older files |
 | Cinema 4D, Maya, 3ds Max | `.c4d` `.mb` `.ma` `.max` | not readable | Closed formats. Export to glTF, FBX or OBJ from the original app |
 
@@ -719,7 +722,8 @@ The `.exe` is large (VTK and Qt are bundled). STEP support through CadQuery is n
 - **App won't start / install fails:** check `python --version`. Use Python 3.10–3.12 if a package can't be found for your version.
 - **FBX / DAE / LWO won't open:** make sure `assimp-py` installed (`pip install assimp-py` inside `.venv`). The error box shows the exact reason.
 - **A compressed GLB says to install a decoder:** run `pip install DracoPy meshoptimizer` inside `.venv` (use the one the message names).
-- **STEP files won't open:** run `pip install cadquery`.
+- **STEP, IGES or BREP files won't open:** run `pip install cadquery`.
+- **A `.wrl` file won't open:** if it starts with `#VRML V1.0` it is the old VRML 1.0, which the reader does not support; convert it (Blender and MeshLab both import it) and open the result.
 - **Black or blank 3D view:** update your graphics driver. VTK needs OpenGL 3.2 or newer.
 - **A GLB/glTF shows without its textures:** the model points at picture files that are not where it expects them (the textures folder was moved, renamed or deleted). It still opens, drawn with its plain material colours, and the status bar names the missing files. Put the folder back, or re-export the model with the textures embedded, to see them again.
 - **Thumbnails missing:** the generic icon stays if a file is too large, in an unsupported format, or can't be parsed. Thumbnail cache lives in your OS user cache folder under `Gleek3Deek/thumbs` and is safe to delete.
