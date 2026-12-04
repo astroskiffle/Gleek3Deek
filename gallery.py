@@ -347,7 +347,7 @@ class ThumbnailManager(QObject):
             return None
         if asset_ext(path) in CAD and st.st_size > MAX_THUMB_BYTES_CAD:
             return None
-        vtag = "|vrml2" if asset_ext(path) in VRML else ""
+        vtag = "|vrml3" if asset_ext(path) in VRML else ""
         key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{ORIENT.get(path)}|v3|{self._look()}{self._turn_tag(path)}{vtag}".encode()).hexdigest()[:24]
         return self.cache_dir / f"{key}.png"
 

@@ -40,10 +40,6 @@ try:
 except Exception:  # pragma: no cover
     vtkGLTFImporter = vtkOBJImporter = None
 try:
-    from vtkmodules.vtkIOImport import vtkVRMLImporter
-except Exception:  # pragma: no cover
-    vtkVRMLImporter = None
-try:
     from vtkmodules.vtkIOOCCT import vtkOCCTReader
 except Exception:  # pragma: no cover
     vtkOCCTReader = None
@@ -847,178 +843,91 @@ def _vrml_version_problem(path: str) -> str:
     return ""
 
 
-_VRML_LOCK = threading.Lock()      # VTK's VRML parser keeps its state in globals: one file at a time (thumbnails load on two threads)
+def _vrml_polydata(sh: dict) -> vtkPolyData:
+    """One parsed VRML shape (see vrml_parser) as triangles with normals, lines or points, and per-point colours."""
+    pts = np.ascontiguousarray(sh["points"], dtype=np.float32)
+    pd = vtkPolyData()
+    vp = vtkPoints()
+    vp.SetData(numpy_support.numpy_to_vtk(pts, deep=True))
+    pd.SetPoints(vp)
 
+    def cells(rows):
+        ca = vtkCellArray()
+        for r in rows:
+            ca.InsertNextCell(len(r), [int(i) for i in r])
+        return ca
 
-def _vrml_import_raw(path: str) -> list:
-    """Parse a VRML 2.0 file in THIS process (VTK's parser can crash natively, so callers normally use _vrml_actors)."""
-    if vtkVRMLImporter is None:
-        raise LoadError("This VTK has no VRML reader.")
-    rw = vtkRenderWindow()                        # never rendered: no GL context is created
-    ren = vtkRenderer()
-    rw.AddRenderer(ren)
-    imp = vtkVRMLImporter()
-    imp.SetFileName(path)
-    imp.SetRenderWindow(rw)
-    with _VRML_LOCK:
-        imp.Update()
-    col = ren.GetActors()
-    col.InitTraversal()
-    out = []
-    for _i in range(col.GetNumberOfItems()):
-        a = col.GetNextActor()
-        ren.RemoveActor(a)
-        _drop_empty_texture(a)
-        m = a.GetMapper()
-        if m is None:
-            continue
-        m.Update()
-        ds = _mapper_data(m)
-        if ds is None or ds.GetNumberOfPoints() == 0:
-            continue
-        out.append((a, ds))
-    return out
-
-
-def vrml_worker(path: str, outdir: str) -> int:
-    """Subprocess entry: parse `path`, write each shape as shape_N.vtp plus manifest.json into `outdir`."""
-    import json
-    from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter
-    shapes = []
-    for i, (a, ds) in enumerate(_vrml_import_raw(path)):
-        pd = vtkPolyData()
-        if isinstance(ds, vtkPolyData):
-            pd.ShallowCopy(ds)
+    if sh["polys"]:
+        pd.SetPolys(cells(sh["polys"]))
+    if sh["lines"]:
+        rows = sh["lines"]
+        if all(len(r) == 1 for r in rows):
+            pd.SetVerts(cells(rows))
         else:
-            continue
-        m = a.GetMapper()
-        cols = None
-        if m.GetScalarVisibility() and pd.GetPointData().GetScalars() is not None:
-            try:                                          # the file's Color node: indices into the importer's own table -> real RGB
-                m.MapScalars(1.0)
-                cols = m.GetColorMapColors()
-            except Exception:
-                cols = None
-        for src in (pd.GetPointData(), pd.GetCellData()):          # the importer's index arrays mean nothing without its table
-            while src.GetNumberOfArrays():
-                src.RemoveArray(0)
-        pd.GetPointData().SetTCoords(None)                # no texture is carried over, so stray coordinates only get in the way
-        if cols is not None and cols.GetNumberOfTuples() >= pd.GetNumberOfPoints():       # the importer pads its array by one
-            from vtkmodules.vtkCommonCore import vtkUnsignedCharArray
-            rgb = vtkUnsignedCharArray()
-            rgb.SetName("Colors")
-            rgb.SetNumberOfComponents(3)
-            rgb.SetNumberOfTuples(pd.GetNumberOfPoints())
-            for k in range(pd.GetNumberOfPoints()):
-                t = cols.GetTuple4(k)
-                rgb.SetTuple3(k, t[0], t[1], t[2])
-            pd.GetPointData().SetScalars(rgb)
-        faces = _face_count(pd)
-        if pd.GetNumberOfPolys() or pd.GetNumberOfStrips():          # plain triangles with smooth-where-gentle normals draw the same everywhere
-            tri = vtkTriangleFilter()
-            tri.SetInputData(pd)
-            tri.PassLinesOn()
-            tri.PassVertsOn()
-            tri.Update()
-            pd2 = vtkPolyData()
-            pd2.ShallowCopy(tri.GetOutput())
-            nf = vtkPolyDataNormals()
-            nf.SetInputData(pd2)
-            nf.SetFeatureAngle(40.0)
-            nf.SplittingOn()
-            nf.ConsistencyOff()
-            nf.AutoOrientNormalsOff()
-            nf.Update()
-            pd = vtkPolyData()
-            pd.ShallowCopy(nf.GetOutput())
-        tr = vtkTransform()                                # placement baked into the points: every part is a plain mesh at the origin
-        tr.SetMatrix(a.GetMatrix())
-        tf = vtkTransformPolyDataFilter()
-        tf.SetTransform(tr)
-        tf.SetInputData(pd)
-        tf.Update()
-        pd = vtkPolyData()
-        pd.ShallowCopy(tf.GetOutput())
-        w = vtkXMLPolyDataWriter()
-        w.SetFileName(os.path.join(outdir, f"shape_{i}.vtp"))
-        w.SetInputData(pd)
-        w.SetDataModeToBinary()
-        w.Write()
-        p = a.GetProperty()
-        mx = a.GetMatrix()
-        shapes.append({"file": f"shape_{i}.vtp",
-                       "matrix": [1.0 if r == c else 0.0 for r in range(4) for c in range(4)],
-                       "color": list(p.GetColor()), "ambient": list(p.GetAmbientColor()),
-                       "specular": list(p.GetSpecularColor()), "ka": p.GetAmbient(), "kd": p.GetDiffuse(),
-                       "ks": p.GetSpecular(), "power": p.GetSpecularPower(), "opacity": p.GetOpacity(),
-                       "faces": faces})
-    with open(os.path.join(outdir, "manifest.json"), "w") as fh:
-        json.dump(shapes, fh)
-    return 0
-
-
-def _vrml_cmd(path: str, outdir: str) -> list:
-    if getattr(sys, "frozen", False):
-        return [sys.executable, "vrmlconv", path, outdir]
-    return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py"), "vrmlconv", path, outdir]
+            pd.SetLines(cells(rows))
+    if sh.get("colors") is not None and len(sh["colors"]) == len(pts):
+        rgb = numpy_support.numpy_to_vtk(np.ascontiguousarray(sh["colors"], dtype=np.uint8), deep=True)
+        rgb.SetName("Colors")
+        pd.GetPointData().SetScalars(rgb)
+    if sh["polys"]:
+        tri = vtkTriangleFilter()                        # plain triangles with smooth-where-gentle normals draw the same everywhere
+        tri.SetInputData(pd)
+        tri.PassLinesOn()
+        tri.PassVertsOn()
+        tri.Update()
+        nf = vtkPolyDataNormals()
+        nf.SetInputData(tri.GetOutput())
+        nf.SetFeatureAngle(40.0)
+        nf.SplittingOn()
+        nf.ConsistencyOff()
+        nf.AutoOrientNormalsOff()
+        nf.Update()
+        out = vtkPolyData()
+        out.ShallowCopy(nf.GetOutput())
+        return out
+    return pd
 
 
 def _vrml_actors(path: str) -> list:
     """The shapes of a VRML 2.0 file as actors (one per shape, with the file's colours, transparency and placement).
-    VTK's VRML parser can take the whole process down on some files, so it runs in a child process."""
-    import json
-    import subprocess
-    import tempfile
-    if vtkVRMLImporter is None:
-        raise LoadError("This VTK has no VRML reader.")
+    Read by Gleek3Deek's own parser (vrml_parser.py): VTK's VRML importer can crash and misreads many files."""
+    import vrml_parser
     problem = _vrml_version_problem(path)
     if problem:
         raise LoadError(problem)
-    from vtkmodules.vtkIOXML import vtkXMLPolyDataReader
-    td = tempfile.mkdtemp(prefix="gleek_vrml_")
     try:
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        try:
-            r = subprocess.run(_vrml_cmd(path, td), capture_output=True, timeout=90, creationflags=flags)
-        except subprocess.TimeoutExpired:
-            raise LoadError("Reading this VRML file took too long and was stopped.")
-        except OSError as e:
-            raise LoadError(f"Could not start the VRML reader: {e}")
-        mf = os.path.join(td, "manifest.json")
-        if r.returncode != 0 or not os.path.exists(mf):
-            raise LoadError("VTK's VRML reader failed on this file (it crashed or could not parse it)." + _vtk_hint())
-        with open(mf) as fh:
-            shapes = json.load(fh)
-        out = []
-        for sh in shapes:
-            rd = vtkXMLPolyDataReader()
-            rd.SetFileName(os.path.join(td, sh["file"]))
-            rd.Update()
-            ds = vtkPolyData()
-            ds.DeepCopy(rd.GetOutput())
-            if ds.GetNumberOfPoints() == 0:
-                continue
-            m = vtkPolyDataMapper()
-            m.SetInputData(ds)
-            a = vtkActor()
-            a.SetMapper(m)
-            p = a.GetProperty()
-            p.SetColor(*sh["color"])                      # same plain look as every other mesh; only colour and opacity come from the file
-            p.SetSpecular(0.25)
-            p.SetSpecularPower(30)
-            p.SetOpacity(sh["opacity"])
-            m.ScalarVisibilityOff()
-            _apply_color_mode(m, ds)
-            m.Update()
-            a._faces = sh.get("faces") or _face_count(ds)
-            a._verts = ds.GetNumberOfPoints()
-            if not mark_unlit(a, ds):
-                _phongify(a)
-            out.append(a)
-    finally:
-        shutil.rmtree(td, ignore_errors=True)       # a lingering file handle on Windows must not fail the load
+        shapes = vrml_parser.parse(path)
+    except vrml_parser.VrmlError as e:
+        raise LoadError(str(e))
+    except (OSError, ValueError, IndexError, KeyError, RecursionError) as e:
+        raise LoadError(f"The VRML file could not be read: {e}")
+    out = []
+    for sh in shapes:
+        ds = _vrml_polydata(sh)
+        if ds.GetNumberOfPoints() == 0:
+            continue
+        m = vtkPolyDataMapper()
+        m.SetInputData(ds)
+        a = vtkActor()
+        a.SetMapper(m)
+        p = a.GetProperty()
+        col = sh["color"]
+        if not ds.GetNumberOfPolys() and any(sh["emissive"]):
+            col = sh["emissive"]                          # line sets are drawn in their emissive colour
+        p.SetColor(*col)
+        p.SetSpecular(0.25)
+        p.SetSpecularPower(30)
+        p.SetOpacity(sh["opacity"])
+        m.ScalarVisibilityOff()
+        _apply_color_mode(m, ds)
+        a._faces = _face_count(ds) if ds.GetNumberOfPolys() else 0
+        a._verts = ds.GetNumberOfPoints()
+        if not mark_unlit(a, ds):
+            _phongify(a)
+        out.append(a)
     if not out:
-        raise LoadError("The VRML file holds no renderable shapes (only VRML 2.0 / VRML97 files can be read)." + _vtk_hint())
+        raise LoadError("The VRML file holds no shapes Gleek3Deek can draw (it reads IndexedFaceSet, IndexedLineSet, PointSet, "
+                        "Box, Sphere, Cylinder and Cone).")
     return out
 
 

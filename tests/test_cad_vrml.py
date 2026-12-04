@@ -1,4 +1,4 @@
-"""IGES / BREP (OpenCASCADE route) and VRML 2.0 (VTK's importer)."""
+"""IGES / BREP (OpenCASCADE route) and VRML 2.0 (Gleek3Deek's own reader)."""
 import sys
 import types
 
@@ -144,33 +144,66 @@ def test_a_missing_picture_leaves_no_empty_texture(tmp_path):
     assert acts and all(a.GetTexture() is None for a in acts)
 
 
-@needs_vtk
-def test_vrml_parser_crash_is_contained(tmp_path, monkeypatch):
-    """A native crash inside VTK's VRML parser must only fail that file, never the app."""
-    import sys
-    if formats.vtkVRMLImporter is None:
-        pytest.skip("no VRML reader")
-    p = tmp_path / "x.wrl"
-    p.write_text("#VRML V2.0 utf8\nShape{geometry Box{}}\n")
-    monkeypatch.setattr(formats, "_vrml_cmd", lambda path, out: [sys.executable, "-c", "import os; os._exit(139)"])
-    with pytest.raises(formats.LoadError):
-        formats._vrml_actors(str(p))
+
+
+SAMPLE = """#VRML V2.0 utf8
+Viewpoint { description "x" position 0 0 9 centerOfRotation 1 2 3 }
+Group { children [
+  Transform { translation 2 0 0 children DEF Leg Shape { appearance Appearance { material Material { diffuseColor 1 0 0 transparency 0.25 } }
+    geometry Cylinder { radius .1 height 1 } } }
+  Transform { translation -2 0 0 scale 2 2 2 children USE Leg }
+  Shape { appearance Appearance { material Material { emissiveColor 1 0.8 0 } }
+    geometry IndexedLineSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0] } coordIndex [0 1 2 -1] } }
+  Shape { geometry IndexedFaceSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0] } coordIndex [0 1 2 -1]
+    color Color { color [1 0 0, 0 1 0, 0 0 1] } colorPerVertex TRUE } }
+  Shape { geometry Box { size 2 4 6 } }
+  Shape { geometry Text { string ["hi"] } }
+] }
+"""
+
+
+def test_own_vrml_parser_reads_shapes_transforms_and_colours():
+    import numpy as np
+    import vrml_parser
+    sh = vrml_parser.parse_text(SAMPLE)
+    assert len(sh) == 5                                         # Text and Viewpoint are skipped, USE is placed again
+    a, b, line, tri, box = sh
+    assert abs(a["points"][:, 0].mean() - 2) < 1e-6 and abs(b["points"][:, 0].mean() + 2) < 1e-6      # the instance is placed again
+    assert abs(b["points"][:, 1].max() - 1.0) < 1e-6            # the scale of 2 applies to the half-height of 0.5
+    assert a["color"] == (1.0, 0.0, 0.0) and abs(a["opacity"] - 0.75) < 1e-9
+    assert line["lines"] == [[0, 1, 2]] and line["emissive"] == (1.0, 0.8, 0.0) and not line["polys"]
+    assert tri["colors"].shape == (3, 3) and tuple(tri["colors"][2]) == (0, 0, 255)
+    assert np.allclose(box["points"].max(0), (1, 2, 3)) and len(box["polys"]) == 6
+
+
+def test_own_vrml_parser_primitives_face_outwards():
+    import numpy as np
+    import vrml_parser
+    for kind in ("Box { }", "Sphere { }", "Cylinder { }", "Cone { }"):
+        (s,) = vrml_parser.parse_text("#VRML V2.0 utf8\nShape { geometry %s }" % kind)
+        vol = 0.0
+        for p in s["polys"]:
+            for k in range(1, len(p) - 1):
+                vol += float(np.dot(s["points"][p[0]], np.cross(s["points"][p[k]], s["points"][p[k + 1]])))
+        assert vol > 0, kind
+
+
+def test_vrml_parser_rejects_other_files_and_survives_junk():
+    import vrml_parser
+    assert vrml_parser.parse_text("") == []
+    assert vrml_parser.parse_text("Shape { geometry IndexedFaceSet { coordIndex [0 1 2 -1] } }") == []
+    assert vrml_parser.parse_text("Group { children [ ") == []
 
 
 @needs_vtk
-def test_vrml_importer_index_scalars_do_not_leak(tmp_path):
-    """The importer's index array (no Color node) must not colour the lines through a default table; a Color node becomes RGB."""
-    if formats.vtkVRMLImporter is None:
-        pytest.skip("no VRML reader")
-    lines = tmp_path / "l.wrl"
-    lines.write_text("#VRML V2.0 utf8\nShape{appearance Appearance{material Material{emissiveColor 1 0.8 0}} geometry IndexedLineSet{"
-                     "coord Coordinate{point[0 0 0, 1 0 0, 1 1 0]} coordIndex[0 1 2 -1]}}\n")
-    a = formats._vrml_actors(str(lines))[0]
-    ds = formats._mapper_data(a.GetMapper())
-    assert not a.GetMapper().GetScalarVisibility() and ds.GetPointData().GetNumberOfArrays() == 0
-    col = tmp_path / "c.wrl"
-    col.write_text("#VRML V2.0 utf8\nShape{geometry IndexedFaceSet{coord Coordinate{point[0 0 0, 1 0 0, 1 1 0]} coordIndex[0 1 2 -1]"
-                   "color Color{color[1 0 0, 0 1 0, 0 0 1]} colorPerVertex TRUE}}\n")
-    a = formats._vrml_actors(str(col))[0]
-    sc = formats._mapper_data(a.GetMapper()).GetPointData().GetScalars()
-    assert a.GetMapper().GetScalarVisibility() and sc.GetNumberOfComponents() == 3 and sc.GetTuple3(0) == (255.0, 0.0, 0.0)
+def test_vrml_file_becomes_actors(tmp_path):
+    p = tmp_path / "s.wrl"
+    p.write_text(SAMPLE)
+    acts = formats._vrml_actors(str(p))
+    assert len(acts) == 5
+    cyl, _c2, line, tri, _box = acts
+    assert cyl.GetProperty().GetOpacity() == 0.75 and cyl._faces > 0
+    ds = formats._mapper_data(line.GetMapper())
+    assert getattr(line, "_unlit", False) and ds.GetNumberOfLines() == 1 and line._faces == 0
+    sc = formats._mapper_data(tri.GetMapper()).GetPointData().GetScalars()
+    assert tri.GetMapper().GetScalarVisibility() and sc.GetNumberOfComponents() == 3
