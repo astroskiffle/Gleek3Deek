@@ -20,7 +20,7 @@ import numpy as np
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
-from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkPolyDataNormals, vtkTriangleFilter
+from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter
 from vtkmodules.vtkCommonMath import vtkMatrix4x4
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
@@ -747,9 +747,30 @@ def _load_gltf(path: str) -> vtkPolyData:
 
 def _cq_polydata(shape) -> vtkPolyData:
     """Tessellate a cadquery/OpenCASCADE shape into polydata."""
-    verts, tris = shape.tessellate(0.05, 0.3)
+    bb = shape.BoundingBox()
+    diag = max(float(bb.DiagonalLength), 1e-6)
+    verts, tris = shape.tessellate(min(0.05, diag * 0.0004), 0.15)         # fine enough that curved faces look round
     v = np.array([(p.x, p.y, p.z) for p in verts], dtype=np.float32)
-    return arrays_to_polydata(v, np.array(tris, dtype=np.int64))
+    return smooth_cad_mesh(arrays_to_polydata(v, np.array(tris, dtype=np.int64)))
+
+
+def smooth_cad_mesh(pd: vtkPolyData) -> vtkPolyData:
+    """Weld the per-face copies of each edge point and add normals that are smooth across gentle curves and split at sharp
+    edges, so a tessellated cylinder shades round instead of as a ring of flat strips."""
+    cl = vtkCleanPolyData()
+    cl.SetInputData(pd)
+    cl.ConvertLinesToPointsOff()
+    cl.Update()
+    nf = vtkPolyDataNormals()
+    nf.SetInputData(cl.GetOutput())
+    nf.SetFeatureAngle(40.0)
+    nf.SplittingOn()
+    nf.ConsistencyOn()
+    nf.AutoOrientNormalsOff()
+    nf.Update()
+    out = vtkPolyData()
+    out.ShallowCopy(nf.GetOutput())
+    return out
 
 
 def _cq_iges(path: str):

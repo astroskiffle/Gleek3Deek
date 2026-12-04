@@ -59,6 +59,9 @@ class _FakeShape:
     def __init__(self, tag):
         self.tag = tag
 
+    def BoundingBox(self):
+        return types.SimpleNamespace(DiagonalLength=1.4)
+
     def tessellate(self, tol, ang):
         P = types.SimpleNamespace
         return [P(x=0, y=0, z=0), P(x=1, y=0, z=0), P(x=0, y=1, z=0)], [(0, 1, 2)]
@@ -207,3 +210,21 @@ def test_vrml_file_becomes_actors(tmp_path):
     assert getattr(line, "_unlit", False) and ds.GetNumberOfLines() == 1 and line._faces == 0
     sc = formats._mapper_data(tri.GetMapper()).GetPointData().GetScalars()
     assert tri.GetMapper().GetScalarVisibility() and sc.GetNumberOfComponents() == 3
+
+
+@needs_vtk
+def test_cad_mesh_is_welded_with_smooth_normals():
+    """Per-face copies of the same edge point are merged and a round surface gets shared normals."""
+    import numpy as np
+    n = 24
+    ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    ring = np.c_[np.cos(ang), np.sin(ang)]
+    v, t = [], []
+    for k in range(n):                              # each strip of a cylinder wall brings its own four corners
+        a, b = ring[k], ring[(k + 1) % n]
+        base = len(v)
+        v += [(*a, 0), (*b, 0), (*b, 1), (*a, 1)]
+        t += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+    pd = formats.smooth_cad_mesh(formats.arrays_to_polydata(np.array(v, np.float32), np.array(t, np.int64)))
+    assert pd.GetNumberOfPoints() == 2 * n          # welded: two rings of n points
+    assert pd.GetPointData().GetNormals() is not None
