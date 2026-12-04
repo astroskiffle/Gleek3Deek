@@ -61,3 +61,32 @@ def test_the_card_follows_the_selection_in_the_panel():
         panel.close()
     finally:
         v.close()
+
+
+@needs_qt
+def test_ctrl_click_on_empty_space_unselects_all_parts(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from panels_materials import MaterialsPanel
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.show_model([_box(), _box(4, 2, 1, (0.0, 1.0, 0.0), "Wheel", ("Car", "Wheels", "Wheel"))], "car", "")
+        panel = MaterialsPanel(None, v)
+        panel.show(); panel._parts_tex_sync()
+        v.parts_pick_on = True
+        panel.parts.item(0).setSelected(True)
+        panel.parts.item(1).setSelected(True)
+        assert panel._selected_rows() == [0, 1]
+        monkeypatch.setattr(v, "_pick_part", lambda x, y: -1)               # nothing under the cursor
+        v.click_choose_part(5, 5, add=False)                               # a plain click on empty space keeps the selection
+        assert panel._selected_rows() == [0, 1]
+        v.click_choose_part(5, 5, add=True)                                # Ctrl+click on empty space clears it
+        assert panel._selected_rows() == [] and "Click a part" in panel.part_props.text()
+        monkeypatch.setattr(v, "_pick_part", lambda x, y: 1)
+        v.click_choose_part(5, 5, add=True)                                # Ctrl+click on a part still adds it
+        assert panel._selected_rows() == [1]
+        panel.close()
+    finally:
+        v.close()

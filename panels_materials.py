@@ -572,6 +572,9 @@ class MaterialsPanel(QWidget):
         self.viewer.uv_tab_active = bool(self.isVisible() and self.tabs.currentWidget() is self._uv_tab)
 
     def _on_part_picked(self, idx: int, add: bool):
+        if idx < 0:                                      # Ctrl+click on empty space
+            self.parts.clearSelection()
+            return
         item = self.parts.item(idx)
         if item is None:
             return
