@@ -103,12 +103,20 @@ class MaterialsPanel(QWidget):
         pl = QVBoxLayout(pw)
         self.parts = PartsList()
         self.parts.itemChanged.connect(self._part_toggled)
-        self.parts.itemSelectionChanged.connect(lambda: viewer.highlight_parts(self._selected_rows()))
+        self.parts.itemSelectionChanged.connect(self._parts_selected)
         viewer.part_picked.connect(self._on_part_picked)
         self.parts.toggle_selected.connect(self._toggle_selected)
         self.parts.setContextMenuPolicy(Qt.CustomContextMenu)
         self.parts.customContextMenuRequested.connect(self._parts_menu)
         pl.addWidget(self.parts, 1)
+        self.part_props = QLabel("")
+        self.part_props.setObjectName("barLabel")
+        self.part_props.setWordWrap(True)
+        self.part_props.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.part_props.setMinimumHeight(60)
+        self.part_props.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        pl.addWidget(self.part_props)
+        self._parts_props_sync()
         for buttons in ((("Show all", self._show_all), ("Invert", self._invert), ("Isolate selected", self._isolate)),
                         (("Show selected", lambda: self._set_selected(True)),
                          ("Hide selected", lambda: self._set_selected(False)))):
@@ -628,6 +636,7 @@ class MaterialsPanel(QWidget):
         if self.tabs.currentIndex() != 0 or not self.isVisible():
             self.parts.clearSelection()                  # only the Parts tab keeps a selection
         v.highlight_parts(self._selected_rows())         # the rebuilt list may have lost its selection
+        self._parts_props_sync()
 
         self.tex_list.clear()
         held = {k: st["tex"] for k, st in getattr(v, "_uv_saved", {}).items() if st.get("tex") is not None}
@@ -926,6 +935,18 @@ class MaterialsPanel(QWidget):
                                              for a, b, c, d in rows) + "</table>" + note)
         else:
             self.lod_table.setText("")
+
+    def _parts_selected(self):
+        self.viewer.highlight_parts(self._selected_rows())
+        self._parts_props_sync()
+
+    def _parts_props_sync(self):
+        """The properties card under the Parts tree: the clicked part, or the totals of the selection."""
+        from partinfo import facts_html, part_facts
+        v = self.viewer
+        facts = part_facts(v.actors, self._selected_rows(), v.up_axis) if v.actors else []
+        self.part_props.setText(facts_html(facts) if facts else
+                                "Click a part (in the list or in the 3D view) to see its properties.")
 
     def _selected_rows(self) -> list:
         return self.parts.selected_rows()
