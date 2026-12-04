@@ -55,3 +55,14 @@ def test_check_runs_and_restores_the_view(monkeypatch):
         assert v.actors[0].GetMapper().GetStatic()
     finally:
         v.close()
+
+
+def test_refresh_rate_cap_is_detected():
+    rows = {"now": 6.1, "far": 6.06, "nofxaa": 6.08}            # all at 165 Hz: waiting for the screen
+    assert viewer_perf.refresh_capped(rows, 165.0)
+    assert any("refresh rate" in l for l in viewer_perf.perf_verdict(rows, 10, 5000, "", 165.0))
+    free = {"now": 20.0, "far": 9.0}                              # well below the limit
+    assert not viewer_perf.refresh_capped(free, 165.0)
+    assert not any("refresh rate" in l for l in viewer_perf.perf_verdict(free, 10, 5000, "", 165.0))
+    assert not viewer_perf.refresh_capped(rows, 0.0)              # unknown refresh rate: say nothing
+    assert not viewer_perf.refresh_capped({"now": 3.0}, 60.0)     # faster than the limit cannot be a cap

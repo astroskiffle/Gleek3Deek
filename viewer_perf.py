@@ -14,12 +14,26 @@ FRAMES = 36                 # frames timed per variant
 ORBIT_STEP = 2.0            # degrees the camera turns between frames
 
 
-def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "") -> list:
+def refresh_capped(rows: dict, refresh: float) -> bool:
+    """True when the fastest variant runs at the display's refresh rate: the frames are waiting for the screen (vsync)."""
+    times = [v for v in rows.values() if v and v > 0]
+    if not times or refresh < 20:
+        return False
+    interval = 1000.0 / refresh
+    return 0.93 * interval <= min(times) <= 1.08 * interval
+
+
+def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "", refresh: float = 0.0) -> list:
     """Plain-language findings from the timed variants (milliseconds per frame, keyed by variant)."""
     out = []
     base = rows.get("now", 0.0)
     if base <= 0:
         return ["The frame time could not be measured."]
+    capped = refresh_capped(rows, refresh)
+    if capped:
+        out.append(f"The fastest runs stop at {refresh:.0f} fps, which is this screen's refresh rate ({refresh:.0f} Hz): the frames wait for the "
+                   "screen, so the graphics card can draw faster than these numbers show. A variant at the limit is not slower, "
+                   "just capped; to compare speeds, look at the ones below it.")
     far = rows.get("far")
     if far is not None:
         if far < 0.55 * base:
@@ -44,7 +58,7 @@ def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "") -> list:
     if weak:
         out.append("If this computer also has a dedicated graphics card (NVIDIA or AMD), Windows may be running Gleek3Deek on the "
                    "integrated one: choose Tools → Use the high-performance graphics card…, then restart the program.")
-    if base <= 16.7:
+    if base <= 16.7 and not capped:
         out.append("Already at 60 frames per second or better; any difference to other viewers is not from rendering speed.")
     return out
 
@@ -131,7 +145,7 @@ class PerfMixin:
                 ms = rows[key]
                 lines.append(f"{label}: {ms:.1f} ms per frame ({1000.0 / ms:.0f} fps)" if ms > 0 else f"{label}: not measured")
         lines.append("")
-        lines += perf_verdict(rows, n, tris, gpu)
+        lines += perf_verdict(rows, n, tris, gpu, self._perf_refresh())
         QMessageBox.information(self.window(), "Performance check", "\n".join(lines))
 
     def gpu_prefer_high_performance(self):
@@ -166,6 +180,13 @@ class PerfMixin:
         QMessageBox.information(self.window(), "High-performance graphics card",
                                 "Done. Close Gleek3Deek and start it again, then run Tools > Performance check to see which "
                                 "graphics card is used.")
+
+    def _perf_refresh(self) -> float:
+        """Refresh rate in Hz of the screen the window is on (0 when unknown)."""
+        try:
+            return float(self.screen().refreshRate())
+        except Exception:
+            return 0.0
 
     def _perf_props(self):
         props = self.renderer.GetViewProps()
