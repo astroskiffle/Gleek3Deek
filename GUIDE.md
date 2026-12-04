@@ -1,6 +1,6 @@
 # Gleek3Deek user guide
 
-The full details behind the [README](README.md): controls, every panel and tool, the command-line mode, supported formats and troubleshooting. If you are new, start with the README, then come back here when you want to know how something works.
+The full details behind the [README](README.md): controls, every panel and tool, the command-line mode, supported formats and troubleshooting. If you are new, start with the [quick start](QUICKSTART.md), then come back here when you want to know how something works.
 
 ## Contents
 

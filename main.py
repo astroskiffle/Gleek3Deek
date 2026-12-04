@@ -458,6 +458,8 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         reset = pm.addAction("Reset panel layout")
         reset.triggered.connect(self._reset_layout)
         hm = mb.addMenu("&Help")
+        quick = hm.addAction("Quick start guide (opens in your browser)")
+        quick.triggered.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/astroskiffle/Gleek3Deek/blob/main/QUICKSTART.md")))
         about = hm.addAction("About " + ABOUT["app_name"])
         about.setShortcut(QKeySequence("F1"))
         about.triggered.connect(self.show_about)

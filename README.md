@@ -80,7 +80,7 @@ The complete list is under [Controls](GUIDE.md#controls).
 
 ## Documentation
 
-The **[user guide](GUIDE.md)** covers everything in detail: the library, every panel and tool, the command-line mode, supported formats, building the exe and troubleshooting.
+New here? Read the **[quick start](QUICKSTART.md)** (about five minutes). The **[user guide](GUIDE.md)** covers everything in detail: the library, every panel and tool, the command-line mode, supported formats, building the exe and troubleshooting.
 
 ## Contributing
 
