@@ -372,6 +372,10 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
 
     def show_model(self, actors: list, name: str, path: str = ""):
         self.clear_scene()
+        self._outline_auto = False
+        if self.sharp_on():                               # every model opens without the outline: building it can take
+            self.settings.setValue("sharp_on", "false")   # a long time on a dense model, so it is asked for each time
+            self.act_sharp.setChecked(False)              # (toggled keeps the Scene panel's tick box in step)
         self.path = path
         self.up_axis = ORIENT.get(path) if path else "Y"
         self.act_upz.blockSignals(True)

@@ -34,6 +34,8 @@ def test_outline_follows_the_switch_angle_and_colour():
         v.show(); v.resize(300, 200)
         app.processEvents()
         v.settings.setValue("sharp_on", "false")
+        v.settings.setValue("sharp_color", "#14161a")
+        v.settings.setValue("sharp_angle", 30)
         v.show_model([_cube_actor()], "cube", "")
         assert v._sharp_actors == []
         v.set_sharp(True)
@@ -44,11 +46,14 @@ def test_outline_follows_the_switch_angle_and_colour():
         v.set_sharp(False)
         assert v._sharp_actors == []
         v.set_sharp(True)
-        v.show_model([_cube_actor()], "cube2", "")                         # a new model: outlined again, old lines gone
+        v.show_model([_cube_actor()], "cube2", "")                         # a new model opens plain, old lines gone
+        assert v._sharp_actors == []
+        v.set_sharp(True)
         assert len(v._sharp_actors) == 1
         n_lines = lambda: v._sharp_actors[0].GetMapper().GetInput().GetNumberOfCells() if v._sharp_actors else 0
         assert n_lines() > 0
         v.show_model([_sphere_actor()], "ball", "")                        # a smooth ball: no creases past 30 degrees
+        v.set_sharp(True)
         assert n_lines() == 0
         v.settings.setValue("sharp_angle", 5)                              # a very low threshold outlines the facets
         v.sharp_update()
@@ -67,8 +72,8 @@ def test_hidden_parts_have_no_outline_and_the_angle_is_kept_in_range():
     try:
         v.show(); v.resize(300, 200)
         app.processEvents()
-        v.settings.setValue("sharp_on", "true")
         v.show_model([_cube_actor(), _cube_actor()], "two", "")
+        v.set_sharp(True)
         assert len(v._sharp_actors) == 2
         v.set_part_visible(1, False)
         assert len(v._sharp_actors) == 1
@@ -76,5 +81,35 @@ def test_hidden_parts_have_no_outline_and_the_angle_is_kept_in_range():
         assert v.sharp_angle() == 85
         v.settings.setValue("sharp_color", "nonsense")
         assert v.sharp_color() == "#14161a"
+    finally:
+        v.close()
+
+
+def test_a_newly_opened_model_starts_without_the_outline():
+    import viewer as viewer_mod
+    if viewer_mod._QtBase is object:
+        import pytest
+        pytest.skip("needs the real Qt")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+
+    def cube():
+        s = vtkCubeSource(); s.Update()
+        m = vtkPolyDataMapper(); m.SetInputData(s.GetOutput())
+        a = vtkActor(); a.SetMapper(m)
+        return a
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.show_model([cube()], "a", "")
+        v.set_sharp(True)
+        v.act_sharp.setChecked(True)
+        assert v.sharp_on() and v._sharp_actors
+        v.show_model([cube()], "b", "")                  # the next model opens plain
+        assert not v.sharp_on() and v._sharp_actors == [] and not v.act_sharp.isChecked()
+        v.set_view_channel("lines_see")                  # the outline-only modes still bring it back by themselves
+        assert v.sharp_on()
     finally:
         v.close()
