@@ -1,0 +1,211 @@
+"""Opening, stepping through and comparing models in the viewer.
+
+Methods of MainWindow, split out of main.py. The widget classes they use are in main_widgets.py."""
+from __future__ import annotations
+
+import os
+from compare import CameraLink, neighbour
+from gallery import LoadTask, scan_assets
+from viewer import APP_NAME, Viewer
+
+
+class ViewerOpsMixin:
+    """Opening, stepping through and comparing models in the viewer."""
+
+    # ----- open / close / step
+    def open_asset(self, path: str):
+        self.token += 1
+        self.current_path = path
+        name = os.path.basename(path)
+        self.stack.setCurrentWidget(self.viewer)
+        self._sync_shortcuts()
+        self.viewer.show_loading(name)
+        self._set_title()
+        task = LoadTask(self.token, path)
+        task.signals.done.connect(self._on_loaded)
+        task.signals.failed.connect(self._on_failed)
+        self._tasks[self.token] = task   # keep signal QObject alive until delivered
+        self.pool.start(task)
+
+    def _step(self, delta: int):
+        """Open the previous/next model in the folder (as sorted/filtered in the gallery)."""
+        if self.stack.currentWidget() is not self.viewer:
+            return
+        paths = self.gallery.asset_paths()
+        cur_dir = os.path.dirname(self.current_path)
+        if self.current_path not in paths:
+            paths = scan_assets(cur_dir) if cur_dir else []
+        if not paths:
+            return
+        if self.current_path in paths:
+            nxt = paths[(paths.index(self.current_path) + delta) % len(paths)]
+        else:
+            nxt = paths[0] if delta > 0 else paths[-1]
+        if self._comparing():
+            nxt = neighbour(paths, self.current_path, delta, avoid=self._cmp_path) or nxt   # not the one beside it
+        self.open_asset(nxt)
+        self.gallery.select_path(nxt)
+
+    def _on_loaded(self, token: int, actors, path: str):
+        self._tasks.pop(token, None)
+        if token != self.token or self.stack.currentWidget() is not self.viewer:
+            return
+        if self._link is not None:
+            self._link.paused = True                  # the new model's own front view should not drag the other pane
+        try:
+            self.viewer.show_model(actors, os.path.basename(path), path)
+        except Exception as e:
+            self.viewer.show_error(f"Render failed:\n{e}")
+        finally:
+            if self._link is not None:
+                self._link.paused = False
+                self._link.sync()
+
+    # ----- side-by-side compare: a second viewer beside the first that copies its look (see compare.py)
+    def _comparing(self) -> bool:
+        return bool(self._cmp_path) and self.viewer2 is not None
+
+    def _set_title(self):
+        name = os.path.basename(self.current_path)
+        if self._comparing():
+            name += "  ↔  " + os.path.basename(self._cmp_path)
+        self.setWindowTitle(f"{name} — {APP_NAME}")
+
+    def _toggle_compare(self):
+        if self.stack.currentWidget() is not self.viewer or not self.current_path:
+            return
+        if self._comparing():
+            self.stop_compare()
+            return
+        other = neighbour(self.gallery.asset_paths(), self.current_path, 1, avoid=self.current_path)
+        if not other:
+            self.statusBar().showMessage("There is no other model in this folder to compare with", 6000)
+            return
+        self.start_compare(other)
+
+    def _compare_files(self, paths: list):
+        """Ctrl+K in the gallery: two selected files, or (dual pane) one selected file in each pane, which may be in
+        different folders or on different drives."""
+        if len(paths) == 1 and self._dual_on():
+            other = self._galleries[1 - self._active]
+            picked = other.selected_files()
+            if len(picked) == 1:
+                pair = [paths[0], picked[0]]
+                if self.pane_split.indexOf(self._panes[self._active]) > self.pane_split.indexOf(self._panes[1 - self._active]):
+                    pair.reverse()                        # the file in the left pane is shown on the left
+                paths = pair
+        if len(paths) != 2:
+            self.statusBar().showMessage("To compare, select two files, or (dual pane, F3) one file in each pane", 7000)
+            return
+        if os.path.normcase(paths[0]) == os.path.normcase(paths[1]):
+            self.statusBar().showMessage("That is the same file on both sides", 5000)
+            return
+        self.open_asset(paths[0])
+        self.start_compare(paths[1])
+
+    def start_compare(self, path: str):
+        if self.viewer2 is None:
+            v2 = Viewer(lean=True)
+            v2.closed.connect(self.stop_compare)
+            v2.step.connect(self._step2)
+            v2.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+            self.viewer.view_split.insertWidget(1, v2)
+            self.viewer.view_split.setStretchFactor(1, 3)
+            self.viewer2 = v2
+        self.viewer2.show()
+        self.viewer.view_split.setSizes([1000, 1000, 0])
+        if self._link is None and self.viewer.act_link.isChecked():
+            self._link = CameraLink(self.viewer, self.viewer2)
+        self._cmp_timer.start()
+        self._load_compare(path)
+
+    def _load_compare(self, path: str):
+        self._cmp_path = path
+        self._cmp_token += 1
+        self.viewer2.show_loading(os.path.basename(path))
+        self._set_title()
+        task = LoadTask(self._cmp_token, path)
+        task.signals.done.connect(self._on_cloaded)
+        task.signals.failed.connect(self._on_cfailed)
+        self._tasks[self._cmp_token] = task
+        self.pool.start(task)
+
+    def _on_cloaded(self, token: int, actors, path: str):
+        self._tasks.pop(token, None)
+        if token != self._cmp_token or not self._comparing():
+            return
+        if self._link is not None:
+            self._link.paused = True
+        try:
+            self.viewer2.show_model(actors, os.path.basename(path), path)
+            self.viewer2.follow(self.viewer, force=True)
+        except Exception as e:
+            self.viewer2.show_error(f"Render failed:\n{e}")
+        finally:
+            if self._link is not None:
+                self._link.paused = False
+                self._link.sync()
+
+    def _on_cfailed(self, token: int, msg: str):
+        self._tasks.pop(token, None)
+        if token == self._cmp_token and self._comparing():
+            self.viewer2.show_error(msg)
+
+    def _step2(self, delta: int):
+        if not self._comparing():
+            return
+        shown = next((g.asset_paths() for g in self._galleries if self._cmp_path in g.asset_paths()), None)
+        if shown is None:
+            shown = scan_assets(os.path.dirname(self._cmp_path))
+        nxt = neighbour(shown, self._cmp_path, delta, avoid=self.current_path)       # step through the folder that model is in
+        if nxt:
+            self._load_compare(nxt)
+
+    def _cmp_follow(self):
+        if not self._comparing():
+            return
+        try:
+            self.viewer2.follow(self.viewer)
+        except Exception as e:                        # don't repeat an error four times a second
+            self._cmp_timer.stop()
+            self.statusBar().showMessage(f"The right-hand view could not follow the left one: {e}", 8000)
+
+    def _set_link(self, on: bool):
+        self.settings.setValue("compare_link", "true" if on else "false")
+        if self._link is not None:
+            self._link.detach()
+            self._link = None
+        if on and self._comparing():
+            self._link = CameraLink(self.viewer, self.viewer2)
+            self._link.sync()
+        self.statusBar().showMessage("The two cameras move together" if on else "The two cameras move separately", 5000)
+
+    def stop_compare(self):
+        if self.viewer2 is None or not self._cmp_path:
+            return
+        self._cmp_timer.stop()
+        if self._link is not None:
+            self._link.detach()
+            self._link = None
+        self._cmp_path = ""
+        self._cmp_token += 1                          # a load still running is ignored
+        self.viewer2.clear_scene()
+        self.viewer2.hide()
+        if self.stack.currentWidget() is self.viewer and self.current_path:
+            self._set_title()
+
+    def _on_failed(self, token: int, msg: str):
+        self._tasks.pop(token, None)
+        if token == self.token and self.stack.currentWidget() is self.viewer:
+            self.viewer.show_error(msg)
+
+    def close_viewer(self):
+        self.token += 1                  # invalidate in-flight loads
+        self.stop_compare()
+        self.viewer.clear_scene()
+        self.stack.setCurrentWidget(self.gallery_page)
+        self._sync_shortcuts()
+        self.setWindowTitle(APP_NAME)
+        self.gallery.setFocus()
+        if self.current_path:
+            self.gallery.select_path(self.current_path)

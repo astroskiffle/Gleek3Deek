@@ -1,4 +1,5 @@
 """Copy to / Move to the other pane for folders: the plan, the disk work, the menu and keys, the data that follows."""
+from fakes import patch_main
 import os
 import shutil
 import types
@@ -153,7 +154,7 @@ def test_move_to_the_other_pane_keeps_data_and_can_be_undone(app, tmp_path, monk
     lib = L.Library(str(tmp_path / L.LIB_NAME))
     lib.set_rating([os.path.join(a, "a.obj")], 4)
     s, active, msgs = _stub(tmp_path, lib, b)
-    monkeypatch.setattr(main, "QMessageBox", _Box)
+    patch_main(monkeypatch, "QMessageBox", _Box)
     main.MainWindow._folders_to_other_pane(s, active, [a], True)
     assert (tmp_path / "B" / "A" / "a.obj").exists() and not (tmp_path / "A").exists()
     assert lib.get(str(tmp_path / "B" / "A" / "a.obj"))["rating"] == 4
@@ -171,7 +172,7 @@ def test_copy_to_the_other_pane_and_the_refusals(app, tmp_path, monkeypatch):
     a, b = _tree(tmp_path)
     lib = L.Library(str(tmp_path / L.LIB_NAME))
     s, active, msgs = _stub(tmp_path, lib, b)
-    monkeypatch.setattr(main, "QMessageBox", _Box)
+    patch_main(monkeypatch, "QMessageBox", _Box)
     main.MainWindow._folders_to_other_pane(s, active, [a], False)
     assert (tmp_path / "A" / "a.obj").exists() and (tmp_path / "B" / "A" / "inner" / "b.txt").exists() and s._undo == []
     _Box.texts = []
@@ -195,7 +196,7 @@ class _Btn:
 @needs_qt
 def test_toolbar_buttons_work_for_folders_and_files(app, tmp_path, monkeypatch):
     import main
-    monkeypatch.setattr(main, "tool_icon", lambda *a, **k: None)
+    patch_main(monkeypatch, "tool_icon", lambda *a, **k: None)
     calls = []
     sel = {"files": [], "dirs": []}
     other = types.SimpleNamespace(virtual="", folder=str(tmp_path))
@@ -271,7 +272,7 @@ def test_transfer_items_asks_once_and_sends_files_and_folders(app, tmp_path, mon
     s._transfer_folders_to = lambda f, d, mv: s.__dict__.setdefault("fold", []).append((f, d, mv))
     s._run_transfer = lambda f, d, mv, c: s.__dict__.setdefault("filed", []).append((f, d, mv, c))
     s.settings = types.SimpleNamespace(value=lambda k, d=None: d, setValue=lambda k, v: s.__dict__.setdefault("saved", {}).__setitem__(k, v))
-    monkeypatch.setattr(main, "push_recent", lambda lst, d, n: [d])
+    patch_main(monkeypatch, "push_recent", lambda lst, d, n: [d])
     monkeypatch.setattr(main.QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(tmp_path / "B")))
     main.MainWindow._transfer_items(s, [], [a], False)                 # folders only: a plain folder chooser
     assert s.fold == [([a], os.path.normpath(str(tmp_path / "B")), False)] and "filed" not in s.__dict__
@@ -285,6 +286,6 @@ def test_transfer_items_asks_once_and_sends_files_and_folders(app, tmp_path, mon
         def exec(self): return main.QDialog.Accepted
         def folder(self): return str(tmp_path / "B")
         def include_companions(self): return False
-    monkeypatch.setattr(main, "TransferDialog", _Dlg)
+    patch_main(monkeypatch, "TransferDialog", _Dlg)
     main.MainWindow._transfer_items(s, ["/x/a.obj"], [a], True)       # mixed: one dialog, both sent to the same place
     assert s.filed == [(["/x/a.obj"], str(tmp_path / "B"), True, False)] and s.fold[-1] == ([a], str(tmp_path / "B"), True)

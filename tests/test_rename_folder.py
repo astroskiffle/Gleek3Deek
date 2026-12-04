@@ -1,4 +1,5 @@
 """Renaming a folder from the thumbnail / details view: the menu entry and F2, the data that follows the folder, undo."""
+from fakes import patch_main
 import os
 import types
 
@@ -167,7 +168,7 @@ def test_rename_dialog_checks_the_name(app, tmp_path, monkeypatch):
     s._refresh_gallery = lambda select="": None
     s.statusBar = lambda: types.SimpleNamespace(showMessage=lambda *a: None)
     s._apply_folder_rename = lambda a, b, mover=os.rename: main.MainWindow._apply_folder_rename(s, a, b, mover)
-    monkeypatch.setattr(main, "QMessageBox", _Box)
+    patch_main(monkeypatch, "QMessageBox", _Box)
     answers = iter([("bad:name", True), ("two", True), ("three", True)])
     monkeypatch.setattr(main.QInputDialog, "getText", staticmethod(lambda *a, **k: next(answers)))
     _Box.texts = []
@@ -192,7 +193,7 @@ def test_undo_puts_the_old_folder_name_back(app, tmp_path, monkeypatch):
     s._refresh_gallery = lambda select="": None
     s.statusBar = lambda: types.SimpleNamespace(showMessage=lambda *a: None)
     s._apply_folder_rename = lambda a, b, mover=os.rename: main.MainWindow._apply_folder_rename(s, a, b, mover)
-    monkeypatch.setattr(main, "QMessageBox", _Box)
+    patch_main(monkeypatch, "QMessageBox", _Box)
     monkeypatch.setattr(main.QInputDialog, "getText", staticmethod(lambda *a, **k: ("two", True)))
     main.MainWindow._rename_folder(s, str(tmp_path / "one"))
     assert (tmp_path / "two" / "a.obj").exists()

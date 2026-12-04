@@ -19,3 +19,4 @@
 - **The toolbar copy / move buttons (two-pane mode) now work for folders too.** They light up when files or folders are selected and send both kinds across; the tooltip says what will go ("files", "folders" or "items").
 - **Copy to… / Move to… for folders, with or without two panes.** Right-click a folder → **Copy to…** / **Move to…** (or Ctrl+Shift+Y / Ctrl+Shift+M): a folder chooser opens at your last destination, which is added to the recent list. Files and folders selected together go to one destination. Same rules as the other-pane transfer (nothing overwritten, never into itself, a move keeps its data, Ctrl+Z puts it back).
 
+- **Internal: `main.py` is split into smaller modules** (`main_widgets`, `main_panes`, `main_docks`, `main_files`, `main_folders`, `main_library`, `main_nav`, `main_viewer`). No change in behaviour.

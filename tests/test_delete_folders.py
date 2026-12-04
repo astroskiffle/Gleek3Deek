@@ -1,4 +1,5 @@
 """Deleting folders from the thumbnail / details view: menu entry, Delete key, confirmation, Recycle Bin only."""
+from fakes import patch_main
 import os
 import shutil
 import types
@@ -143,7 +144,7 @@ def test_delete_moves_to_the_bin_and_tidies_up(tmp_path, monkeypatch):
     (sub / "deep").mkdir(parents=True)
     (sub / "m.obj").write_text("v 0 0 0\n")
     binned = []
-    monkeypatch.setattr(main, "QMessageBox", _Box)
+    patch_main(monkeypatch, "QMessageBox", _Box)
     monkeypatch.setattr(main.QFile, "moveToTrash", staticmethod(lambda p: (binned.append(p), shutil.rmtree(p), True)[2]))
     _Box.answer, _Box.texts = 1, []
     favs = [str(sub), str(sub / "deep"), str(tmp_path)]
@@ -161,7 +162,7 @@ def test_cancel_and_failure_never_delete_permanently(tmp_path, monkeypatch):
     sub = tmp_path / "sub"
     sub.mkdir()
     (sub / "m.obj").write_text("v 0 0 0\n")
-    monkeypatch.setattr(main, "QMessageBox", _Box)
+    patch_main(monkeypatch, "QMessageBox", _Box)
     called = []
     monkeypatch.setattr(main.QFile, "moveToTrash", staticmethod(lambda p: called.append(p) or False))
     s, _r, _s = _stub(tmp_path, [])

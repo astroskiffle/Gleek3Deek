@@ -177,3 +177,15 @@ def patch_numpy_support(monkeypatch):
     import analysis_model, analysis_tasks, analysis_uv
     for mod in (analysis_model, analysis_tasks, analysis_uv):
         monkeypatch.setattr(mod, "numpy_support", fake)
+
+
+def patch_main(monkeypatch, name, value):
+    """Replace a name wherever MainWindow's code looks it up: main.py and the modules its methods were split into."""
+    import sys
+    hit = False
+    for modname in ("main", "main_panes", "main_docks", "main_files", "main_folders", "main_library", "main_nav", "main_viewer"):
+        m = sys.modules.get(modname)
+        if m is not None and hasattr(m, name):
+            monkeypatch.setattr(m, name, value)
+            hit = True
+    assert hit, name
