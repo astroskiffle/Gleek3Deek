@@ -63,7 +63,11 @@ from main_nav import NavigationMixin
 from main_viewer import ViewerOpsMixin
 
 
-class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, LibraryMixin, NavigationMixin, ViewerOpsMixin, QMainWindow):
+# (without PySide6, as on the test servers, QMainWindow is a stand-in that cannot be a base class)
+_QtMain = QMainWindow if isinstance(QMainWindow, type) else object
+
+
+class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, LibraryMixin, NavigationMixin, ViewerOpsMixin, _QtMain):
     def __init__(self, start: str | None):
         super().__init__()
         self.setWindowTitle(APP_NAME)
