@@ -25,7 +25,8 @@ from analysis import (collect_model_info, export_default_name, EXPORT_FORMATS, s
     UV_HEAT_DEFAULTS)
 from environment import clean_env, ENV_DEFAULTS
 from exporters import snapshot_export_scene
-from gallery import _setting_int, ORIENT
+from gallery import _setting_int, ORIENT, TURN
+from turn import apply_to_actors
 from matcap import custom_matcap_parts, preset_to_spec
 from panels import ExportDialog, InfoPanel
 from pathlib import Path
@@ -220,6 +221,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
             self.custom, self._custom_parts = None, ("", "", None)
         self.path = ""
         self.up_axis = "Y"
+        self.turn = (1, 0, 0, 0, 1, 0, 0, 0, 1)      # the file's remembered quarter-turns (turn.py)
         self.bg_idx = _setting_int(self.settings, "bg_idx", 0)
         self.axes_on = str(self.settings.value("axes_on", "true")).lower() in ("1", "true")
         self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
@@ -375,6 +377,11 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.act_upz.blockSignals(True)
         self.act_upz.setChecked(self.up_axis == "Z")
         self.act_upz.blockSignals(False)
+        self.turn = TURN.get(path) if path else (1, 0, 0, 0, 1, 0, 0, 0, 1)
+        if not getattr(actors[0] if actors else None, "_turned", False):
+            apply_to_actors(actors, self.turn)                # the file's remembered turn (before the placement is noted)
+            for a in actors:
+                a._turned = True
         for a in actors:
             a.GetProperty().SetPointSize(2.5)
             try:

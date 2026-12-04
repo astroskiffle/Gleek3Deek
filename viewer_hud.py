@@ -37,6 +37,13 @@ class HudMixin:
         self.act_ortho.toggled.connect(self.set_ortho)
         self.act_upz = QAction("Z-up model\tU", self, checkable=True)
         self.act_upz.toggled.connect(lambda _=False: self.toggle_up_axis())
+        self.m_turn = QMenu("Turn model", self)
+        self.m_turn.setToolTip("For a model saved with another up axis: turn it a quarter-turn about X, Y or Z. Remembered per file; the file itself is not changed.")
+        for ax in ("X", "Y", "Z"):
+            self.m_turn.addAction(f"+90\u00b0 about {ax}", lambda _=False, ax=ax: self.turn_model(ax, 1))
+            self.m_turn.addAction(f"\u221290\u00b0 about {ax}", lambda _=False, ax=ax: self.turn_model(ax, -1))
+        self.m_turn.addSeparator()
+        self.m_turn.addAction("Remove the turn", self.reset_turn)
         self.act_transp = QAction("Respect transparency\tT", self, checkable=True)
         self.act_transp.setChecked(self.transparent)
         self.act_transp.toggled.connect(self.set_transparency)
@@ -217,6 +224,7 @@ class HudMixin:
         menu.addMenu(self.m_background)
         for a in (self.act_axes, self.act_ortho, self.act_upz):
             menu.addAction(a)
+        menu.addMenu(self.m_turn)
         menu.addMenu(self.m_views)
         menu.addMenu(self.m_speed)
         for a in (self.act_grid, self.act_turntable, self.act_info, self.act_uv):

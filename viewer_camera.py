@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 import numpy as np
-from gallery import ORIENT
+from gallery import ORIENT, TURN
+import turn as turnmod
 from viewer_helpers import fov_distance, ORBIT_SPEEDS, turntable_rel
 
 
@@ -66,6 +67,34 @@ class CameraMixin:
         self._env_refresh()
         self._update_info()
         self.message.emit(f"{self.up_axis}-up (remembered for this file)")
+
+    def turn_model(self, axis: str, k: int = 1):
+        """Turn the model a quarter-turn about X, Y or Z (about its centre); remembered for this file."""
+        if not self.actors:
+            return
+        step = turnmod.quarter(axis, k)
+        turnmod.apply_to_actors(self.actors, step)
+        self.turn = turnmod.mul(step, self.turn)
+        self._turn_finish(f"Turned {'+' if k % 4 == 1 else '-'}90\u00b0 about {axis}")
+
+    def reset_turn(self):
+        if not self.actors or self.turn == turnmod.IDENTITY:
+            return
+        inv = tuple(self.turn[j * 3 + i] for i in range(3) for j in range(3))     # a turn's inverse is its transpose
+        turnmod.apply_to_actors(self.actors, inv)
+        self.turn = turnmod.IDENTITY
+        self._turn_finish("Turn removed (the file's own orientation)")
+
+    def _turn_finish(self, text: str):
+        if self.path:
+            TURN.set(self.path, self.turn)
+            self.orientation_changed.emit(self.path)
+        self._explode_cache = None
+        self._after_move()
+        self.set_view("front")
+        self._env_refresh()
+        self._update_info()
+        self.message.emit(text + " (remembered for this file)")
 
     def _reset_camera(self):
         """ResetCamera frames the model only: the big floor disc is left out of the framing (it still counts for the

@@ -13,7 +13,8 @@ import fileops
 import folderops
 from panels import BatchRenameDialog, TransferDialog
 from library import push_recent
-from gallery import ORIENT
+from turn import IDENTITY
+from gallery import ORIENT, orient_state, set_orient_state
 from main_widgets import fileops_companion_count
 
 
@@ -49,8 +50,8 @@ class FileActionsMixin:
             return
         self._push_undo(f"rename of {old}", [(path, dst)], [(path, dst)])
         self.library.rename(path, dst)                 # keep its tags, colour and rating
-        ORIENT.set(dst, ORIENT.get(path))              # keep its Y-up / Z-up choice
-        ORIENT.set(path, "Y")
+        set_orient_state(dst, orient_state(path))              # keep its Y-up / Z-up choice
+        set_orient_state(path, ("Y", IDENTITY))
         self.thumbs.adopt(old_cache, dst)              # the renamed file keeps its thumbnail
         if self.current_path == path:
             self.current_path = dst
@@ -73,8 +74,8 @@ class FileActionsMixin:
             return
         for src, dst in done:
             self.library.rename(src, dst)
-            ORIENT.set(dst, ORIENT.get(src))
-            ORIENT.set(src, "Y")
+            set_orient_state(dst, orient_state(src))
+            set_orient_state(src, ("Y", IDENTITY))
             self.thumbs.adopt(caches.get(src), dst)
             if self.current_path == src:
                 self.current_path = dst
@@ -201,12 +202,12 @@ class FileActionsMixin:
         for src, dst, moved in res.models:
             if moved:
                 self.library.rename(src, dst)                   # tags, colour and rating follow the file
-                ORIENT.set(dst, ORIENT.get(src))
-                ORIENT.set(src, "Y")
+                set_orient_state(dst, orient_state(src))
+                set_orient_state(src, ("Y", IDENTITY))
                 if self.current_path == src:
                     self.current_path = dst
             if not moved:
-                ORIENT.set(dst, ORIENT.get(src))                # a copy is oriented like the original
+                set_orient_state(dst, orient_state(src))                # a copy is oriented like the original
             self.thumbs.adopt(caches.get(src), dst)             # the new file starts with the same thumbnail
             last = dst
         in_view = last if os.path.normcase(os.path.dirname(last)) == os.path.normcase(self.gallery.folder or "?") else ""
@@ -280,8 +281,8 @@ class FileActionsMixin:
         for src, dst in entry["models"]:
             if os.path.isfile(src) and not os.path.exists(dst):   # this model is back where it was
                 self.library.rename(dst, src)
-                ORIENT.set(src, ORIENT.get(dst))
-                ORIENT.set(dst, "Y")
+                set_orient_state(src, orient_state(dst))
+                set_orient_state(dst, ("Y", IDENTITY))
                 self.thumbs.adopt(caches.get(dst), src)
                 if self.current_path == dst:
                     self.current_path = src

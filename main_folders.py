@@ -13,7 +13,8 @@ from formats import ALL_EXTS, asset_ext
 import folderops
 from panels import TransferDialog
 from library import push_recent
-from gallery import ORIENT
+from turn import IDENTITY
+from gallery import ORIENT, orient_state, set_orient_state
 
 
 def folder_name_problem(name: str) -> str:
@@ -60,8 +61,8 @@ class FolderActionsMixin:
                             continue
                         for p, cache, up in snap:                  # a copy is oriented and drawn like the original
                             new = self._swap_prefix(p, src, dst)
-                            if up == "Z":
-                                ORIENT.set(new, "Z")
+                            if up != ("Y", IDENTITY):
+                                set_orient_state(new, up)
                             self.thumbs.adopt(cache, new)
                     done.append((src, dst))
             finally:
@@ -127,7 +128,7 @@ class FolderActionsMixin:
             for f in files:
                 if asset_ext(f) in ALL_EXTS:
                     p = os.path.join(root, f)
-                    out.append((p, self.thumbs._cache_file(p), ORIENT.get(p)))
+                    out.append((p, self.thumbs._cache_file(p), orient_state(p)))
             if len(out) >= cap:
                 break
         return out
@@ -146,9 +147,9 @@ class FolderActionsMixin:
         self.library.rename_folder(src, dst)
         for p, cache, up in moved:
             new = self._swap_prefix(p, src, dst)
-            if up == "Z":
-                ORIENT.set(new, "Z")
-                ORIENT.set(p, "Y")
+            if up != ("Y", IDENTITY):
+                set_orient_state(new, up)
+                set_orient_state(p, ("Y", IDENTITY))
             self.thumbs.adopt(cache, new)
         for key in ("recent_folders", "fileops/recent"):
             v = self.settings.value(key, [])

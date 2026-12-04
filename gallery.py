@@ -27,6 +27,7 @@ from vtkmodules.vtkRenderingCore import (
 import fileops
 import filetypes
 import gallery_details
+from turn import IDENTITY, TurnStore, apply_to_actors, encode as turn_encode
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
                      cutout_attach, human_size, load_scene)
@@ -166,6 +167,16 @@ class OrientStore:
 
 
 ORIENT = OrientStore()
+TURN = TurnStore(app_settings)
+
+
+def orient_state(path: str) -> tuple:
+    return ORIENT.get(path), TURN.get(path)
+
+
+def set_orient_state(path: str, state: tuple):
+    ORIENT.set(path, state[0])
+    TURN.set(path, state[1])
 
 
 def iso_camera(ren, up: str = "Y"):
@@ -320,6 +331,11 @@ class ThumbnailManager(QObject):
         self._rw = None
 
     # ---- internals
+    @staticmethod
+    def _turn_tag(path: str) -> str:
+        t = TURN.get(path)
+        return "" if t == IDENTITY else "|turn" + turn_encode(t)       # an unturned model keeps its old cache name
+
     def _cache_file(self, path: str) -> Path | None:
         if asset_ext(path) not in THUMB_EXTS:
             return None
@@ -331,7 +347,7 @@ class ThumbnailManager(QObject):
             return None
         if asset_ext(path) in CAD and st.st_size > MAX_THUMB_BYTES_CAD:
             return None
-        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{ORIENT.get(path)}|v3|{self._look()}".encode()).hexdigest()[:24]
+        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{ORIENT.get(path)}|v3|{self._look()}{self._turn_tag(path)}".encode()).hexdigest()[:24]
         return self.cache_dir / f"{key}.png"
 
     def _pump(self):
@@ -376,6 +392,10 @@ class ThumbnailManager(QObject):
             return
         path, pd = self.render_q.popleft()
         try:
+            if not getattr(pd[0] if pd else None, "_turned", False):
+                apply_to_actors(pd, TURN.get(path))
+                for a in pd:
+                    a._turned = True
             img = self._render(pd, ORIENT.get(path))
             cf = self._cache_file(path)
             if cf is not None:
