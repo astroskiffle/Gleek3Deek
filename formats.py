@@ -931,6 +931,14 @@ def vrml_worker(path: str, outdir: str) -> int:
             nf.Update()
             pd = vtkPolyData()
             pd.ShallowCopy(nf.GetOutput())
+        tr = vtkTransform()                                # placement baked into the points: every part is a plain mesh at the origin
+        tr.SetMatrix(a.GetMatrix())
+        tf = vtkTransformPolyDataFilter()
+        tf.SetTransform(tr)
+        tf.SetInputData(pd)
+        tf.Update()
+        pd = vtkPolyData()
+        pd.ShallowCopy(tf.GetOutput())
         w = vtkXMLPolyDataWriter()
         w.SetFileName(os.path.join(outdir, f"shape_{i}.vtp"))
         w.SetInputData(pd)
@@ -939,7 +947,7 @@ def vrml_worker(path: str, outdir: str) -> int:
         p = a.GetProperty()
         mx = a.GetMatrix()
         shapes.append({"file": f"shape_{i}.vtp",
-                       "matrix": [mx.GetElement(r, c) for r in range(4) for c in range(4)],
+                       "matrix": [1.0 if r == c else 0.0 for r in range(4) for c in range(4)],
                        "color": list(p.GetColor()), "ambient": list(p.GetAmbientColor()),
                        "specular": list(p.GetSpecularColor()), "ka": p.GetAmbient(), "kd": p.GetDiffuse(),
                        "ks": p.GetSpecular(), "power": p.GetSpecularPower(), "opacity": p.GetOpacity(),
@@ -995,20 +1003,13 @@ def _vrml_actors(path: str) -> list:
             a = vtkActor()
             a.SetMapper(m)
             p = a.GetProperty()
-            p.SetColor(*sh["color"])
-            p.SetAmbientColor(*sh["ambient"])
-            p.SetSpecularColor(*sh["specular"])
-            p.SetAmbient(sh["ka"])
-            p.SetDiffuse(sh["kd"])
-            p.SetSpecular(sh["ks"])
-            p.SetSpecularPower(sh["power"])
+            p.SetColor(*sh["color"])                      # same plain look as every other mesh; only colour and opacity come from the file
+            p.SetSpecular(0.25)
+            p.SetSpecularPower(30)
             p.SetOpacity(sh["opacity"])
-            mt = vtkMatrix4x4()
-            for k, v in enumerate(sh["matrix"]):
-                mt.SetElement(k // 4, k % 4, v)
-            a.SetUserMatrix(mt)
             m.ScalarVisibilityOff()
             _apply_color_mode(m, ds)
+            m.Update()
             a._faces = sh.get("faces") or _face_count(ds)
             a._verts = ds.GetNumberOfPoints()
             if not mark_unlit(a, ds):
