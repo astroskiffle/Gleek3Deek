@@ -142,3 +142,25 @@ def test_explode_follows_the_z_up_matrix_and_the_styles():
         assert ys[0] < -4 and ys[2] > 4
     finally:
         v.close()
+
+
+def test_axis_weights_stop_the_flattest_direction_always_winning():
+    """Two stacked slabs of a model that is much longer than it is tall: the cheapest way apart is up, unless the cost of an
+    axis is judged against the model's size on it."""
+    import numpy as np
+    lo = np.array([[-5.0, 0.0, -1.0], [-5.0, 0.2, -1.0]])
+    hi = np.array([[5.0, 1.0, 1.0], [5.0, 1.2, 1.0]])
+    plain = ex.spread_offsets(lo, hi, np.zeros((2, 3)))
+    assert abs(plain[:, 1]).sum() > 0 and abs(plain[:, 0]).sum() == 0          # separated vertically
+    ext = hi.max(axis=0) - lo.min(axis=0)
+    w = ex.spread_offsets(lo, hi, np.zeros((2, 3)), weights=1.0 / ext)
+    assert ex.count_overlaps(lo, hi, w) == 0
+    assert abs(w[:, 1]).sum() <= abs(plain[:, 1]).sum()
+
+
+def test_count_overlaps():
+    import numpy as np
+    lo = np.array([[0.0, 0, 0], [0.5, 0, 0]])
+    hi = np.array([[1.0, 1, 1], [1.5, 1, 1]])
+    assert ex.count_overlaps(lo, hi, np.zeros((2, 3))) == 1
+    assert ex.count_overlaps(lo, hi, np.array([[-1.0, 0, 0], [1.0, 0, 0]])) == 0

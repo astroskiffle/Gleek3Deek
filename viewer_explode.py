@@ -27,17 +27,29 @@ def explode_offsets(centres, factor: float, reach: float = EXPLODE_REACH) -> lis
     return [tuple(x) for x in (c - mid) * (float(factor) * reach)]
 
 
-def spread_offsets(lo, hi, offsets, axes=(0, 1, 2), gap: float = 0.0, rounds: int = SPREAD_ROUNDS):
+def count_overlaps(lo, hi, offsets, tol: float = 0.0) -> int:
+    """How many pairs of part boxes still overlap with these offsets."""
+    a, b = np.asarray(lo, float) + offsets, np.asarray(hi, float) + offsets
+    n = len(a)
+    ov = np.ones((n, n), bool)
+    for k in range(3):
+        ov &= (np.minimum(b[:, None, k], b[None, :, k]) - np.maximum(a[:, None, k], a[None, :, k])) > tol
+    return int(np.triu(ov, 1).sum())
+
+
+def spread_offsets(lo, hi, offsets, axes=(0, 1, 2), gap: float = 0.0, rounds: int = SPREAD_ROUNDS, weights=None):
     """Push parts apart until no two of their boxes overlap (or `rounds` are used up).
     `lo`/`hi` are the corners of each part's box, `offsets` how far each is already moved; `axes` the directions it may move
     in. For two overlapping parts the axis that needs the least movement to separate them is used, and each moves half of it
-    (the one with the higher centre goes up). Returns the new offsets as an (n, 3) array."""
+    (the one with the higher centre goes up). `weights` (one per axis) scale what each axis costs when the cheapest is chosen:
+    without them the flattest direction of the model, usually the vertical one, always wins. Returns the new offsets as an (n, 3) array."""
     lo = np.asarray(lo, float)
     hi = np.asarray(hi, float)
     off = np.array(offsets, float)
     n = len(lo)
     if n < 2:
         return off
+    w = np.ones(3) if weights is None else np.asarray(weights, float)
     diag = float(np.linalg.norm(hi.max(axis=0) - lo.min(axis=0))) or 1.0
     tol = diag * 1e-5                                  # boxes that merely touch do not overlap
     for _ in range(rounds):
@@ -56,7 +68,7 @@ def spread_offsets(lo, hi, offsets, axes=(0, 1, 2), gap: float = 0.0, rounds: in
                 ci, cj = (a[i, k] + b[i, k]) / 2.0, (a[j, k] + b[j, k]) / 2.0
                 up = ci > cj or (ci == cj and i > j)              # is i the one that goes up this axis?
                 need = (b[j, k] - a[i, k]) if up else (b[i, k] - a[j, k])
-                if best is None or need < best[0]:
+                if best is None or need * w[k] < best[0] * w[best[1]]:
                     best = (need, k, 1.0 if up else -1.0)
             need, k, s = best
             half = (need + gap) / 2.0
@@ -118,7 +130,11 @@ class ExplodeMixin:
             off, axes = keep, (k,)
         if avoid and 1 < len(lo) <= MAX_SPREAD_PARTS:
             diag = float(np.linalg.norm(hi.max(axis=0) - lo.min(axis=0))) or 1.0
-            off = spread_offsets(lo, hi, off, axes, gap=diag * 0.01)
+            weights = None
+            if style == "radial":                       # cost of an axis relative to the model's size on it, so the model's
+                ext = np.maximum(hi.max(axis=0) - lo.min(axis=0), diag * 1e-3)   # flattest direction (the height of a car) is not favoured
+                weights = 1.0 / ext
+            off = spread_offsets(lo, hi, off, axes, gap=diag * 0.01, weights=weights)
         self._explode_cache = (key, off)
         return off
 

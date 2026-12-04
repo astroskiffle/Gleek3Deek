@@ -14,3 +14,5 @@
 **Big CAD files.** STEP, IGES and BREP files are now read in a separate process, so a large file (a 102 MB IGES takes about 3 minutes) no longer freezes the window, and a damaged file shows an error instead of crashing the app. The converted mesh is kept in a cache capped at 2 GB (oldest-used removed first), so reopening the file takes seconds. Clear it from **View → Clear the CAD conversion cache…**.
 
 **Graphics diagnostics.** The VTK log (`gleek3deek_vtk.log` in your temp folder) now starts with the graphics card the session uses, and the previous session's log is kept as `gleek3deek_vtk.prev.log` instead of being wiped at start-up. When the GPU rejects the environment shader, the message names the card and the log records the model that was open.
+
+**Exploded view.** With "keep parts from overlapping" on, the radial style no longer separates stacked parts almost only vertically: the overlap pass now judges each direction against the model's size along it, so a long, low model (a car) is spread along its length and width as well as up.
