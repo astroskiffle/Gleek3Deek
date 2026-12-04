@@ -492,12 +492,23 @@ def _external_path(uri: str, base: str) -> str:
     return os.path.normpath(os.path.join(base, unquote(uri)))
 
 
-def missing_gltf_images(doc: dict, base: str) -> dict:
-    """{image index: uri} of the glTF images that are separate files (not embedded, not data: uris) that do not exist."""
+def _find_external(uri: str, bases) -> str:
+    """The existing file a glTF uri names, looked for in each folder of `bases` in turn ("" when it is nowhere)."""
+    for b in bases:
+        p = _external_path(uri, b)
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+def missing_gltf_images(doc: dict, base) -> dict:
+    """{image index: uri} of the glTF images that are separate files (not embedded, not data: uris) that do not exist
+    in `base` (a folder, or several to try in turn)."""
+    bases = [base] if isinstance(base, str) else list(base)
     out = {}
     for i, im in enumerate(doc.get("images", [])):
         uri = im.get("uri")
-        if uri and not uri.startswith("data:") and not os.path.isfile(_external_path(uri, base)):
+        if uri and not uri.startswith("data:") and not _find_external(uri, bases):
             out[i] = uri
     return out
 
@@ -531,8 +542,11 @@ def _repair_gltf_textures(path: str, origin: str):
     fail on, and the picture files that do exist are pointed at by their full path. `origin` is the file the person
     chose (`path` may already be a temporary copy made for WebP / compressed files)."""
     doc, bin_at = _gltf_document(path)
-    base = os.path.dirname(origin)
-    missing = missing_gltf_images(doc, base)
+    # `path` can be a temporary copy (WebP / compressed models) whose own pictures sit beside it, while the model's
+    # separate picture files are beside the file the person chose: look in both
+    bases = [os.path.dirname(path), os.path.dirname(origin)]
+    base = bases[-1]
+    missing = missing_gltf_images(doc, bases)
     if not missing:
         return path, None, []
     tmp = tempfile.mkdtemp(prefix="gleek_gltf_")
@@ -544,7 +558,7 @@ def _repair_gltf_textures(path: str, origin: str):
                 im["uri"] = "missing.png"
                 im.pop("mimeType", None)
             elif uri and not uri.startswith("data:"):
-                im["uri"] = _external_path(uri, base)
+                im["uri"] = _find_external(uri, bases)
         dead = {t_i for t_i, t in enumerate(doc.get("textures", []))
                 if t.get("source") in missing or any(isinstance(e, dict) and e.get("source") in missing
                                                      for e in (t.get("extensions") or {}).values())}

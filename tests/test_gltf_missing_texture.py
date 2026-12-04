@@ -86,3 +86,19 @@ def test_vtk_no_longer_crashes_on_a_missing_texture(tmp_path):
     """)
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and "OK" in r.stdout, (r.returncode, r.stdout[-300:], r.stderr[-500:])
+
+
+def test_pictures_beside_a_temporary_copy_are_not_reported_missing(tmp_path):
+    """WebP / compressed GLBs are loaded from a temporary scene.gltf whose pictures (img_0.png ...) sit beside it, not
+    beside the model the person chose. Treating them as missing made SheenWoodLeatherSofa.glb unopenable."""
+    work, origin = tmp_path / "work", tmp_path / "models"
+    work.mkdir()
+    origin.mkdir()
+    make_glb(str(work / "tmp.glb"), "img_0.png")
+    (work / "img_0.png").write_bytes(b"png")
+    out, tmp, missing = formats._repair_gltf_textures(str(work / "tmp.glb"), str(origin / "sofa.glb"))
+    assert missing == [] and tmp is None and out == str(work / "tmp.glb")
+    make_glb(str(origin / "sofa.glb"), "tex/real.png")
+    (origin / "tex").mkdir()
+    (origin / "tex" / "real.png").write_bytes(b"png")
+    assert formats._repair_gltf_textures(str(origin / "sofa.glb"), str(origin / "sofa.glb"))[2] == []
