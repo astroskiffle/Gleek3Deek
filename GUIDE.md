@@ -10,6 +10,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Controls](#controls)
 - **Your library**
   - [Managing files from the gallery](#managing-files-from-the-gallery)
+  - [Copying and moving folders between the two panes](#copying-and-moving-folders-between-the-two-panes)
   - [Renaming folders](#renaming-folders)
   - [Deleting folders](#deleting-folders)
   - [Favourite and recent folders](#favourite-and-recent-folders)
@@ -184,6 +185,10 @@ Select one or several thumbnails (`Ctrl` / `Shift` + click, `Ctrl+A` for all, `C
 - **Thumbnails:** **Refresh thumbnail** (or `F5` with a file selected) throws away the saved picture and renders it again. Right-click empty space, or press `F5` with nothing selected, to refresh every thumbnail in the folder.
 
 **Large STEP files:** thumbnails for `.step` / `.stp` files above 20 MB are skipped (the file shows the generic icon and still opens normally), because the STEP reader holds Python's global lock and would freeze the window while it loads. Set the environment variable `GLEEK_THUMB_CAD_MAX_MB` to change the limit.
+
+## Copying and moving folders between the two panes
+
+With **two folders side by side** (F3) on, right-click a folder tile or row → **Copy to the other pane** or **Move to the other pane**, or select it and press **Ctrl+Alt+Y** (copy) / **Ctrl+Alt+M** (move). The whole folder, with everything in it, goes into the folder the other pane shows. Nothing is overwritten: if the name is taken the folder arrives as "Name (2)". A folder is never put inside itself, and a folder already in the target is left alone; anything skipped is listed afterwards. A move keeps the tags, colours and ratings of the files inside, favourites and thumbnails, and **Undo** (Ctrl+Z) puts the folder back; a copy cannot be undone (delete the copy). Only local drives are supported. The **Copy to…** and **Move to…** dialogs (Ctrl+Shift+Y/M) are still for model files.
 
 ## Renaming folders
 

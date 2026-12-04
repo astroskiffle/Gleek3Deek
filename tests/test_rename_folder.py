@@ -115,6 +115,7 @@ def _stub(tmp_path, lib, settings=None):
                               settings=types.SimpleNamespace(value=lambda k, d=None: st.get(k, d), setValue=lambda k, v: st.__setitem__(k, v)),
                               goto_folder=jumped.append, _request_thumbs=lambda *a: None, _refresh_favourites=lambda: None,
                               _library_saved=lambda: None, _under=main.MainWindow._under, _swap_prefix=main.MainWindow._swap_prefix)
+    s._model_snapshot = lambda f, cap=4000: main.MainWindow._model_snapshot(s, f, cap)
     return s, other, others, jumped, st
 
 
@@ -165,7 +166,7 @@ def test_rename_dialog_checks_the_name(app, tmp_path, monkeypatch):
     s._update_undo_action = lambda: None
     s._refresh_gallery = lambda select="": None
     s.statusBar = lambda: types.SimpleNamespace(showMessage=lambda *a: None)
-    s._apply_folder_rename = lambda a, b: main.MainWindow._apply_folder_rename(s, a, b)
+    s._apply_folder_rename = lambda a, b, mover=os.rename: main.MainWindow._apply_folder_rename(s, a, b, mover)
     monkeypatch.setattr(main, "QMessageBox", _Box)
     answers = iter([("bad:name", True), ("two", True), ("three", True)])
     monkeypatch.setattr(main.QInputDialog, "getText", staticmethod(lambda *a, **k: next(answers)))
@@ -190,7 +191,7 @@ def test_undo_puts_the_old_folder_name_back(app, tmp_path, monkeypatch):
     s._update_undo_action = lambda: None
     s._refresh_gallery = lambda select="": None
     s.statusBar = lambda: types.SimpleNamespace(showMessage=lambda *a: None)
-    s._apply_folder_rename = lambda a, b: main.MainWindow._apply_folder_rename(s, a, b)
+    s._apply_folder_rename = lambda a, b, mover=os.rename: main.MainWindow._apply_folder_rename(s, a, b, mover)
     monkeypatch.setattr(main, "QMessageBox", _Box)
     monkeypatch.setattr(main.QInputDialog, "getText", staticmethod(lambda *a, **k: ("two", True)))
     main.MainWindow._rename_folder(s, str(tmp_path / "one"))

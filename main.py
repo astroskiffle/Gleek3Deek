@@ -44,6 +44,7 @@ import vtkmodules.vtkInteractionStyle  # noqa: F401  (registers styles)
 import vtkmodules.vtkRenderingFreeType  # noqa: F401  (text for the axes gizmo)
 from formats import ALL_EXTS, asset_ext
 import fileops
+import folderops
 from preview import PreviewPane
 from compare import CameraLink, neighbour
 from panels import BatchRenameDialog, TagsDialog, TransferDialog
@@ -856,6 +857,7 @@ class MainWindow(QMainWindow):
         g.favourite_requested.connect(lambda p, add: self._add_favourite(p) if add else self._remove_favourite(p))
         g.rename_requested.connect(self._rename_file)
         g.rename_folder_requested.connect(self._rename_folder)
+        g.other_pane_folders_requested.connect(lambda f, mv, g=g: self._folders_to_other_pane(g, f, mv))
         g.files_dropped.connect(self._files_dropped)
         g.notice.connect(lambda t: self.statusBar().showMessage(t, 8000))
         g.batch_rename_requested.connect(self._batch_rename)
@@ -1144,6 +1146,60 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Those files are already in the other pane's folder", 6000)
             return
         self._run_transfer(files, other.folder, move, self._companions_pref())
+
+    def _folders_to_other_pane(self, g, folders: list, move: bool):
+        """Copy or move folders (with everything in them) into the folder the other pane shows."""
+        if len(self._galleries) < 2 or not self._dual_on():
+            return
+        other = self._galleries[1 - self._galleries.index(g)]
+        if other.virtual or not other.folder or not os.path.isdir(other.folder):
+            self.statusBar().showMessage("The other pane is not showing a normal folder, so there is nowhere to put the folders", 6000)
+            return
+        title = "Move" if move else "Copy"
+        plan = folderops.plan_folder_transfer(folders, other.folder, move, self._folder_protected)
+        done, errors = [], []
+        if plan.items:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                for src, dst in plan.items:
+                    name = os.path.basename(src.rstrip("\\/"))
+                    if move:
+                        err = self._apply_folder_rename(src, dst, folderops.move_folder)
+                        if err:
+                            errors.append(f"{name}: {err}")
+                            continue
+                    else:
+                        snap = self._model_snapshot(src)
+                        try:
+                            folderops.copy_folder(src, dst)
+                        except (OSError, shutil.Error) as e:
+                            errors.append(f"{name}: {e}")
+                            continue
+                        for p, cache, up in snap:                  # a copy is oriented and drawn like the original
+                            new = self._swap_prefix(p, src, dst)
+                            if up == "Z":
+                                ORIENT.set(new, "Z")
+                            self.thumbs.adopt(cache, new)
+                    done.append((src, dst))
+            finally:
+                QApplication.restoreOverrideCursor()
+        if move:
+            for src, dst in done:
+                self._undo.append({"label": f"move of folder {os.path.basename(src.rstrip(chr(92) + '/'))}", "moves": [], "models": [],
+                                   "batch": False, "folder": (src, dst), "moved": True})
+            del self._undo[:-self.MAX_UNDO]
+            self._update_undo_action()
+        self._refresh_gallery()
+        n = len(done)
+        if n:
+            self.statusBar().showMessage(
+                f"{'Moved' if move else 'Copied'} {n} folder{'s' if n != 1 else ''} to {os.path.basename(other.folder.rstrip(chr(92) + '/')) or other.folder}", 8000)
+        else:
+            self.statusBar().showMessage(f"Nothing was {title.lower()}d", 6000)
+        problems = [f"{os.path.basename(p.rstrip(chr(92) + '/'))}: {why}" for p, why in plan.skipped] + errors
+        if problems:
+            QMessageBox.warning(self, title, "Some folders were left alone:\n\n" + "\n".join(problems[:10])
+                                + (f"\n… and {len(problems) - 10} more" if len(problems) > 10 else ""))
 
     def _metadata_changed(self):
         self._library_saved()
@@ -1627,21 +1683,27 @@ class MainWindow(QMainWindow):
         rest = os.path.normpath(path)[len(old):].lstrip("\\/")
         return os.path.join(new, rest) if rest else os.path.normpath(new)
 
-    def _apply_folder_rename(self, src: str, dst: str):
-        """Rename a folder on disk and make everything that remembers its path follow: tags, colours and ratings of the
-        files in it, favourites, Z-up choices, thumbnails, recent lists, the panes. Returns an error text ('' = done)."""
-        if self.library.path and self._under(self.library.path, src):
-            return "The library file is inside this folder, so the folder cannot be renamed from here."
-        moved = []                                         # (old path, old thumbnail, Z-up) of the models inside, before the name changes
-        for root, _dirs, files in os.walk(src):
+    def _model_snapshot(self, folder: str, cap: int = 4000) -> list:
+        """(path, thumbnail file, Z-up) of the models inside a folder, taken before the folder changes."""
+        out = []
+        for root, _dirs, files in os.walk(folder):
             for f in files:
                 if asset_ext(f) in ALL_EXTS:
                     p = os.path.join(root, f)
-                    moved.append((p, self.thumbs._cache_file(p), ORIENT.get(p)))
-            if len(moved) >= 4000:
+                    out.append((p, self.thumbs._cache_file(p), ORIENT.get(p)))
+            if len(out) >= cap:
                 break
+        return out
+
+    def _apply_folder_rename(self, src: str, dst: str, mover=os.rename):
+        """Rename (or move) a folder on disk and make everything that remembers its path follow: tags, colours and ratings
+        of the files in it, favourites, Z-up choices, thumbnails, recent lists, the panes. `mover` does the disk work
+        (a rename by default). Returns an error text ('' = done)."""
+        if self.library.path and self._under(self.library.path, src):
+            return "The library file is inside this folder, so the folder cannot be renamed or moved from here."
+        moved = self._model_snapshot(src)                  # before the name changes
         try:
-            os.rename(src, dst)
+            mover(src, dst)
         except OSError as e:
             return str(e)
         self.library.rename_folder(src, dst)
@@ -1866,7 +1928,7 @@ class MainWindow(QMainWindow):
             if not os.path.isdir(dst) or os.path.exists(src):
                 QMessageBox.warning(self, "Undo", "The folder could not be put back (it was changed or removed since, or the old name is taken).")
                 return
-            err = self._apply_folder_rename(dst, src)
+            err = self._apply_folder_rename(dst, src, folderops.move_folder if entry.get("moved") else os.rename)
             if err:
                 QMessageBox.warning(self, "Undo", f"Could not put the folder back.\n\n{err}")
                 return

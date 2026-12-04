@@ -1,0 +1,181 @@
+"""Copy to / Move to the other pane for folders: the plan, the disk work, the menu and keys, the data that follows."""
+import os
+import shutil
+import types
+
+import pytest
+
+import folderops
+import library as L
+import viewer as viewer_mod
+
+needs_qt = pytest.mark.skipif(viewer_mod._QtBase is object, reason="needs the real Qt")
+
+
+def _tree(tmp_path):
+    (tmp_path / "A" / "inner").mkdir(parents=True)
+    (tmp_path / "A" / "a.obj").write_text("v 0 0 0\n")
+    (tmp_path / "A" / "inner" / "b.txt").write_text("b")
+    (tmp_path / "B").mkdir()
+    return str(tmp_path / "A"), str(tmp_path / "B")
+
+
+def test_plan_rules(tmp_path):
+    a, b = _tree(tmp_path)
+    (tmp_path / "B" / "A").mkdir()                                          # the name is taken at the destination
+    plan = folderops.plan_folder_transfer([a], b, False)
+    assert plan.items == [(a, os.path.join(b, "A (2)"))] and not plan.skipped
+    inner = os.path.join(a, "inner")
+    plan = folderops.plan_folder_transfer([a, inner, b, a], inner, True)
+    reasons = dict(plan.skipped)
+    assert "inside itself" in reasons[a] and "inside itself" in reasons[inner]          # a folder into its own subfolder, or into itself
+    assert (b, os.path.join(inner, "B")) in plan.items and len(plan.items) == 1
+    assert dict(folderops.plan_folder_transfer([a], a, False).skipped)[a].startswith("a folder cannot")       # into itself
+    assert "already" in dict(folderops.plan_folder_transfer([a], str(tmp_path), True).skipped)[a]
+    assert "cannot be moved" in dict(folderops.plan_folder_transfer([a], b, True, protected=lambda p: True).skipped)[a]
+    assert folderops.plan_folder_transfer([str(tmp_path / "nope")], b, False).skipped
+    assert folderops.plan_folder_transfer([a], str(tmp_path / "nodest"), False).skipped
+
+
+def test_copy_and_move_on_disk(tmp_path):
+    a, b = _tree(tmp_path)
+    folderops.copy_folder(a, os.path.join(b, "A"))
+    assert (tmp_path / "B" / "A" / "inner" / "b.txt").exists() and (tmp_path / "A" / "a.obj").exists()
+    with pytest.raises(OSError):
+        folderops.copy_folder(a, os.path.join(b, "A"))                       # never overwrites
+    folderops.move_folder(a, os.path.join(b, "A moved"))
+    assert (tmp_path / "B" / "A moved" / "a.obj").exists() and not (tmp_path / "A").exists()
+
+
+def test_failed_copy_leaves_the_original_and_no_partial_folder(tmp_path, monkeypatch):
+    a, b = _tree(tmp_path)
+
+    def boom(src, dst, symlinks=False):
+        os.makedirs(dst)
+        open(os.path.join(dst, "half"), "w").write("x")
+        raise OSError("disk full")
+    monkeypatch.setattr(shutil, "copytree", boom)
+    with pytest.raises(OSError):
+        folderops.copy_folder(a, os.path.join(b, "A"))
+    assert not (tmp_path / "B" / "A").exists() and (tmp_path / "A" / "a.obj").exists()
+    monkeypatch.setattr(os, "rename", lambda s, d: (_ for _ in ()).throw(OSError("another drive")))
+    with pytest.raises(OSError):
+        folderops.move_folder(a, os.path.join(b, "A"))                        # the cross-drive path also fails cleanly
+    assert not (tmp_path / "B" / "A").exists() and (tmp_path / "A" / "a.obj").exists()
+
+
+@pytest.fixture(scope="module")
+def app():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def _popup_actions(g, pos):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    seen = {}
+
+    def grab():
+        pop = QApplication.activePopupWidget()
+        if pop is None:
+            QTimer.singleShot(50, grab)
+            return
+        seen["acts"] = {x.text().split("\t")[0]: x for x in pop.actions() if x.text()}
+        pop.close()
+    QTimer.singleShot(50, grab)
+    g._context_menu(pos)
+    return seen["acts"]
+
+
+@needs_qt
+@pytest.mark.parametrize("dual", [False, True])
+def test_menu_and_keys_only_in_two_pane_mode(app, tmp_path, dual):
+    import gallery
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "a.obj").write_text("v 0 0 0\n")
+    g = gallery.Gallery()
+    g.resize(500, 400)
+    g.dual = dual
+    g.populate(str(tmp_path))
+    g.show()
+    app.processEvents()
+    sub = os.path.join(str(tmp_path), "sub")
+    got, files = [], []
+    g.other_pane_folders_requested.connect(lambda f, mv: got.append((f, mv)))
+    g.other_pane_requested.connect(lambda f, mv: files.append((f, mv)))
+    it = next(g.item(i) for i in range(g.count()) if g.item(i).data(0x0100)[0] == sub)
+    acts = _popup_actions(g, g.visualItemRect(it).center())
+    assert ("Copy to the other pane" in acts) == dual and ("Move to the other pane" in acts) == dual
+    g.setCurrentItem(it)
+    it.setSelected(True)
+    g._other_key(True)
+    g._other_key(False)
+    if dual:
+        acts["Copy to the other pane"].trigger()
+        assert got == [([sub], True), ([sub], False), ([sub], False)] and files == []
+    else:
+        assert got == [] and files == []
+    g.close()
+
+
+class _Box:
+    texts = []
+
+    @staticmethod
+    def warning(*a):
+        _Box.texts.append(a[2])
+
+
+def _stub(tmp_path, lib, other_folder):
+    import main
+    st = {"recent_folders": [], "fileops/recent": []}
+    active = types.SimpleNamespace(folder=str(tmp_path), virtual="", populate=lambda p: [])
+    other = types.SimpleNamespace(folder=other_folder, virtual="", populate=lambda p: [])
+    msgs = []
+    s = types.SimpleNamespace(
+        library=lib, thumbs=types.SimpleNamespace(_cache_file=lambda p: None, adopt=lambda c, n: None), current_path="",
+        _galleries=[active, other], gallery=active, _undo=[], MAX_UNDO=20, _update_undo_action=lambda: None,
+        settings=types.SimpleNamespace(value=lambda k, d=None: st.get(k, d), setValue=lambda k, v: st.__setitem__(k, v)),
+        goto_folder=lambda p: None, _request_thumbs=lambda *a: None, _refresh_favourites=lambda: None, _library_saved=lambda: None,
+        _refresh_gallery=lambda select="": None, statusBar=lambda: types.SimpleNamespace(showMessage=lambda m, *a: msgs.append(m)),
+        _dual_on=lambda: True, _under=main.MainWindow._under, _swap_prefix=main.MainWindow._swap_prefix,
+        _folder_protected=main.MainWindow._folder_protected, _model_snapshot=lambda f, cap=4000: [])
+    s._apply_folder_rename = lambda a, b, mover=os.rename: main.MainWindow._apply_folder_rename(s, a, b, mover)
+    return s, active, msgs
+
+
+@needs_qt
+def test_move_to_the_other_pane_keeps_data_and_can_be_undone(app, tmp_path, monkeypatch):
+    import main
+    a, b = _tree(tmp_path)
+    lib = L.Library(str(tmp_path / L.LIB_NAME))
+    lib.set_rating([os.path.join(a, "a.obj")], 4)
+    s, active, msgs = _stub(tmp_path, lib, b)
+    monkeypatch.setattr(main, "QMessageBox", _Box)
+    main.MainWindow._folders_to_other_pane(s, active, [a], True)
+    assert (tmp_path / "B" / "A" / "a.obj").exists() and not (tmp_path / "A").exists()
+    assert lib.get(str(tmp_path / "B" / "A" / "a.obj"))["rating"] == 4
+    assert s._undo[-1]["folder"] == (a, str(tmp_path / "B" / "A")) and s._undo[-1]["moved"]
+    assert any("Moved 1 folder" in m for m in msgs)
+    s._refresh_gallery = lambda select="": None
+    main.MainWindow._undo_last(s)
+    assert (tmp_path / "A" / "a.obj").exists() and not (tmp_path / "B" / "A").exists()
+    assert lib.get(os.path.join(a, "a.obj"))["rating"] == 4
+
+
+@needs_qt
+def test_copy_to_the_other_pane_and_the_refusals(app, tmp_path, monkeypatch):
+    import main
+    a, b = _tree(tmp_path)
+    lib = L.Library(str(tmp_path / L.LIB_NAME))
+    s, active, msgs = _stub(tmp_path, lib, b)
+    monkeypatch.setattr(main, "QMessageBox", _Box)
+    main.MainWindow._folders_to_other_pane(s, active, [a], False)
+    assert (tmp_path / "A" / "a.obj").exists() and (tmp_path / "B" / "A" / "inner" / "b.txt").exists() and s._undo == []
+    _Box.texts = []
+    main.MainWindow._folders_to_other_pane(s, active, [b], False)       # B is the other pane's own folder
+    assert _Box.texts and "inside itself" in _Box.texts[0]
+    s._galleries[1].folder = ""                                          # the other pane shows nothing usable
+    main.MainWindow._folders_to_other_pane(s, active, [a], False)
+    assert "nowhere" in msgs[-1]

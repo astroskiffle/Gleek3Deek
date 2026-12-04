@@ -738,6 +738,7 @@ class Gallery(QListWidget):
     current_changed = Signal(str)      # the file under the cursor changed ("" = none or a folder)
     counts = Signal(int, int)          # models shown, models total
     rename_requested = Signal(str)
+    other_pane_folders_requested = Signal(list, bool)   # folders, move (True) or copy (False) to the other pane's folder
     rename_folder_requested = Signal(str)         # a folder tile / row: rename it (the main window asks for the name)
     batch_rename_requested = Signal(list)
     compare_requested = Signal(list)
@@ -1318,9 +1319,19 @@ class Gallery(QListWidget):
         self.activated.emit()
 
     def _other_key(self, move: bool):
+        if not self.dual:
+            return
         paths = self.selected_files()
-        if self.dual and paths:
+        if paths:
             self.other_pane_requested.emit(paths, move)
+        folders = self.selected_folders()
+        if not folders and not paths:
+            item = self.currentItem()
+            ud = item.data(Qt.UserRole) if item is not None else None
+            if ud and ud[1]:
+                folders = [ud[0]]
+        if folders:
+            self.other_pane_folders_requested.emit(folders, move)
 
     def _compare_key(self):
         paths = self.selected_files()
@@ -1443,6 +1454,11 @@ class Gallery(QListWidget):
                 menu.addSeparator()
                 ren_f = menu.addAction("Rename folder…\tF2", lambda _=False, p=path: self.rename_folder_requested.emit(p))
                 ren_f.setEnabled(len(folders) == 1)
+                if self.dual:
+                    menu.addAction("Copy to the other pane\tCtrl+Alt+Y",
+                                   lambda _=False, f=folders: self.other_pane_folders_requested.emit(f, False))
+                    menu.addAction("Move to the other pane\tCtrl+Alt+M",
+                                   lambda _=False, f=folders: self.other_pane_folders_requested.emit(f, True))
                 menu.addAction("Delete folder…\tDel" if len(folders) == 1 else f"Delete {len(folders)} folders…\tDel",
                                lambda _=False, f=folders: self.delete_folders_requested.emit(f))
             if not is_dir and self.library is not None:
