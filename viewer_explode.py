@@ -136,7 +136,8 @@ class ExplodeMixin:
         return str(self.settings.value("explode_avoid", "true")).lower() in ("1", "true")
 
     def _explode_split_mode(self) -> str:
-        s = str(self.settings.value("explode_split", "auto"))
+        """'auto' until the person ticks or unticks the box for the open model; then 'on' or 'off' (not remembered for the next model)."""
+        s = getattr(self, "_explode_split_choice", "auto")
         return s if s in ("auto", "on", "off") else "auto"
 
     def _explode_splitting(self) -> bool:
@@ -154,7 +155,7 @@ class ExplodeMixin:
         self.set_explode(self.explode)
 
     def set_explode_split(self, mode: str):
-        self.settings.setValue("explode_split", mode if mode in ("auto", "on", "off") else "auto")
+        self._explode_split_choice = mode if mode in ("auto", "on", "off") else "auto"
         self._explode_cache = None
         self.set_explode(self.explode)
 

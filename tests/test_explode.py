@@ -220,3 +220,48 @@ def test_one_mesh_of_separate_pieces_explodes_and_returns(monkeypatch):
         assert np.allclose(ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData()), before)
     finally:
         v.close()
+
+
+@needs_qt
+def test_split_choice_is_per_model_and_styles_keep_to_their_axis():
+    """The split box has two states (what it shows is what happens); a choice applies to the open model only; and with the
+    split on, Along X / Y / Z still move pieces only along their own axis."""
+    pytest.importorskip("PySide6")
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+    from vtkmodules.vtkFiltersCore import vtkAppendPolyData
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    from vtkmodules.util import numpy_support as ns
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+
+    def model():
+        ap = vtkAppendPolyData()
+        for c in ((-4, -3, 0), (0, 0, 0), (4, 3, 5)):
+            s = vtkCubeSource(); s.SetCenter(*c); s.Update()
+            ap.AddInputData(s.GetOutput())
+        ap.Update()
+        m = vtkPolyDataMapper(); m.SetInputData(ap.GetOutput())
+        a = vtkActor(); a.SetMapper(m)
+        return [a]
+    try:
+        v.show(); v.resize(300, 200)
+        app.processEvents()
+        v.show_model(model(), "m1", "")
+        assert v._explode_splitting()                              # automatic: few parts
+        v.set_explode_split("off")
+        assert not v._explode_splitting()
+        v.show_model(model(), "m2", "")
+        assert v._explode_splitting()                              # the next model starts automatic again
+        orig = ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData()).copy()
+        for style, axis in (("x", 0), ("y", 1), ("z", 2)):
+            v.set_explode_style(style)
+            v.set_explode(1.0)
+            now = ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData())
+            d = np.abs(now - orig).max(axis=0)
+            assert d[axis] > 1 and all(d[k] < 1e-6 for k in range(3) if k != axis), (style, d)
+            v.set_explode(0.0)
+            assert np.allclose(ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData()), orig)
+    finally:
+        v.close()

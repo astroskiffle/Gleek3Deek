@@ -348,6 +348,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
             self.renderer.RemoveActor(a)
         self.actors = []
         self.explode = 0.0
+        self._explode_split_choice = "auto"          # the split-into-pieces box starts automatic for every model
         self._explode_cache = None
         self.overlay.hide()
         self._remove_shadow()
