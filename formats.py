@@ -1334,6 +1334,15 @@ def _orm_from_sources(src: dict, cache: dict):
     return orm
 
 
+def _material_reflectivity(mat):
+    """FBX ReflectionFactor (Assimp REFLECTIVITY): an exporter writes the glTF metallicFactor here, or None when absent."""
+    try:
+        v = float(mat.get("REFLECTIVITY"))
+        return min(max(v, 0.0), 1.0) if v == v else None
+    except Exception:
+        return None
+
+
 def _material_emissive_color(mat):
     """The material's emissive colour when it is not black, else None."""
     try:
@@ -1471,6 +1480,7 @@ def _assimp_py_meshes(path: str) -> list:
                     "opacity": _material_opacity(mat) if mat is not None else 1.0,
                     "shininess": (mat.get("SHININESS") if mat is not None and hasattr(mat, "get") else None),
                     "pbr_src": pbr_map_sources(mat, mdir) if mat is not None else None,
+                    "reflectivity": _material_reflectivity(mat) if mat is not None else None,
                     "texture": _material_texture(mat, mdir) if (mat is not None and has_uv) else None,
                     "emissive_color": _material_emissive_color(mat) if mat is not None else None,
                     "ao": (_material_texture(mat, mdir, ASSIMP_AO_TYPES) if (mat is not None and has_uv) else None),
@@ -1531,8 +1541,12 @@ def _assimp_pbr(a, info, cache):
     try:
         src = info.get("pbr_src") or {}
         orm = _orm_from_sources(src, cache) if any(src.values()) else None
+        refl = info.get("reflectivity")
+        if orm is not None and refl is not None and refl < 1.0 and (src.get("metal") or src.get("mr")):
+            orm = orm.copy()                       # glTF: metallicFactor multiplies the map's metallic channel
+            orm[:, :, 2] = np.rint(orm[:, :, 2].astype(np.float32) * refl).astype(np.uint8)
         if orm is not None:
-            key = ("orm", src.get("mr") or (src.get("rough"), src.get("metal")))
+            key = ("orm", src.get("mr") or (src.get("rough"), src.get("metal")), refl)
             if key not in cache:
                 cache[key] = _rows_to_texture(orm)
             a.GetProperty().SetTexture("materialTex", cache[key])

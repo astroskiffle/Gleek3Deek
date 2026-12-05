@@ -79,3 +79,29 @@ def test_triangle_mesh_owns_its_index_arrays():
     junk = [np.full(1000, 7**15, np.int64) for _ in range(50)]               # reuse the freed memory
     idx = numpy_support.vtk_to_numpy(mesh.GetPolys().GetConnectivityArray())
     assert idx.tolist() == [0, 1, 2, 0, 2, 3] and junk
+
+
+def test_fbx_reflectivity_scales_the_metallic_channel():
+    import numpy as np
+    import formats
+    if not hasattr(formats, "_material_reflectivity"):
+        return
+    assert formats._material_reflectivity({"REFLECTIVITY": 0.0}) == 0.0
+    assert formats._material_reflectivity({}) is None
+    orm = np.full((2, 2, 3), 200, np.uint8)
+    src = {"mr": "x", "rough": None, "metal": None}
+    class A:
+        pass
+    class P:
+        def SetTexture(self, *a): pass
+    class Act:
+        def GetProperty(self): return P()
+    a = Act()
+    orig = formats._orm_from_sources
+    formats._orm_from_sources = lambda s, c: orm
+    try:
+        formats._rows_to_texture = getattr(formats, "_rows_to_texture", None) or (lambda x: x)
+        formats._assimp_pbr(a, {"pbr_src": src, "reflectivity": 0.0}, {})
+    finally:
+        formats._orm_from_sources = orig
+    assert a._pbr[0] == 0.0 and abs(a._pbr[1] - 200 / 255) < 0.01
