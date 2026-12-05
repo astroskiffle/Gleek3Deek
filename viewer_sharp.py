@@ -18,8 +18,16 @@ SYNC_FACES = 150_000        # a model with fewer new faces than this is outlined
 SLICE_SECONDS = 0.04     # a big model is outlined a few parts at a time, this long between visits to the event loop
 
 
+# Hidden-line removal. The lines are separate actors drawn over the surfaces, so they need a nudge towards the camera to win the
+# depth test where they lie on a surface. A fixed polygon offset cannot do that fairly: its size in the world depends on the
+# depth buffer's precision and the near/far planes, and a big one (the old -66000) lets lines show through the whole model. This
+# nudge is a distance in the world: BIAS_FRACTION of the model's size, along the line of sight. In clip space that is a change of
+# z by K / w, where K comes from the clipping range (see _sharp_bias_update).
+BIAS_FRACTION = 0.003
+BIAS_VERTEX_LINE = "gl_Position.z += gkSharpK / gl_Position.w;\n"
+FALLBACK_OFFSET = (-1.0, -100.0)                     # polygon offset used if the graphics card refuses the shader
 FADE_VERTEX_DEC = "//VTK::PositionVC::Dec\nout float gkSharpW;\n"
-FADE_VERTEX_IMPL = "//VTK::PositionVC::Impl\ngkSharpW = gl_Position.w;\n"
+FADE_VERTEX_LINE = "gkSharpW = gl_Position.w;\n"
 FADE_FRAG_DEC = "//VTK::Light::Dec\nin float gkSharpW;\n"
 # Distance from the camera: for a perspective view the clip-space w is exactly that; for an orthographic one it is rebuilt from the
 # depth and the clipping range. The line is darkened from nothing at the nearest point of the model to `uK` at the farthest.
@@ -40,6 +48,7 @@ class SharpMixin:
         self._sharp_cache: dict = {}                      # id(actor) -> ((mesh id, points, faces, angle), outline)
         self._sharp_gen = 0
         self._sharp_fade_broken = False
+        self._sharp_bias_broken = False
         self._sharp_cam_hooked = None
         self._sharp_pending = None
         self._sharp_poll = QTimer(self)
@@ -151,20 +160,28 @@ class SharpMixin:
             p.SetColor(*rgb)
             p.SetLineWidth(1.6)
             m = la.GetMapper()
-            m.SetResolveCoincidentTopologyToPolygonOffset()
-            m.SetRelativeCoincidentTopologyLineOffsetParameters(-1.0, -66000.0)
             la.UseBoundsOff()
-            if fade:
+            bias = not self._sharp_bias_broken
+            if bias:
+                m.SetResolveCoincidentTopologyToOff()
+            else:
+                m.SetResolveCoincidentTopologyToPolygonOffset()
+                m.SetRelativeCoincidentTopologyLineOffsetParameters(*FALLBACK_OFFSET)
+            if bias or fade:
                 sp = la.GetShaderProperty()
-                sp.AddVertexShaderReplacement("//VTK::PositionVC::Dec", True, FADE_VERTEX_DEC, False)
-                sp.AddVertexShaderReplacement("//VTK::PositionVC::Impl", True, FADE_VERTEX_IMPL, False)
-                sp.AddFragmentShaderReplacement("//VTK::Light::Dec", True, FADE_FRAG_DEC, False)
-                sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, FADE_FRAG_IMPL, False)
+                sp.AddVertexShaderReplacement("//VTK::PositionVC::Impl", True, "//VTK::PositionVC::Impl\n"
+                                              + (BIAS_VERTEX_LINE if bias else "") + (FADE_VERTEX_LINE if fade else ""), False)
+                if bias:
+                    sp.GetVertexCustomUniforms().SetUniformf("gkSharpK", 0.0)
+                if fade:
+                    sp.AddVertexShaderReplacement("//VTK::PositionVC::Dec", True, FADE_VERTEX_DEC, False)
+                    sp.AddFragmentShaderReplacement("//VTK::Light::Dec", True, FADE_FRAG_DEC, False)
+                    sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, FADE_FRAG_IMPL, False)
             self.renderer.AddActor(la)
             self._sharp_actors.append(la)
-        if fade and self._sharp_actors:
+        if self._sharp_actors:
             self._sharp_hook_camera()
-            self._sharp_fade_update()
+            self._sharp_cam_update()
 
     def _sharp_build_async(self, have, todo, angle):
         """A big model: outline it a few parts at a time between visits to the event loop, so the window keeps answering.
@@ -204,7 +221,28 @@ class SharpMixin:
     def _sharp_hook_camera(self):
         if getattr(self, "_sharp_cam_hooked", None) is None:
             self._sharp_cam_hooked = self.renderer.GetActiveCamera()
-            self._sharp_cam_hooked.AddObserver("ModifiedEvent", lambda *a: self._sharp_fade_update())
+            self._sharp_cam_hooked.AddObserver("ModifiedEvent", lambda *a: self._sharp_cam_update())
+
+    def _sharp_cam_update(self):
+        self._sharp_bias_update()
+        self._sharp_fade_update()
+
+    def _sharp_bias_update(self):
+        """Tell the lines' shader how far (in clip-space depth) the nudge towards the camera is for this view. Cheap: one number."""
+        if not self._sharp_actors or self._sharp_bias_broken or not self.actors:
+            return
+        try:
+            cam = self.renderer.GetActiveCamera()
+            lo, hi = self._model_bounds()
+            delta = float(np.linalg.norm(np.asarray(hi, float) - np.asarray(lo, float))) * BIAS_FRACTION
+            near, far = cam.GetClippingRange()
+            span = max(far - near, 1e-12)
+            k = -2.0 * delta / span if cam.GetParallelProjection() else delta * (-2.0 * far * near / span)
+            self._sharp_bias_k = k                          # (the uniforms cannot be read back from Python)
+            for la in self._sharp_actors:
+                la.GetShaderProperty().GetVertexCustomUniforms().SetUniformf("gkSharpK", float(k))
+        except Exception:
+            pass
 
     def _sharp_fade_update(self):
         """Hand the shader the nearest and farthest distance of the model from the camera (and the strength). Cheap: a few numbers,
@@ -235,14 +273,22 @@ class SharpMixin:
             pass
 
     def _sharp_render(self):
-        """Render; if the GPU refuses the fade shader, go back to flat lines for good (this session)."""
-        pos = _log_size()
-        self.rw.Render()
-        if self._sharp_actors and self.sharp_fade() and not getattr(self, "_sharp_fade_broken", False) \
-                and _shader_error_since(pos):
-            self._sharp_fade_broken = True
-            self.message.emit("This graphics card refused the distance fade; the sharp edges are drawn flat")
-            self.sharp_update()
+        """Render; if the graphics card refuses a line shader, drop that feature (this session): the distance fade first (flat
+        lines), then the hidden-line nudge (a plain polygon offset)."""
+        for _ in range(3):
+            pos = _log_size()
+            self.rw.Render()
+            if not self._sharp_actors or not _shader_error_since(pos):
+                break
+            if self.sharp_fade() and not self._sharp_fade_broken:
+                self._sharp_fade_broken = True
+                self.message.emit("This graphics card refused the distance fade; the sharp edges are drawn flat")
+            elif not self._sharp_bias_broken:
+                self._sharp_bias_broken = True
+                self.message.emit("This graphics card refused the hidden-line shader; the sharp edges use a plain depth offset")
+            else:
+                break
+            self.sharp_update(render=False)
 
     def set_sharp_fade(self, on: bool):
         self.settings.setValue("sharp_fade", "true" if on else "false")

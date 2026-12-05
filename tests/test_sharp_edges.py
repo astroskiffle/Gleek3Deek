@@ -2,6 +2,7 @@
 import pytest
 
 import viewer as viewer_mod
+import viewer_sharp
 
 needs_qt = pytest.mark.skipif(viewer_mod._QtBase is object, reason="needs the real Qt")
 
@@ -156,7 +157,7 @@ def test_distance_fade_compiles_and_follows_the_camera():
         v.show_model([_cube_actor()], "c", "")
         v.set_sharp(True)
         la = v._sharp_actors[0]
-        assert la.GetShaderProperty().GetNumberOfShaderReplacements() == 0          # off: plain lines, no custom shader
+        assert la.GetShaderProperty().GetNumberOfShaderReplacements() == 1          # fade off: only the hidden-line nudge
         v.set_sharp_fade(True)
         la = v._sharp_actors[0]
         assert la.GetShaderProperty().GetNumberOfShaderReplacements() == 4
@@ -171,7 +172,39 @@ def test_distance_fade_compiles_and_follows_the_camera():
         v.renderer.GetActiveCamera().Dolly(2.0)                                              # move closer: distances shrink
         assert v._sharp_fade_vals["uD0"] < before
         v.set_sharp_fade(False)
-        assert v._sharp_actors[0].GetShaderProperty().GetNumberOfShaderReplacements() == 0
+        assert v._sharp_actors[0].GetShaderProperty().GetNumberOfShaderReplacements() == 1
     finally:
         v.settings.setValue("sharp_fade", "false")
+        v.close()
+
+
+def test_hidden_line_nudge_is_a_world_distance_that_follows_the_view():
+    import viewer as viewer_mod
+    if viewer_mod._QtBase is object:
+        pytest.skip("needs the real Qt")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.settings.setValue("sharp_fade", "false")
+        v.show_model([_cube_actor()], "c", "")
+        v.set_sharp(True)
+        la = v._sharp_actors[0]
+        assert "gkSharpK" in la.GetShaderProperty().GetVertexCustomUniforms().GetDeclarations()
+        v.rw.Render()
+        assert not v._sharp_bias_broken                                   # the shader built
+        k = v._sharp_bias_k
+        assert k < 0                                                      # towards the camera = smaller depth
+        near, far = v.renderer.GetActiveCamera().GetClippingRange()
+        lo, hi = v._model_bounds()
+        import numpy as np
+        delta = float(np.linalg.norm(np.asarray(hi) - np.asarray(lo))) * viewer_sharp.BIAS_FRACTION
+        assert k == pytest.approx(delta * (-2.0 * far * near / (far - near)), rel=1e-6)
+        # a graphics card that refuses the shader: plain polygon offset instead, no custom shader
+        v._sharp_bias_broken = True
+        v.sharp_update(render=False)
+        assert v._sharp_actors[0].GetShaderProperty().GetNumberOfShaderReplacements() == 0
+    finally:
+        v._sharp_bias_broken = False
         v.close()
