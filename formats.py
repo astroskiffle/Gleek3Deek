@@ -637,6 +637,7 @@ def _glb_compat(path: str):
 # ---------------------------------------------------------------------------
 NATIVE = {".stl", ".ply", ".obj", ".gltf", ".glb", ".wrl", ".vrml"}
 VRML = {".wrl", ".vrml"}
+USD = {".usd", ".usda", ".usdc", ".usdz"}        # read by usd_reader.py (needs pip install usd-core); Assimp has no USD reader
 
 
 CAD = {".step", ".stp", ".iges", ".igs", ".brep", ".brp"}
@@ -1119,6 +1120,104 @@ def _vrml_actors(path: str) -> list:
     return out
 
 
+def _usd_polydata(part) -> vtkPolyData:
+    """One part from usd_reader as triangles with normals (the file's own, else smooth where gentle), texture coordinates and colours."""
+    from vtkmodules.util import numpy_support as ns
+    pts = np.ascontiguousarray(part["points"], dtype=np.float32)
+    tris = np.ascontiguousarray(part["tris"], dtype=np.int64)
+    pd = vtkPolyData()
+    vp = vtkPoints()
+    vp.SetData(ns.numpy_to_vtk(pts, deep=True))
+    pd.SetPoints(vp)
+    ca = vtkCellArray()
+    ca.SetData(ns.numpy_to_vtkIdTypeArray(np.arange(0, 3 * len(tris) + 1, 3, dtype=np.int64), deep=True),
+               ns.numpy_to_vtkIdTypeArray(tris.reshape(-1), deep=True))
+    pd.SetPolys(ca)
+    if part["uv"] is not None:
+        tc = ns.numpy_to_vtk(np.ascontiguousarray(part["uv"], dtype=np.float32), deep=True)
+        tc.SetName("TCoords")
+        pd.GetPointData().SetTCoords(tc)
+    if part["colors"] is not None:
+        rgb = ns.numpy_to_vtk(np.ascontiguousarray(part["colors"], dtype=np.uint8), deep=True)
+        rgb.SetName("Colors")
+        pd.GetPointData().SetScalars(rgb)
+    if part["normals"] is not None:
+        nn = ns.numpy_to_vtk(np.ascontiguousarray(part["normals"], dtype=np.float32), deep=True)
+        nn.SetName("Normals")
+        pd.GetPointData().SetNormals(nn)
+        return pd
+    nf = vtkPolyDataNormals()
+    nf.SetInputData(pd)
+    nf.SetFeatureAngle(40.0)
+    nf.SplittingOn()
+    nf.ConsistencyOff()
+    nf.AutoOrientNormalsOff()
+    nf.Update()
+    out = vtkPolyData()
+    out.ShallowCopy(nf.GetOutput())
+    return out
+
+
+def _usd_actors(path: str) -> list:
+    """The meshes of a USD / USDA / USDC / USDZ file as actors, placed as the file places them (see usd_reader.py)."""
+    import usd_reader
+    td = tempfile.mkdtemp(prefix="gleek_usd_")
+    try:
+        try:
+            parts = usd_reader.read(path, td)
+        except usd_reader.UsdError as e:
+            raise LoadError(str(e))
+        out, tex_cache = [], {}
+        for part in parts:
+            ds = _usd_polydata(part)
+            if ds.GetNumberOfPoints() == 0:
+                continue
+            m = vtkPolyDataMapper()
+            m.SetInputData(ds)
+            a = vtkActor()
+            a.SetMapper(m)
+            p = a.GetProperty()
+            p.SetColor(*(part["color"] or (0.78, 0.82, 0.88)))
+            p.SetSpecular(0.25)
+            p.SetSpecularPower(30)
+            p.SetOpacity(part["opacity"])
+            tf = part["texture"]
+            if tf and part["uv"] is not None:
+                if tf not in tex_cache:
+                    try:
+                        tex_cache[tf] = _make_texture(tf)
+                    except Exception:
+                        tex_cache[tf] = None
+                if tex_cache[tf] is not None:
+                    a.SetTexture(tex_cache[tf])
+                    p.SetColor(1.0, 1.0, 1.0)
+                    m.ScalarVisibilityOff()
+            if a.GetTexture() is None and not _apply_color_mode(m, ds):
+                m.ScalarVisibilityOff()
+            a._name = part["name"]
+            a._path = part["path"]
+            a._faces = part["faces"]
+            a._verts = ds.GetNumberOfPoints()
+            _phongify(a)
+            out.append(a)
+        if not out:
+            raise LoadError("The USD file holds no meshes Gleek3Deek can draw.")
+        return out
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _load_usd_mesh(path: str) -> vtkPolyData:
+    """All the meshes of a USD file merged into one."""
+    app = vtkAppendPolyData()
+    for a in _usd_actors(path):
+        ds = _mapper_data(a.GetMapper())
+        if isinstance(ds, vtkPolyData):
+            app.AddInputData(ds)
+    app.Update()
+    return app.GetOutput()
+
+
 def _load_vrml_mesh(path: str) -> vtkPolyData:
     """All the shapes of a VRML file merged into one mesh, each placed where the file puts it."""
     acts = _vrml_actors(path)
@@ -1573,6 +1672,8 @@ def load_any(path: str) -> vtkPolyData:
         pd = _load_step(path)
     elif ext in VRML:
         pd = _load_vrml_mesh(path)
+    elif ext in USD:
+        pd = _load_usd_mesh(path)
     elif ext in ASSIMP:
         pd = _load_assimp(path)
     elif ext in BLENDER:
@@ -2704,7 +2805,14 @@ def _load_scene(path: str) -> list:
                     return actors
             except Exception:
                 pass                              # load_any reports the detailed error
-        if ext in ASSIMP:
+        if ext in USD:
+            try:
+                actors = _usd_actors(p)
+                if actors:
+                    return actors
+            except Exception:
+                pass                              # load_any reports the detailed error
+        elif ext in ASSIMP:
             try:
                 actors = _assimp_actors(p)
                 if actors:

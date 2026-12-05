@@ -1,0 +1,124 @@
+"""USD / USDZ reading (usd_reader.py). The pure-numpy helpers run everywhere; the file tests need `pip install usd-core`."""
+import sys
+
+import numpy as np
+import pytest
+
+import formats
+import usd_reader
+
+try:
+    import pxr  # noqa: F401
+    HAVE_PXR = True
+except ImportError:
+    HAVE_PXR = False
+
+needs_usd = pytest.mark.skipif(not HAVE_PXR, reason="needs usd-core (pip install usd-core)")
+needs_vtk = pytest.mark.skipif(not hasattr(formats, "vtkPolyDataNormals") or formats.vtkPolyData.__module__ == "builtins",
+                               reason="needs the real VTK")
+
+
+def test_tri_fan_cuts_polygons_and_skips_degenerate_ones():
+    tris, face = usd_reader._tri_fan([4, 3, 2, 5], 14)
+    assert tris.tolist() == [[0, 1, 2], [0, 2, 3], [4, 5, 6], [9, 10, 11], [9, 11, 12], [9, 12, 13]]
+    assert face.tolist() == [0, 0, 1, 3, 3, 3]
+
+
+def test_per_corner_spreads_every_interpolation():
+    idx = np.array([0, 1, 2, 0, 2, 3])
+    counts = np.array([3, 3])
+    vals = np.array([[0.0], [1.0], [2.0], [3.0]])
+    assert usd_reader._per_corner(vals, "vertex", idx, counts, 6, 4).ravel().tolist() == [0, 1, 2, 0, 2, 3]
+    assert usd_reader._per_corner(np.array([[5.0], [6.0]]), "uniform", idx, counts, 6, 4).ravel().tolist() == [5, 5, 5, 6, 6, 6]
+    assert usd_reader._per_corner(np.array([[7.0]]), "constant", idx, counts, 6, 4).ravel().tolist() == [7] * 6
+    fv = np.arange(6.0).reshape(6, 1)
+    assert usd_reader._per_corner(fv, "faceVarying", idx, counts, 6, 4).ravel().tolist() == list(range(6))
+
+
+def test_missing_usd_core_gives_the_install_hint(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "pxr", None)                      # makes `from pxr import ...` fail
+    p = tmp_path / "a.usda"
+    p.write_text("#usda 1.0\n")
+    with pytest.raises(formats.LoadError, match="usd-core"):
+        formats._usd_actors(str(p))
+
+
+def _write_scene(tmp_path, up="Y", extra=None):
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdUtils
+    from PIL import Image
+    Image.fromarray((np.random.RandomState(1).rand(8, 8, 3) * 255).astype("uint8")).save(tmp_path / "tex.png")
+    st = Usd.Stage.CreateNew(str(tmp_path / "scene.usda"))
+    UsdGeom.SetStageUpAxis(st, UsdGeom.Tokens.z if up == "Z" else UsdGeom.Tokens.y)
+    root = UsdGeom.Xform.Define(st, "/Root")
+    st.SetDefaultPrim(root.GetPrim())
+    mat = UsdShade.Material.Define(st, "/Root/Mat")
+    sh = UsdShade.Shader.Define(st, "/Root/Mat/Surf")
+    sh.CreateIdAttr("UsdPreviewSurface")
+    tx = UsdShade.Shader.Define(st, "/Root/Mat/Tex")
+    tx.CreateIdAttr("UsdUVTexture")
+    tx.CreateInput("file", Sdf.ValueTypeNames.Asset).Set("tex.png")
+    tx.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    sh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(tx.GetOutput("rgb"))
+    mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface")
+
+    def cube(path, at, color=None, material=None, visible=True):
+        x = UsdGeom.Xform.Define(st, path)
+        x.AddTranslateOp().Set(Gf.Vec3d(*at))
+        m = UsdGeom.Mesh.Define(st, path + "/Mesh")
+        m.CreatePointsAttr([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)])
+        m.CreateFaceVertexCountsAttr([4] * 6)
+        m.CreateFaceVertexIndicesAttr([0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 2, 3, 7, 6, 1, 2, 6, 5, 0, 4, 7, 3])
+        if color:
+            m.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+        UsdGeom.PrimvarsAPI(m).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                             UsdGeom.Tokens.faceVarying).Set([(0, 0), (1, 0), (1, 1), (0, 1)] * 6)
+        if material:
+            UsdShade.MaterialBindingAPI.Apply(m.GetPrim()).Bind(material)
+        if not visible:
+            UsdGeom.Imageable(m).MakeInvisible()
+    cube("/Root/Red", (0, 0, 0), color=(1, 0, 0))
+    cube("/Root/Tex", (4, 0, 0), material=mat)
+    cube("/Root/Hidden", (8, 0, 0), visible=False)
+    st.GetRootLayer().Save()
+    UsdUtils.CreateNewUsdzPackage(str(tmp_path / "scene.usda"), str(tmp_path / "scene.usdz"))
+    return tmp_path / "scene.usda", tmp_path / "scene.usdz"
+
+
+@needs_usd
+@needs_vtk
+@pytest.mark.parametrize("which", [0, 1])
+def test_usd_and_usdz_parts_places_colours_and_textures(tmp_path, which):
+    path = _write_scene(tmp_path)[which]
+    acts = formats._usd_actors(str(path))
+    assert [a._name for a in acts] == ["Red", "Tex"]                    # the hidden mesh is left out; /Red/Mesh is called Red
+    assert acts[0]._path == ["Root", "Red"] and acts[0]._faces == 6
+    assert acts[0].GetBounds()[:2] == pytest.approx((-1, 1)) and acts[1].GetBounds()[:2] == pytest.approx((3, 5))
+    assert acts[0].GetTexture() is None and acts[0].GetMapper().GetInput().GetPointData().GetScalars() is not None
+    assert acts[1].GetTexture() is not None                              # taken out of the .usdz package when needed
+    merged = formats.load_any(str(path))
+    assert merged.GetNumberOfPolys() == 24
+
+
+@needs_usd
+@needs_vtk
+def test_z_up_stage_is_turned_to_y_up(tmp_path):
+    from pxr import Gf, Usd, UsdGeom
+    p, _z = _write_scene(tmp_path, up="Z")
+    st = Usd.Stage.Open(str(p))
+    UsdGeom.Xformable(st.GetPrimAtPath("/Root/Red")).ClearXformOpOrder()
+    UsdGeom.Xformable(st.GetPrimAtPath("/Root/Red")).AddTranslateOp().Set(Gf.Vec3d(0, 0, 10))     # 10 units up in a Z-up scene
+    st.GetRootLayer().Save()
+    red = formats._usd_actors(str(p))[0]
+    b = red.GetBounds()
+    assert (b[2] + b[3]) / 2 == pytest.approx(10)                        # and up is Y here
+
+
+@needs_usd
+@needs_vtk
+def test_usd_without_meshes_says_so(tmp_path):
+    from pxr import Usd, UsdGeom
+    st = Usd.Stage.CreateNew(str(tmp_path / "empty.usda"))
+    UsdGeom.Xform.Define(st, "/A")
+    st.GetRootLayer().Save()
+    with pytest.raises(formats.LoadError, match="no meshes"):
+        formats._usd_actors(str(tmp_path / "empty.usda"))
