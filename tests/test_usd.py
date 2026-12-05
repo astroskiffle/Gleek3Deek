@@ -230,3 +230,63 @@ def test_omnipbr_colour_and_opacity(tmp_path):
     (part,) = usd_reader.read(str(p), str(tmp_path))
     assert part["color"] == pytest.approx((0.5, 0.25, 1.0))
     assert part["opacity"] == pytest.approx(0.5)
+
+
+_SHAPES_USDA = '''#usda 1.0
+def Xform "w"
+{
+    def Cube "c"
+    {
+        double size = 4
+        double3 xformOp:translate = (10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def Sphere "s"
+    {
+        double radius = 3
+    }
+    def Cylinder "y"
+    {
+        double radius = 1
+        double height = 10
+        uniform token axis = "X"
+    }
+    def Capsule "k"
+    {
+        double radius = 1
+        double height = 4
+        uniform token axis = "Z"
+    }
+    def Cone "n"
+    {
+        double radius = 2
+        double height = 6
+    }
+    def Plane "p"
+    {
+        double width = 8
+        double length = 2
+        uniform token axis = "Z"
+    }
+}
+'''
+
+
+@needs_usd
+def test_built_in_shapes_are_tessellated_in_place(tmp_path):
+    import usd_reader
+    p = tmp_path / "shapes.usda"
+    p.write_text(_SHAPES_USDA)
+    parts = {x["name"]: x for x in usd_reader.read(str(p), str(tmp_path))}
+    assert set(parts) == {"c", "s", "y", "k", "n", "p"}
+    ext = lambda n: np.ptp(parts[n]["points"], axis=0)
+    assert ext("c") == pytest.approx([4, 4, 4])
+    assert parts["c"]["points"][:, 0].min() == pytest.approx(8.0)          # placed by its own translation
+    assert ext("s") == pytest.approx([6, 6, 6], abs=0.2)
+    assert ext("y") == pytest.approx([10, 2, 2], abs=0.05)                 # axis X
+    assert ext("k")[2] == pytest.approx(6.0, abs=0.05)                     # a capsule's caps add one radius each end
+    assert ext("n") == pytest.approx([4, 4, 6], abs=0.1)                   # axis defaults to Z
+    for x in parts.values():                                              # outward winding: normals agree with the triangles
+        t = x["points"][x["tris"]]
+        gn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        assert (gn * x["normals"][x["tris"]].mean(axis=1)).sum(axis=1).min() >= -1e-9 or x["name"] == "p"

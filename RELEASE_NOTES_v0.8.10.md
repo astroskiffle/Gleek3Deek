@@ -15,3 +15,4 @@ USD files that arrived grey now keep their colours and textures:
 - A colour map's `scale` (multiply tint) is applied; a black-based material with an emissive map shows that map.
 - Vertex colours read through a UsdPrimvarReader in the material are used.
 - Omniverse OmniPBR (MDL) materials: colour, tint, albedo map, opacity.
+- USD built-in shapes (Cube, Sphere, Cylinder, Cone, Capsule, Plane) now load; files made only of these, such as Omniverse scenes, used to report "no meshes".

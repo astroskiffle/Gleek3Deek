@@ -60,6 +60,7 @@ def _per_corner(values, interp, indices, counts, n_corners, n_points):
     return None
 
 
+_SHAPES = ()
 _UV_NAMES = ("st", "UVMap", "uv", "st0", "map1", "UVChannel_1", "texcoord", "texCoord")
 
 
@@ -305,18 +306,123 @@ def _subsets(mesh):
     return out
 
 
+_SEG = 32
+
+
+def _revolve(profile, seg=_SEG):
+    """Triangles (positions, normals; one row per corner) of a surface of revolution about Z.
+    profile: [(radius, z, normal_radial, normal_z)], from one end to the other."""
+    prof = np.array(profile, float)
+    a = np.linspace(0.0, 2 * np.pi, seg + 1)
+    ca, sa = np.cos(a), np.sin(a)
+    P = np.stack([prof[:, None, 0] * ca, prof[:, None, 0] * sa, np.repeat(prof[:, None, 1], seg + 1, 1)], axis=2)   # (rings, seg+1, 3)
+    N = np.stack([prof[:, None, 2] * ca, prof[:, None, 2] * sa, np.repeat(prof[:, None, 3], seg + 1, 1)], axis=2)
+    quad = lambda A, i, j: A[i:i + 1 + 1, j:j + 2]
+    pos, nor = [], []
+    for i in range(len(prof) - 1):
+        for j in range(seg):
+            p00, p01, p10, p11 = P[i, j], P[i, j + 1], P[i + 1, j], P[i + 1, j + 1]
+            n00, n01, n10, n11 = N[i, j], N[i, j + 1], N[i + 1, j], N[i + 1, j + 1]
+            pos += [p00, p01, p11, p00, p11, p10]
+            nor += [n00, n01, n11, n00, n11, n10]
+    return np.array(pos), np.array(nor)
+
+
+def _cube_tris(size):
+    h = size / 2.0
+    pos, nor = [], []
+    for ax in range(3):
+        for sg in (-1, 1):
+            n = np.zeros(3)
+            n[ax] = sg
+            u, v = np.zeros(3), np.zeros(3)
+            u[(ax + 1) % 3] = h
+            v[(ax + 2) % 3] = h
+            c = n * h
+            q = [c - u - v, c + u - v, c + u + v, c - u + v]
+            pos += [q[0], q[1], q[2], q[0], q[2], q[3]]
+            nor += [n] * 6
+    return np.array(pos), np.array(nor)
+
+
+def _gprim(prim, time):
+    """Triangles (positions, normals per corner) for a UsdGeom Cube, Sphere, Cylinder, Cone, Capsule or Plane, in its own space."""
+    from pxr import UsdGeom
+
+    def num(name, default):
+        a = prim.GetAttribute(name)
+        v = a.Get(time) if a else None
+        return float(v) if v is not None else default
+
+    axis = "Z"
+    a = prim.GetAttribute("axis")
+    if a and a.Get(time):
+        axis = str(a.Get(time))
+    if prim.IsA(UsdGeom.Cube):
+        pos, nor = _cube_tris(num("size", 2.0))
+        axis = "Z"
+    elif prim.IsA(UsdGeom.Plane):
+        w, l = num("width", 2.0) / 2, num("length", 2.0) / 2
+        pos = np.array([(-w, -l, 0), (w, -l, 0), (w, l, 0), (-w, -l, 0), (w, l, 0), (-w, l, 0)], float)
+        nor = np.tile([0.0, 0.0, 1.0], (6, 1))
+    elif prim.IsA(UsdGeom.Sphere):
+        r = num("radius", 1.0)
+        ph = np.linspace(-np.pi / 2, np.pi / 2, _SEG // 2 + 1)
+        pos, nor = _revolve([(r * np.cos(p), r * np.sin(p), np.cos(p), np.sin(p)) for p in ph])
+        axis = "Z"
+    elif prim.IsA(UsdGeom.Cylinder):
+        r, h = num("radius", 1.0), num("height", 2.0)
+        pos, nor = _revolve([(0, -h / 2, 0, -1), (r, -h / 2, 0, -1), (r, -h / 2, 1, 0), (r, h / 2, 1, 0), (r, h / 2, 0, 1), (0, h / 2, 0, 1)])
+    elif prim.IsA(UsdGeom.Cone):
+        r, h = num("radius", 1.0), num("height", 2.0)
+        n = np.hypot(h, r) or 1.0
+        pos, nor = _revolve([(0, -h / 2, 0, -1), (r, -h / 2, 0, -1), (r, -h / 2, h / n, r / n), (0, h / 2, h / n, r / n)])
+    elif prim.IsA(UsdGeom.Capsule):
+        r, h = num("radius", 0.5), num("height", 1.0)
+        ph = np.linspace(0, np.pi / 2, _SEG // 4 + 1)
+        low = [(r * np.cos(p), -h / 2 - r * np.sin(p), np.cos(p), -np.sin(p)) for p in ph[::-1]]     # pole .. equator, bottom
+        up = [(r * np.cos(p), h / 2 + r * np.sin(p), np.cos(p), np.sin(p)) for p in ph]
+        pos, nor = _revolve(low[::-1][::-1] + up)
+    else:
+        return None
+    if axis == "X":
+        pos, nor = pos[:, [2, 0, 1]], nor[:, [2, 0, 1]]
+    elif axis == "Y":
+        pos, nor = pos[:, [1, 2, 0]], nor[:, [1, 2, 0]]
+    t = pos.reshape(-1, 3, 3)                                            # keep the winding outward, drop sliver triangles
+    gn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    flip = (gn * nor.reshape(-1, 3, 3).mean(axis=1)).sum(axis=1) < 0
+    t[flip] = t[flip][:, [0, 2, 1]]
+    nn = nor.reshape(-1, 3, 3).copy()
+    nn[flip] = nn[flip][:, [0, 2, 1]]
+    good = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) > 1e-12
+    return t[good].reshape(-1, 3), nn[good].reshape(-1, 3)
+
+
+
 def _part(prim, mesh, world, tmpdir, cache, upfix):
     """The mesh as a list of parts: one, or one per material when GeomSubsets give faces their own materials."""
-    from pxr import Usd
+    from pxr import Usd, UsdGeom
     time = Usd.TimeCode.Default()
-    pts = mesh.GetPointsAttr().Get(time)
-    counts = mesh.GetFaceVertexCountsAttr().Get(time)
-    idx = mesh.GetFaceVertexIndicesAttr().Get(time)
-    if pts is None or counts is None or idx is None or not len(pts) or not len(counts):
-        return []
-    pts = np.asarray(pts, float)
-    counts = np.asarray(counts, np.int64)
-    idx = np.asarray(idx, np.int64)
+    gnrm = None
+    if prim.IsA(UsdGeom.Mesh):
+        mesh = UsdGeom.Mesh(prim)
+        pts = mesh.GetPointsAttr().Get(time)
+        counts = mesh.GetFaceVertexCountsAttr().Get(time)
+        idx = mesh.GetFaceVertexIndicesAttr().Get(time)
+        if pts is None or counts is None or idx is None or not len(pts) or not len(counts):
+            return []
+        pts = np.asarray(pts, float)
+        counts = np.asarray(counts, np.int64)
+        idx = np.asarray(idx, np.int64)
+    else:                                                                    # a built-in shape: cut into triangles here
+        g = _gprim(prim, time)
+        if g is None or not len(g[0]):
+            return []
+        mesh = UsdGeom.Gprim(prim)
+        pts, gnrm = g
+        idx = np.arange(len(pts), dtype=np.int64)
+        counts = np.full(len(pts) // 3, 3, np.int64)
     n_corners = int(counts.sum())
     if n_corners != len(idx) or (len(idx) and (idx.min() < 0 or idx.max() >= len(pts))):
         return []
@@ -338,12 +444,14 @@ def _part(prim, mesh, world, tmpdir, cache, upfix):
         groups.append((prim, rest[face]))
     if not groups:
         return []
-    left = str(mesh.GetOrientationAttr().Get(time) or "rightHanded") == "leftHanded"
+    left = str(UsdGeom.Gprim(prim).GetOrientationAttr().Get(time) or "rightHanded") == "leftHanded"
     m4 = np.array(world, float).reshape(4, 4)
     pos = pts[idx] @ m4[:3, :3] + m4[3, :3]                                  # one point per face corner, placed in the scene
     nrm_raw = None
-    nv = mesh.GetNormalsAttr().Get(time)
-    if nv is not None and len(nv):
+    nv = mesh.GetNormalsAttr().Get(time) if gnrm is None else None
+    if gnrm is not None:
+        nrm_raw = gnrm
+    elif nv is not None and len(nv):
         nrm_raw = _per_corner(np.asarray(nv, float), str(mesh.GetNormalsInterpolation()), idx, counts, n_corners, len(pts))
     else:
         v, interp = _primvar(mesh, ("normals",))
@@ -445,20 +553,22 @@ def read(path: str, tmpdir: str) -> list:
     upfix = None
     if str(UsdGeom.GetStageUpAxis(stage)) == "Z":
         upfix = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)         # (x, y, z) -> (x, z, -y)
+    global _SHAPES
+    _SHAPES = (UsdGeom.Mesh, UsdGeom.Cube, UsdGeom.Sphere, UsdGeom.Cylinder, UsdGeom.Cone, UsdGeom.Capsule, UsdGeom.Plane)
     xc = UsdGeom.XformCache(Usd.TimeCode.Default())
     cache, out = {}, []
     rng = Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies())
     for prim in rng:
-        if not prim.IsA(UsdGeom.Mesh):
+        if not any(prim.IsA(t) for t in _SHAPES):
             continue
         img = UsdGeom.Imageable(prim)
         if img.ComputeVisibility() == UsdGeom.Tokens.invisible or str(img.ComputePurpose()) in ("guide", "proxy"):
             continue
         try:
-            parts = _part(prim, UsdGeom.Mesh(prim), xc.GetLocalToWorldTransform(prim), tmpdir, cache, upfix)
+            parts = _part(prim, None, xc.GetLocalToWorldTransform(prim), tmpdir, cache, upfix)
         except Exception:
             parts = []
         out.extend(parts)
     if not out:
-        raise UsdError("The USD file holds no meshes Gleek3Deek can draw (it reads UsdGeomMesh prims).")
+        raise UsdError("The USD file holds no meshes Gleek3Deek can draw (it reads meshes and the built-in cube, sphere, cylinder, cone, capsule and plane shapes).")
     return out
