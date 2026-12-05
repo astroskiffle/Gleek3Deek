@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtWidgets import QDockWidget, QScrollArea, QTabBar
 from PySide6.QtWidgets import (
     QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QMainWindow, QSplitter, QStackedWidget, QToolButton, QTreeView, QVBoxLayout, QWidget,
+    QHeaderView, QMainWindow, QSplitter, QStackedWidget, QToolButton, QTreeView, QVBoxLayout, QWidget,
     QAbstractItemView, QStyle, QStyledItemDelegate, QStyleOptionViewItem)
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (registers GL backend)
 import vtkmodules.vtkInteractionStyle  # noqa: F401  (registers styles)
@@ -105,6 +105,11 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         for c in (1, 2, 3):
             self.tree.hideColumn(c)
         self.tree.setHeaderHidden(True)
+        hdr = self.tree.header()                       # deep or long paths scroll sideways instead of being cut off
+        hdr.setStretchLastSection(False)
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.tree.setTextElideMode(Qt.ElideNone)
         self.tree.setUniformRowHeights(True)
         self.tree.setAnimated(False)
         self.tree.selectionModel().currentChanged.connect(self._tree_changed)
