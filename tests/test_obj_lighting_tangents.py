@@ -64,3 +64,18 @@ def test_tangents_follow_the_u_direction_and_are_perpendicular_to_the_normal():
     # triangles with no UV area do not produce NaN
     flat = formats.numpy_tangents(pts, np.zeros((4, 2)), tris, n)
     assert np.isfinite(flat).all()
+
+
+def test_triangle_mesh_owns_its_index_arrays():
+    """_triangle_mesh used to hand VTK arrays that pointed at freed numpy memory: garbage indices, and a crash in the tangent filter."""
+    from vtkmodules.util import numpy_support
+    if not isinstance(numpy_support.vtk_to_numpy, type(lambda: 0)) or type(formats.vtkPolyData).__module__ == "unittest.mock":
+        pytest.skip("needs the real VTK")
+    import gc
+    pd = formats.arrays_to_polydata(np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], np.float32),
+                                    np.array([[0, 1, 2], [0, 2, 3]], np.int64))
+    mesh = formats._triangle_mesh(pd)
+    gc.collect()
+    junk = [np.full(1000, 7**15, np.int64) for _ in range(50)]               # reuse the freed memory
+    idx = numpy_support.vtk_to_numpy(mesh.GetPolys().GetConnectivityArray())
+    assert idx.tolist() == [0, 1, 2, 0, 2, 3] and junk

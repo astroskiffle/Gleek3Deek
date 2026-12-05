@@ -1370,6 +1370,7 @@ def _material_color(mat):
 
 
 ASSIMP_AO_TYPES = (17, 10)                    # aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP
+ASSIMP_NORMAL_TYPES = (6,)                    # aiTextureType_NORMALS (a real tangent-space normal map; HEIGHT is a bump map and is left alone)
 ASSIMP_EMISSIVE_TYPES = (4, 14)               # aiTextureType_EMISSIVE, aiTextureType_EMISSION_COLOR
 
 
@@ -1475,6 +1476,7 @@ def _assimp_py_meshes(path: str) -> list:
                     "ao": (_material_texture(mat, mdir, ASSIMP_AO_TYPES) if (mat is not None and has_uv) else None),
                     "emissive": (_material_texture(mat, mdir, ASSIMP_EMISSIVE_TYPES)
                                  if (mat is not None and has_uv) else None),
+                    "normal_map": (_material_texture(mat, mdir, ASSIMP_NORMAL_TYPES) if (mat is not None and has_uv) else None),
                     "mat": mi if mat is not None else -1,
                     "name": str(getattr(m, "name", "") or "")})
     if not out:
@@ -1563,6 +1565,17 @@ def _assimp_actors(path: str) -> list:
             _assimp_pbr(a, info, cache)
             if info.get("emissive_color") and not info.get("emissive"):
                 a._emis_flat = info["emissive_color"]        # FBX EmissiveColor with no map
+        npth = info.get("normal_map")
+        if npth and info.get("texture"):          # the normal map, as a glTF part carries it: the surface detail and the smooth shading
+            try:
+                key = (npth, "normal")
+                if key not in cache:
+                    cache[key] = _make_texture(npth)
+                if cache[key] is not None:
+                    a.GetProperty().SetTexture("normalTex", cache[key])
+                    ensure_tangents(a)
+            except Exception:
+                pass
         ep = info.get("emissive")
         if ep:                                    # the glow map (FBX 'EmissiveColor', Collada/3DS 'emission' maps)
             try:
@@ -2250,8 +2263,8 @@ def _triangle_mesh(ds) -> vtkPolyData:
     tris = fan_triangles(numpy_support.vtk_to_numpy(polys.GetOffsetsArray()),
                          numpy_support.vtk_to_numpy(polys.GetConnectivityArray()))
     cells = vtkCellArray()
-    cells.SetData(numpy_support.numpy_to_vtkIdTypeArray(np.arange(0, 3 * len(tris) + 1, 3, dtype=np.int64)),
-                  numpy_support.numpy_to_vtkIdTypeArray(tris.reshape(-1).astype(np.int64)))
+    cells.SetData(numpy_support.numpy_to_vtkIdTypeArray(np.arange(0, 3 * len(tris) + 1, 3, dtype=np.int64), deep=True),
+                  numpy_support.numpy_to_vtkIdTypeArray(np.ascontiguousarray(tris.reshape(-1), dtype=np.int64), deep=True))   # copies: shallow ones pointed at freed memory
     out = vtkPolyData()
     out.SetPoints(ds.GetPoints())
     out.SetPolys(cells)
@@ -2259,7 +2272,7 @@ def _triangle_mesh(ds) -> vtkPolyData:
     return out
 
 
-def ensure_tangents(a) -> bool:
+def ensure_tangents(a, use_filter: bool = True) -> bool:
     """Give an actor's mesh per-vertex tangents when it has a normal map.
 
     VTK builds the tangent-space basis for normal mapping from a point 'Tangents' array and does NOT fall back to
@@ -2288,6 +2301,8 @@ def ensure_tangents(a) -> bool:
             mesh = nrm.GetOutput()
         out = vtkPolyData()
         try:
+            if not use_filter:
+                raise RuntimeError("tangents are worked out from the UVs")     # VTK's filter can crash on some meshes
             tan = vtkPolyDataTangents()
             tan.SetInputData(mesh)
             tan.Update()

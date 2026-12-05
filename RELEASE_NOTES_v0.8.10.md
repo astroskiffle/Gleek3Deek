@@ -18,3 +18,4 @@ USD files that arrived grey now keep their colours and textures:
 - USD built-in shapes (Cube, Sphere, Cylinder, Cone, Capsule, Plane) now load; files made only of these, such as Omniverse scenes, used to report "no meshes".
 - USD point clouds (UsdGeomPoints) are drawn as one ball per point, sized by `widths`, in the point's display colour.
 - USD point instancers (PointInstancer) are expanded: each prototype is placed once per instance. When the instances would exceed 8 million triangles they are thinned evenly (override with the GLEEK_USD_INSTANCE_TRIS environment variable). Files that are animated are read at their start time.
+- FBX: a material's normal map is now used (it was ignored), so FBX surfaces shade like their glTF twins instead of showing banded seams under the environment. Also fixed a latent bug where the mesh given to VTK's tangent filter pointed at freed memory (garbage indices, possible crash) when a normal-mapped OBJ/FBX was loaded.
