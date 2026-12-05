@@ -17,3 +17,4 @@ USD files that arrived grey now keep their colours and textures:
 - Omniverse OmniPBR (MDL) materials: colour, tint, albedo map, opacity.
 - USD built-in shapes (Cube, Sphere, Cylinder, Cone, Capsule, Plane) now load; files made only of these, such as Omniverse scenes, used to report "no meshes".
 - USD point clouds (UsdGeomPoints) are drawn as one ball per point, sized by `widths`, in the point's display colour.
+- USD point instancers (PointInstancer) are expanded: each prototype is placed once per instance. When the instances would exceed 8 million triangles they are thinned evenly (override with the GLEEK_USD_INSTANCE_TRIS environment variable). Files that are animated are read at their start time.

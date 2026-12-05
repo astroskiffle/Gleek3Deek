@@ -60,7 +60,14 @@ def _per_corner(values, interp, indices, counts, n_corners, n_points):
     return None
 
 
+def _tc():
+    from pxr import Usd
+    return _TIME if _TIME is not None else Usd.TimeCode.Default()
+
+
 _SHAPES = ()
+_TIME = None                  # the time code the file is read at (its start time when it is animated)
+INSTANCE_TRI_BUDGET = int(os.environ.get("GLEEK_USD_INSTANCE_TRIS", 8_000_000))   # triangles drawn from point instancers; more instances than fit are thinned evenly
 _UV_NAMES = ("st", "UVMap", "uv", "st0", "map1", "UVChannel_1", "texcoord", "texCoord")
 
 
@@ -76,7 +83,7 @@ def _primvar(mesh, names, types=None):
             if types and str(pv.GetTypeName().aliasesAsStrings[0] if pv.GetTypeName().aliasesAsStrings else pv.GetTypeName()) not in types \
                     and str(pv.GetTypeName()) not in types:
                 continue
-            vals = pv.ComputeFlattened() if pv.IsIndexed() else pv.Get()
+            vals = pv.ComputeFlattened(_tc()) if pv.IsIndexed() else pv.Get(_tc())
             if vals is not None and len(vals):
                 return np.asarray(vals, float), pv.GetInterpolation()
     return None, None
@@ -88,7 +95,7 @@ def _any_uv(mesh):
     for pv in UsdGeom.PrimvarsAPI(mesh.GetPrim()).GetPrimvars():
         t = str(pv.GetTypeName())
         if ("texCoord2f" in t or t in ("float2[]", "half2[]", "double2[]")) and pv.HasValue():
-            vals = pv.ComputeFlattened() if pv.IsIndexed() else pv.Get()
+            vals = pv.ComputeFlattened(_tc()) if pv.IsIndexed() else pv.Get(_tc())
             if vals is not None and len(vals):
                 return np.asarray(vals, float), pv.GetInterpolation()
     return None, None
@@ -446,7 +453,7 @@ def _gprim(prim, time):
 def _part(prim, mesh, world, tmpdir, cache, upfix):
     """The mesh as a list of parts: one, or one per material when GeomSubsets give faces their own materials."""
     from pxr import Usd, UsdGeom
-    time = Usd.TimeCode.Default()
+    time = _TIME if _TIME is not None else Usd.TimeCode.Default()
     gnrm = owner = None
     if prim.IsA(UsdGeom.Mesh):
         mesh = UsdGeom.Mesh(prim)
@@ -586,6 +593,107 @@ def _part(prim, mesh, world, tmpdir, cache, upfix):
     return out
 
 
+def _replicate(part, mats, upfix, name):
+    """One part: `part` (in prototype space) placed once for each 4x4 row-vector matrix in `mats` (k, 4, 4)."""
+    k = len(mats)
+    pts0 = np.asarray(part["points"], np.float32)
+    n = len(pts0)
+    pts = np.empty((k * n, 3), np.float32)
+    nrm0 = part["normals"]
+    nrm = np.empty((k * n, 3), np.float32) if nrm0 is not None else None
+    R = mats[:, :3, :3]
+    try:
+        Ri = np.linalg.inv(R)
+    except np.linalg.LinAlgError:
+        Ri = R
+    step = max(1, 2_000_000 // max(n, 1))
+    for a in range(0, k, step):
+        b = min(k, a + step)
+        p = np.einsum("nj,kji->kni", pts0, R[a:b].astype(np.float32)) + mats[a:b, 3, :3].astype(np.float32)[:, None, :]
+        if upfix is not None:
+            p = p @ upfix.T.astype(np.float32)
+        pts[a * n:b * n] = p.reshape(-1, 3)
+        if nrm is not None:
+            q = np.einsum("nj,kji->kni", np.asarray(nrm0, np.float32), Ri[a:b].astype(np.float32))
+            if upfix is not None:
+                q = q @ upfix.T.astype(np.float32)
+            ln = np.linalg.norm(q, axis=2, keepdims=True)
+            nrm[a * n:b * n] = (q / np.where(ln > 1e-12, ln, 1.0)).reshape(-1, 3)
+    t0 = np.asarray(part["tris"], np.int64)
+    flip = np.linalg.det(R) < 0                                              # a mirroring matrix turns triangles inside out
+    tris = (t0[None, :, :] + (np.arange(k, dtype=np.int64) * n)[:, None, None])
+    if flip.any():
+        tris[flip] = tris[flip][:, :, [0, 2, 1]]
+    out = dict(part)
+    out.update({
+        "name": name, "points": pts, "tris": tris.reshape(-1, 3), "normals": nrm,
+        "uv": np.tile(part["uv"], (k, 1)) if part["uv"] is not None else None,
+        "colors": np.tile(part["colors"], (k, 1)) if part["colors"] is not None else None,
+        "faces": part["faces"] * k,
+    })
+    return out
+
+
+def _instancer_parts(prim, xc, tmpdir, cache, upfix, time):
+    """The parts a UsdGeomPointInstancer draws: each prototype's meshes, placed once per instance (thinned to the triangle budget)."""
+    from pxr import Gf, UsdGeom
+    pi = UsdGeom.PointInstancer(prim)
+    targets = list(pi.GetPrototypesRel().GetTargets())
+    idx = pi.GetProtoIndicesAttr().Get(time)
+    if not targets or idx is None or not len(idx):
+        return []
+    idx = np.asarray(idx, np.int64)
+    xf = pi.ComputeInstanceTransformsAtTime(time, time)
+    if not xf or len(xf) != len(idx):
+        return []
+    mats = np.array([[list(r) for r in m] for m in xf], float)               # (n, 4, 4)
+    try:
+        mask = pi.ComputeMaskAtTime(time)
+        mask = np.asarray(mask, bool) if mask else None
+    except Exception:
+        mask = None
+    live = np.ones(len(idx), bool) if mask is None or len(mask) != len(idx) else mask
+    inst_world = np.array(xc.GetLocalToWorldTransform(prim), float).reshape(4, 4)
+    protos = []                                                              # (name, root xform inverse, [part], instance ids)
+    for k, tp in enumerate(targets):
+        root = prim.GetStage().GetPrimAtPath(tp)
+        if not root:
+            continue
+        rinv = np.linalg.inv(np.array(xc.GetLocalToWorldTransform(root), float).reshape(4, 4))
+        parts = []
+        for pr in Usd_range(root):
+            if not any(pr.IsA(t) for t in _SHAPES):
+                continue
+            img = UsdGeom.Imageable(pr)
+            if img.ComputeVisibility() == UsdGeom.Tokens.invisible or str(img.ComputePurpose()) in ("guide", "proxy"):
+                continue
+            rel = np.array(xc.GetLocalToWorldTransform(pr), float).reshape(4, 4) @ rinv
+            try:
+                parts += _part(pr, None, rel.reshape(-1).tolist(), tmpdir, cache, None)
+            except Exception:
+                pass
+        ids = np.nonzero((idx == k) & live)[0]
+        if parts and len(ids):
+            protos.append((root.GetName(), parts, ids))
+    total = sum(len(ids) * sum(len(p["tris"]) for p in parts) for _n, parts, ids in protos)
+    keep_frac = min(1.0, INSTANCE_TRI_BUDGET / total) if total else 1.0
+    out = []
+    for name, parts, ids in protos:
+        n_all = len(ids)
+        if keep_frac < 1.0:
+            ids = ids[np.linspace(0, n_all - 1, max(1, int(n_all * keep_frac))).astype(np.int64)]
+        m = mats[ids] @ inst_world
+        for p in parts:
+            label = "%s x%d" % (name, len(ids)) + (" of %d" % n_all if len(ids) < n_all else "")
+            out.append(_replicate(p, m, upfix, label))
+    return out
+
+
+def Usd_range(root):
+    from pxr import Usd
+    return Usd.PrimRange(root, Usd.TraverseInstanceProxies())
+
+
 def read(path: str, tmpdir: str) -> list:
     try:
         from pxr import Usd, UsdGeom
@@ -600,14 +708,27 @@ def read(path: str, tmpdir: str) -> list:
     upfix = None
     if str(UsdGeom.GetStageUpAxis(stage)) == "Z":
         upfix = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)         # (x, y, z) -> (x, z, -y)
-    global _SHAPES
+    global _SHAPES, _TIME
     _SHAPES = (UsdGeom.Mesh, UsdGeom.Cube, UsdGeom.Sphere, UsdGeom.Cylinder, UsdGeom.Cone, UsdGeom.Capsule, UsdGeom.Plane, UsdGeom.Points)
-    xc = UsdGeom.XformCache(Usd.TimeCode.Default())
+    _TIME = Usd.TimeCode(stage.GetStartTimeCode()) if stage.HasAuthoredTimeCodeRange() else Usd.TimeCode.Default()
+    xc = UsdGeom.XformCache(_TIME)
     cache, out = {}, []
+    instancers = [p for p in stage.Traverse() if p.IsA(UsdGeom.PointInstancer)]
+    proto_roots = set()
+    for ip in instancers:
+        proto_roots.update(UsdGeom.PointInstancer(ip).GetPrototypesRel().GetTargets())
     rng = Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies())
     for prim in rng:
+        if prim.IsA(UsdGeom.PointInstancer):
+            try:
+                out.extend(_instancer_parts(prim, xc, tmpdir, cache, upfix, _TIME))
+            except Exception:
+                pass
+            continue
         if not any(prim.IsA(t) for t in _SHAPES):
             continue
+        if proto_roots and any(prim.GetPath().HasPrefix(r) for r in proto_roots):
+            continue                                                         # a prototype is drawn where it is instanced
         img = UsdGeom.Imageable(prim)
         if img.ComputeVisibility() == UsdGeom.Tokens.invisible or str(img.ComputePurpose()) in ("guide", "proxy"):
             continue
@@ -617,5 +738,5 @@ def read(path: str, tmpdir: str) -> list:
             parts = []
         out.extend(parts)
     if not out:
-        raise UsdError("The USD file holds no meshes Gleek3Deek can draw (it reads meshes and the built-in cube, sphere, cylinder, cone, capsule and plane shapes and point clouds (a ball per point)).")
+        raise UsdError("The USD file holds no meshes Gleek3Deek can draw (it reads meshes and the built-in cube, sphere, cylinder, cone, capsule and plane shapes, point clouds (a ball per point) and point instancers (thinned to a triangle budget)).")
     return out

@@ -315,3 +315,52 @@ def test_points_are_drawn_as_balls_as_wide_as_their_widths(tmp_path):
     assert np.ptp(left[:, 0]) == pytest.approx(2.0, abs=0.05)
     assert np.ptp(right[:, 0]) == pytest.approx(4.0, abs=0.05)
     assert left[:, 0].mean() == pytest.approx(0.0, abs=0.1) and right[:, 0].mean() == pytest.approx(10.0, abs=0.1)
+
+
+_INSTANCER = '''#usda 1.0
+(
+    startTimeCode = 5
+    endTimeCode = 5
+    upAxis = "Y"
+)
+def Xform "root"
+{
+    def PointInstancer "inst"
+    {
+        rel prototypes = [</root/inst/Protos/a>, </root/inst/Protos/b>]
+        int[] protoIndices.timeSamples = {
+            5: [0, 1, 0],
+        }
+        point3f[] positions.timeSamples = {
+            5: [(0, 0, 0), (10, 0, 0), (20, 0, 0)],
+        }
+        def Scope "Protos"
+        {
+            def Cube "a"
+            {
+                double size = 2
+            }
+            def Sphere "b"
+            {
+                double radius = 1
+            }
+        }
+    }
+}
+'''
+
+
+@needs_usd
+def test_point_instancer_places_every_prototype_and_does_not_draw_them_at_the_origin(tmp_path, monkeypatch):
+    import usd_reader
+    p = tmp_path / "inst.usda"
+    p.write_text(_INSTANCER)
+    parts = {x["name"]: x for x in usd_reader.read(str(p), str(tmp_path))}      # time-sampled data is read at the start time
+    assert set(parts) == {"a x2", "b x1"}
+    xs = parts["a x2"]["points"][:, 0]
+    assert xs.min() == pytest.approx(-1.0) and xs.max() == pytest.approx(21.0)
+    assert (np.abs(xs - 10) > 5).all()                                              # nothing is left at the prototype's own position or the ball's
+    assert parts["b x1"]["points"][:, 0].mean() == pytest.approx(10.0, abs=0.1)
+    monkeypatch.setattr(usd_reader, "INSTANCE_TRI_BUDGET", 12)                        # too many triangles: instances are thinned, not dropped
+    thin = {x["name"]: x for x in usd_reader.read(str(p), str(tmp_path))}
+    assert any(" of " in n for n in thin)
