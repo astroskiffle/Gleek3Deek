@@ -208,3 +208,32 @@ def test_hidden_line_nudge_is_a_world_distance_that_follows_the_view():
     finally:
         v._sharp_bias_broken = False
         v.close()
+
+
+def test_sharp_outline_is_cut_by_the_cross_section_too():
+    import viewer as viewer_mod
+    if viewer_mod._QtBase is object:
+        pytest.skip("needs the real Qt")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.show_model([_cube_actor()], "c", "")
+        v.set_sharp(True)
+        assert v._sharp_actors[0].GetMapper().GetNumberOfClippingPlanes() == 0
+        v.set_section(True)                                                  # section after the outline: it is cut as well
+        assert v._sharp_actors[0].GetMapper().GetNumberOfClippingPlanes() == 1
+        v.sharp_update()                                                     # the outline is rebuilt (angle, parts hidden ...)
+        assert v._sharp_actors[0].GetMapper().GetNumberOfClippingPlanes() == 1
+        v.set_section(False)
+        assert v._sharp_actors[0].GetMapper().GetNumberOfClippingPlanes() == 0
+        v.set_section(True)                                                  # section first, outline after
+        v.set_sharp(False)
+        v.set_sharp(True)
+        assert v._sharp_actors[0].GetMapper().GetNumberOfClippingPlanes() == 1
+        v.rw.Render()
+        assert not v._sharp_bias_broken
+    finally:
+        v.set_section(False)
+        v.close()

@@ -394,6 +394,11 @@ class MeasureMixin:
                 a.GetMapper().RemoveAllClippingPlanes()
             except Exception:
                 pass
+        for la in getattr(self, "_sharp_actors", []):               # the sharp-edge outline was cut with the surface
+            try:
+                la.GetMapper().RemoveAllClippingPlanes()
+            except Exception:
+                pass
         self._sec_items = []
         self._sec_plane = None
 
@@ -405,6 +410,8 @@ class MeasureMixin:
                 self.rw.Render()
             return
         self._sec_plane = vtkPlane()
+        for la in getattr(self, "_sharp_actors", []):
+            la.GetMapper().AddClippingPlane(self._sec_plane)
         for a in self.actors:
             try:
                 pd = _mapper_data(a.GetMapper())

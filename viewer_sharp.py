@@ -161,6 +161,8 @@ class SharpMixin:
             p.SetLineWidth(1.6)
             m = la.GetMapper()
             la.UseBoundsOff()
+            if getattr(self, "_sec_plane", None) is not None:
+                m.AddClippingPlane(self._sec_plane)         # cross-section on: the outline is cut away with the surface
             bias = not self._sharp_bias_broken
             if bias:
                 m.SetResolveCoincidentTopologyToOff()
