@@ -39,3 +39,34 @@ class _Stub(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 _stubbed = [r for r in ("vtkmodules", "PySide6") if _missing(r)]
 if _stubbed:
     sys.meta_path.insert(0, _Stub(_stubbed))
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _release_viewers():
+    """Every Viewer owns an OpenGL context (software GL here: threads plus full-size buffers). Tests that build one and never
+    close it left them all alive, so the full run grew by gigabytes and was sometimes killed. Shut down and delete whatever
+    a test leaves behind."""
+    yield
+    if "PySide6.QtWidgets" not in sys.modules or isinstance(sys.modules["PySide6.QtWidgets"], MagicMock):
+        return
+    try:
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import QCoreApplication, QEvent
+        app = QApplication.instance()
+        if app is None:
+            return
+        import viewer as _v
+        for w in app.allWidgets():
+            if isinstance(w, _v.Viewer):
+                try:
+                    w.shutdown()
+                except Exception:
+                    pass
+                w.hide()
+                w.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    except Exception:
+        pass
