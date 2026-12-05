@@ -29,7 +29,7 @@ import filetypes
 import gallery_details
 from turn import IDENTITY, TurnStore, apply_to_actors, encode as turn_encode
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
-from formats import (ALL_EXTS, ASSIMP, CAD, VRML, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
+from formats import (ALL_EXTS, ASSIMP, CAD, USD, VRML, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
                      cutout_attach, human_size, load_scene)
 from thumb_env import ThumbEnv, look_signature
 
@@ -347,7 +347,7 @@ class ThumbnailManager(QObject):
             return None
         if asset_ext(path) in CAD and st.st_size > MAX_THUMB_BYTES_CAD:
             return None
-        vtag = "|vrml3" if asset_ext(path) in VRML else ""
+        vtag = "|vrml3" if asset_ext(path) in VRML else "|usd2" if asset_ext(path) in USD else ""   # a new tag when a loader changes, so old thumbnails are not reused
         key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|{ORIENT.get(path)}|v3|{self._look()}{self._turn_tag(path)}{vtag}".encode()).hexdigest()[:24]
         return self.cache_dir / f"{key}.png"
 
