@@ -16,3 +16,4 @@ USD files that arrived grey now keep their colours and textures:
 - Vertex colours read through a UsdPrimvarReader in the material are used.
 - Omniverse OmniPBR (MDL) materials: colour, tint, albedo map, opacity.
 - USD built-in shapes (Cube, Sphere, Cylinder, Cone, Capsule, Plane) now load; files made only of these, such as Omniverse scenes, used to report "no meshes".
+- USD point clouds (UsdGeomPoints) are drawn as one ball per point, sized by `widths`, in the point's display colour.

@@ -290,3 +290,28 @@ def test_built_in_shapes_are_tessellated_in_place(tmp_path):
         t = x["points"][x["tris"]]
         gn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         assert (gn * x["normals"][x["tris"]].mean(axis=1)).sum(axis=1).min() >= -1e-9 or x["name"] == "p"
+
+
+_POINTS_USDA = '''#usda 1.0
+def Points "pts"
+{
+    point3f[] points = [(0, 0, 0), (10, 0, 0)]
+    color3f[] primvars:displayColor = [(1, 0, 0), (0, 0, 1)] (
+        interpolation = "vertex"
+    )
+    float[] widths = [2, 4]
+}
+'''
+
+
+@needs_usd
+def test_points_are_drawn_as_balls_as_wide_as_their_widths(tmp_path):
+    import usd_reader
+    p = tmp_path / "pts.usda"
+    p.write_text(_POINTS_USDA)
+    (part,) = usd_reader.read(str(p), str(tmp_path))
+    x = part["points"][:, 0]
+    left, right = part["points"][part["colors"][:, 0] > 200], part["points"][part["colors"][:, 2] > 200]
+    assert np.ptp(left[:, 0]) == pytest.approx(2.0, abs=0.05)
+    assert np.ptp(right[:, 0]) == pytest.approx(4.0, abs=0.05)
+    assert left[:, 0].mean() == pytest.approx(0.0, abs=0.1) and right[:, 0].mean() == pytest.approx(10.0, abs=0.1)

@@ -345,6 +345,53 @@ def _cube_tris(size):
     return np.array(pos), np.array(nor)
 
 
+def _fix_winding(pos, nor, extra=None):
+    """Make triangles run outward (agreeing with their normals) and drop slivers. pos, nor: (3m, 3) rows; extra: (3m,) per corner."""
+    t = pos.reshape(-1, 3, 3).copy()
+    n = nor.reshape(-1, 3, 3).copy()
+    gn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    flip = (gn * n.mean(axis=1)).sum(axis=1) < 0
+    t[flip] = t[flip][:, [0, 2, 1]]
+    n[flip] = n[flip][:, [0, 2, 1]]
+    ex = None
+    if extra is not None:
+        ex = np.asarray(extra).reshape(-1, 3).copy()
+        ex[flip] = ex[flip][:, [0, 2, 1]]
+    good = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) > 1e-12
+    return t[good].reshape(-1, 3), n[good].reshape(-1, 3), (ex[good].reshape(-1) if ex is not None else None)
+
+
+def _points_as_balls(prim, time):
+    """A UsdGeomPoints prim drawn the way USD viewers do: one ball per point, as wide as its `widths` entry.
+    Returns (positions, normals, owner point per corner)."""
+    from pxr import UsdGeom
+    P = UsdGeom.Points(prim)
+    pts = P.GetPointsAttr().Get(time)
+    if pts is None or not len(pts):
+        return None
+    pts = np.asarray(pts, float)
+    if len(pts) > 100000:
+        keep = np.linspace(0, len(pts) - 1, 100000).astype(np.int64)         # a ball each: more than this is too heavy to draw
+    else:
+        keep = np.arange(len(pts))
+    w = P.GetWidthsAttr().Get(time)
+    w = np.asarray(w, float) if w is not None and len(w) else None
+    if w is None:
+        span = np.ptp(pts, axis=0).max() if len(pts) > 1 else 1.0
+        w = np.array([max(span * 0.01, 1e-6)])                               # no widths given: small dots
+    rad = (w[keep] if len(w) == len(pts) else np.full(len(keep), w[0])) / 2.0
+    n = len(keep)
+    seg = 16 if n <= 2000 else 8 if n <= 20000 else 6
+    ph = np.linspace(-np.pi / 2, np.pi / 2, seg // 2 + 1)
+    p0, n0 = _revolve([(np.cos(p), np.sin(p), np.cos(p), np.sin(p)) for p in ph], seg)
+    p0, n0, _ = _fix_winding(p0, n0)
+    m = len(p0)
+    pos = (p0[None, :, :] * rad[:, None, None] + pts[keep][:, None, :]).reshape(-1, 3)
+    nor = np.tile(n0, (n, 1))
+    owner = np.repeat(keep, m)
+    return pos, nor, owner
+
+
 def _gprim(prim, time):
     """Triangles (positions, normals per corner) for a UsdGeom Cube, Sphere, Cylinder, Cone, Capsule or Plane, in its own space."""
     from pxr import UsdGeom
@@ -354,6 +401,8 @@ def _gprim(prim, time):
         v = a.Get(time) if a else None
         return float(v) if v is not None else default
 
+    if prim.IsA(UsdGeom.Points):
+        return _points_as_balls(prim, time)
     axis = "Z"
     a = prim.GetAttribute("axis")
     if a and a.Get(time):
@@ -389,14 +438,8 @@ def _gprim(prim, time):
         pos, nor = pos[:, [2, 0, 1]], nor[:, [2, 0, 1]]
     elif axis == "Y":
         pos, nor = pos[:, [1, 2, 0]], nor[:, [1, 2, 0]]
-    t = pos.reshape(-1, 3, 3)                                            # keep the winding outward, drop sliver triangles
-    gn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-    flip = (gn * nor.reshape(-1, 3, 3).mean(axis=1)).sum(axis=1) < 0
-    t[flip] = t[flip][:, [0, 2, 1]]
-    nn = nor.reshape(-1, 3, 3).copy()
-    nn[flip] = nn[flip][:, [0, 2, 1]]
-    good = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) > 1e-12
-    return t[good].reshape(-1, 3), nn[good].reshape(-1, 3)
+    pos, nor, _ = _fix_winding(pos, nor)                                 # keep the winding outward, drop sliver triangles
+    return pos, nor, None
 
 
 
@@ -404,7 +447,7 @@ def _part(prim, mesh, world, tmpdir, cache, upfix):
     """The mesh as a list of parts: one, or one per material when GeomSubsets give faces their own materials."""
     from pxr import Usd, UsdGeom
     time = Usd.TimeCode.Default()
-    gnrm = None
+    gnrm = owner = None
     if prim.IsA(UsdGeom.Mesh):
         mesh = UsdGeom.Mesh(prim)
         pts = mesh.GetPointsAttr().Get(time)
@@ -420,7 +463,8 @@ def _part(prim, mesh, world, tmpdir, cache, upfix):
         if g is None or not len(g[0]):
             return []
         mesh = UsdGeom.Gprim(prim)
-        pts, gnrm = g
+        pts, gnrm = g[0], g[1]
+        owner = g[2] if len(g) > 2 else None
         idx = np.arange(len(pts), dtype=np.int64)
         counts = np.full(len(pts) // 3, 3, np.int64)
     n_corners = int(counts.sum())
@@ -474,7 +518,10 @@ def _part(prim, mesh, world, tmpdir, cache, upfix):
     dcol = None
     v, interp = _primvar(mesh, ("displayColor",))
     if v is not None and v.shape[1] >= 3:
-        dcol = _per_corner(v[:, :3], interp, idx, counts, n_corners, len(pts))
+        if owner is not None:                                                # balls: the colour of the point each belongs to
+            dcol = v[:, :3][owner] if len(v) > int(owner.max()) else np.repeat(v[:1, :3], len(owner), axis=0)
+        else:
+            dcol = _per_corner(v[:, :3], interp, idx, counts, n_corners, len(pts))
     base_name = prim.GetName()
     if base_name.lower() in ("mesh", "geom", "geo", "shape", "mesh0", "geometry") and prim.GetParent():
         base_name = prim.GetParent().GetName() or base_name                  # /Door/Mesh is the part called Door
@@ -554,7 +601,7 @@ def read(path: str, tmpdir: str) -> list:
     if str(UsdGeom.GetStageUpAxis(stage)) == "Z":
         upfix = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)         # (x, y, z) -> (x, z, -y)
     global _SHAPES
-    _SHAPES = (UsdGeom.Mesh, UsdGeom.Cube, UsdGeom.Sphere, UsdGeom.Cylinder, UsdGeom.Cone, UsdGeom.Capsule, UsdGeom.Plane)
+    _SHAPES = (UsdGeom.Mesh, UsdGeom.Cube, UsdGeom.Sphere, UsdGeom.Cylinder, UsdGeom.Cone, UsdGeom.Capsule, UsdGeom.Plane, UsdGeom.Points)
     xc = UsdGeom.XformCache(Usd.TimeCode.Default())
     cache, out = {}, []
     rng = Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies())
@@ -570,5 +617,5 @@ def read(path: str, tmpdir: str) -> list:
             parts = []
         out.extend(parts)
     if not out:
-        raise UsdError("The USD file holds no meshes Gleek3Deek can draw (it reads meshes and the built-in cube, sphere, cylinder, cone, capsule and plane shapes).")
+        raise UsdError("The USD file holds no meshes Gleek3Deek can draw (it reads meshes and the built-in cube, sphere, cylinder, cone, capsule and plane shapes and point clouds (a ball per point)).")
     return out
