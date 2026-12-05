@@ -1190,7 +1190,7 @@ def _usd_actors(path: str) -> list:
                         tex_cache[tf] = None
                 if tex_cache[tf] is not None:
                     a.SetTexture(tex_cache[tf])
-                    p.SetColor(1.0, 1.0, 1.0)
+                    p.SetColor(*(part["color"] or (1.0, 1.0, 1.0)))             # VTK multiplies the map by this colour: the tint
                     m.ScalarVisibilityOff()
             if a.GetTexture() is None and not _apply_color_mode(m, ds):
                 m.ScalarVisibilityOff()

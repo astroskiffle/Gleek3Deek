@@ -7,3 +7,11 @@
 - **Explode: "Split parts into pieces" is a plain two-state box.** It was three-state (the partly ticked state meant automatic and looked disabled). It now shows what is happening: ticked automatically for models with fewer than 30 parts, and ticking or unticking it chooses for the open model only; the next model starts automatic again.
 - **Sharp edges now hide the lines behind the model**, like Edges over shaded. They used to show through the whole model (a depth offset 66000 times the depth buffer's smallest step pulled every line in front of the surfaces). Now each line is nudged toward the camera by a small distance in the world (0.3 % of the model's size), worked out from the clipping range, so only the lines on surfaces you can see are drawn and the model reads as solid. See-through mode still shows every line. A graphics card that refuses the shader falls back to a plain depth offset with a message.
 - **Sharp edges follow the cross-section.** The outline is now cut away by the section plane together with the surface (it used to keep drawing the lines of the removed half), and it keeps hiding lines behind the visible surfaces inside the cut.
+
+## USD materials and colours (fix)
+USD files that arrived grey now keep their colours and textures:
+- A mesh whose faces use different materials (GeomSubset bindings, as 3ds Max and Blender write them) is split into one part per material.
+- Texture coordinates are found under any name (`map1`, `UVMap`, …), including the one the material's reader names; UsdTransform2d is applied.
+- A colour map's `scale` (multiply tint) is applied; a black-based material with an emissive map shows that map.
+- Vertex colours read through a UsdPrimvarReader in the material are used.
+- Omniverse OmniPBR (MDL) materials: colour, tint, albedo map, opacity.

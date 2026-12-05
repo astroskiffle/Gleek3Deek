@@ -122,3 +122,111 @@ def test_usd_without_meshes_says_so(tmp_path):
     st.GetRootLayer().Save()
     with pytest.raises(formats.LoadError, match="no meshes"):
         formats._usd_actors(str(tmp_path / "empty.usda"))
+
+
+_SUBSETS = '''#usda 1.0
+(
+    upAxis = "Y"
+)
+def Xform "root"
+{
+    def Mesh "car" (prepend apiSchemas = ["MaterialBindingAPI"])
+    {
+        int[] faceVertexCounts = [3, 3, 3]
+        int[] faceVertexIndices = [0, 1, 2, 0, 2, 3, 0, 3, 4]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (-1, 0, 0)]
+        color3f[] primvars:displayColor = [(0.8, 0.8, 0.8)]
+        texCoord2f[] primvars:map1 = [(0, 0), (1, 0), (1, 1), (0, 1), (0.5, 0.5)] (
+            interpolation = "vertex"
+        )
+        rel material:binding = </root/mats/grey>
+        def GeomSubset "redPart" (prepend apiSchemas = ["MaterialBindingAPI"])
+        {
+            uniform token elementType = "face"
+            uniform token familyName = "materialBind"
+            int[] indices = [0, 1]
+            rel material:binding = </root/mats/tex>
+        }
+    }
+    def Scope "mats"
+    {
+        def Material "grey"
+        {
+            token outputs:surface.connect = </root/mats/grey/s.outputs:surface>
+            def Shader "s"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.2, 0.4, 0.6)
+                token outputs:surface
+            }
+        }
+        def Material "tex"
+        {
+            token outputs:surface.connect = </root/mats/tex/s.outputs:surface>
+            def Shader "s"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </root/mats/tex/t.outputs:rgb>
+                token outputs:surface
+            }
+            def Shader "t"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @tex.png@
+                float4 inputs:scale = (1, 0.5, 0.25, 1)
+                vector3f outputs:rgb
+            }
+        }
+    }
+}
+'''
+
+_OMNI = '''#usda 1.0
+def Mesh "m" (prepend apiSchemas = ["MaterialBindingAPI"])
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    rel material:binding = </mat>
+}
+def Material "mat"
+{
+    token outputs:mdl:surface.connect = </mat/Shader.outputs:out>
+    def Shader "Shader"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:mdl:sourceAsset = @OmniPBR.mdl@
+        uniform token info:mdl:sourceAsset:subIdentifier = "OmniPBR"
+        color3f inputs:diffuse_color_constant = (0.5, 0.25, 1.0)
+        float inputs:opacity_constant = 0.5
+        bool inputs:enable_opacity = true
+        token outputs:out
+    }
+}
+'''
+
+
+@needs_usd
+def test_geom_subsets_get_their_own_material_and_odd_uv_names_work(tmp_path):
+    import usd_reader
+    (tmp_path / "tex.png").write_bytes(b"x")                          # the reader only needs the file to exist
+    p = tmp_path / "s.usda"
+    p.write_text(_SUBSETS)
+    parts = usd_reader.read(str(p), str(tmp_path))
+    assert len(parts) == 2                                           # the subset, and the face no subset covers
+    tex = [x for x in parts if x["texture"]]
+    flat = [x for x in parts if not x["texture"]]
+    assert len(tex) == 1 and len(tex[0]["tris"]) == 2 and tex[0]["uv"] is not None     # "map1" is found
+    assert tex[0]["color"] == pytest.approx((1.0, 0.5, 0.25))      # the texture's scale tints it
+    assert len(flat) == 1 and len(flat[0]["tris"]) == 1
+    assert flat[0]["color"] == pytest.approx((0.2, 0.4, 0.6)) and flat[0]["colors"] is None
+
+
+@needs_usd
+def test_omnipbr_colour_and_opacity(tmp_path):
+    import usd_reader
+    p = tmp_path / "o.usda"
+    p.write_text(_OMNI)
+    (part,) = usd_reader.read(str(p), str(tmp_path))
+    assert part["color"] == pytest.approx((0.5, 0.25, 1.0))
+    assert part["opacity"] == pytest.approx(0.5)
