@@ -20,7 +20,7 @@ def say(*a):
 
 
 model = sys.argv[1] if len(sys.argv) > 1 else r"D:\Documents\Blender\DamagedHelmet.glb"
-env = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "..", "Panorama", "photo_studio_loft_hall.webp")
+env = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "env.webp")
 W = int(sys.argv[3]) if len(sys.argv) > 3 else 1280
 H = int(sys.argv[4]) if len(sys.argv) > 4 else 720
 
@@ -67,7 +67,20 @@ for i, (node, geom_name) in enumerate((n, scene_in.graph[n][1]) for n in scene_i
     mesh = scene_in.geometry[geom_name].copy()
     mesh.apply_transform(scene_in.graph[node][0])
     obj = os.path.join(tmp, f"m{i}.obj")
-    mesh.export(obj, file_type="obj", include_texture=False, include_color=False)
+    uv = getattr(mesh.visual, "uv", None)
+    with open(obj, "w") as f:                    # our own OBJ writer: one UV per vertex, exactly as in the glTF
+        for v in mesh.vertices:
+            f.write("v %.7g %.7g %.7g\n" % tuple(v))
+        if uv is not None:
+            for t in uv:
+                f.write("vt %.7g %.7g\n" % (t[0], t[1]))
+        for n in mesh.vertex_normals:
+            f.write("vn %.7g %.7g %.7g\n" % tuple(n))
+        for a, b, c in mesh.faces + 1:
+            if uv is not None:
+                f.write(f"f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n")
+            else:
+                f.write(f"f {a}//{a} {b}//{b} {c}//{c}\n")
     mat = getattr(mesh.visual, "material", None)
     bsdf = {"type": "principled", "base_color": {"type": "rgb", "value": [0.8, 0.8, 0.8]}, "roughness": 0.5}
     emit = None
@@ -99,7 +112,7 @@ for i, (node, geom_name) in enumerate((n, scene_in.graph[n][1]) for n in scene_i
     except Exception:
         say(f"  mesh {i}: material conversion problem, using a grey material"); say(traceback.format_exc()[-400:])
         bsdf = {"type": "principled", "base_color": {"type": "rgb", "value": [0.8, 0.8, 0.8]}}
-    d = {"type": "obj", "filename": obj, "bsdf": bsdf}
+    d = {"type": "obj", "filename": obj, "flip_tex_coords": False, "bsdf": bsdf}
     if emit:
         d["emitter"] = emit
     shapes[f"s{i}"] = d
