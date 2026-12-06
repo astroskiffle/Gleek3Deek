@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import numpy as np
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
@@ -15,6 +16,18 @@ from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 from vtkmodules.vtkFiltersSources import vtkLineSource, vtkSphereSource
 from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper, vtkRenderer
 from viewer_helpers import vtkBillboardTextActor3D
+
+
+MARKER_PX = 5.0                      # a measure marker is this many pixels in radius, whatever the zoom or the model size
+
+
+def marker_world_size(px: float, dist: float, view_angle_deg: float, height_px: float, parallel_scale=None) -> float:
+    """World-space radius that draws `px` pixels across on a window `height_px` tall. Perspective: the view is
+    2*dist*tan(angle/2) tall at distance `dist`; parallel: 2*parallel_scale tall."""
+    h = max(float(height_px), 1.0)
+    if parallel_scale is not None:
+        return px * 2.0 * float(parallel_scale) / h
+    return px * 2.0 * max(float(dist), 1e-12) * math.tan(math.radians(float(view_angle_deg)) / 2.0) / h
 
 
 def nearest_marker(disp, x: float, y: float, radius: float = 12.0) -> int:
@@ -297,6 +310,7 @@ class MeasureMixin:
         for pr in self._meas_props:
             ann.RemoveViewProp(pr)
         self._meas_props = []
+        self._meas_marks = []
         self._meas_pts = []
         if render and self.actors:
             self.rw.Render()
@@ -314,39 +328,56 @@ class MeasureMixin:
             r.SetLayer(1)
             r.SetInteractive(False)
             r.SetActiveCamera(self.renderer.GetActiveCamera())
+            r.AddObserver("StartEvent", lambda *_: self._measure_resize())      # markers keep one size on screen
             self.rw.SetNumberOfLayers(max(2, self.rw.GetNumberOfLayers()))
             self.rw.AddRenderer(r)
             self._ann_ren = r
         return r
+
+    def _measure_resize(self):
+        """Give every marker the same size in pixels, however far the camera is or whatever the model's size."""
+        marks = getattr(self, "_meas_marks", None)
+        ann = getattr(self, "_ann_ren", None)
+        if not marks or ann is None:
+            return
+        cam = ann.GetActiveCamera()
+        h = ann.GetSize()[1]
+        par = cam.GetParallelScale() if cam.GetParallelProjection() else None
+        pos = np.asarray(cam.GetPosition(), dtype=float)
+        for a, q in marks:
+            r = marker_world_size(MARKER_PX, float(np.linalg.norm(np.asarray(q, dtype=float) - pos)),
+                                  cam.GetViewAngle(), h, par)
+            a.SetScale(r, r, r)
 
     def _measure_rebuild(self):
         ann = self._annotation_renderer()
         for pr in self._meas_props:
             ann.RemoveViewProp(pr)
         self._meas_props = []
+        self._meas_marks = []
         pts = self._meas_pts
         if not pts or not self.actors:
             if self.actors:
                 self.rw.Render()
             return
-        lo, hi = self._model_bounds()
-        rad = max(float(np.linalg.norm(np.asarray(hi) - np.asarray(lo))) * 0.007, 1e-9)
         cols = [(1.0, 0.55, 0.1), (0.1, 0.85, 0.95), (0.95, 0.3, 0.8)]
         for i, q in enumerate(pts):
             sp = vtkSphereSource()
-            sp.SetCenter(*q)
-            sp.SetRadius(rad)
+            sp.SetRadius(1.0)                          # a unit sphere, scaled to a fixed size in pixels by _measure_resize
             sp.SetThetaResolution(18)
             sp.SetPhiResolution(18)
             m = vtkPolyDataMapper()
             m.SetInputConnection(sp.GetOutputPort())
             a = vtkActor()
             a.SetMapper(m)
+            a.SetPosition(*q)
             a.GetProperty().SetColor(*cols[i])
             a.GetProperty().LightingOff()
             a.PickableOff()
             ann.AddActor(a)
             self._meas_props.append(a)
+            self._meas_marks.append((a, q))
+        self._measure_resize()
         k = unit_scale(self.unit_src, self.unit_disp)
         for i in range(len(pts) - 1):
             ls = vtkLineSource()
