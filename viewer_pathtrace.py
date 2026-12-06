@@ -345,7 +345,7 @@ class PathTraceMixin:
     # ----- screenshots
     def grab_pathtraced(self):
         """A screenshot of the path-traced view: the same camera, rendered at the screenshot scale to PT_SHOT_SPP samples per
-        pixel (no denoiser, so fine detail stays), finished like the live picture. Transparent background if that is set."""
+        pixel (the denoiser is mixed in only where the picture is grainy), finished like the live picture. Transparent background if that is set."""
         if not (self.pt_on and self._pt is not None):
             return None
         cam = self.renderer.GetActiveCamera()
@@ -364,6 +364,12 @@ class PathTraceMixin:
                 self.message.emit(f"Rendering the screenshot… {prog.spp} of {pt_core.SHOT_SPP} samples")
                 QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             lin = pt_core.final_clean(prog.mean())
+            ok = getattr(self._pt, "denoise_ok", True)
+            den = self._pt.denoise(lin)                        # grain left in shadows and glass; mixed in only where grainy
+            if hasattr(self._pt, "denoise_ok"):
+                self._pt.denoise_ok = ok                       # a failure on a very large shot must not switch off the live one
+            if den is not lin:
+                lin = pt_core.blend_denoised(lin, den)
         except Exception as e:
             self.message.emit(f"The path-traced screenshot failed: {str(e)[:140]}")
             return None

@@ -193,6 +193,30 @@ def final_clean(img: np.ndarray) -> np.ndarray:
     return img
 
 
+def _box(a: np.ndarray, r: int) -> np.ndarray:
+    """Mean over a (2r+1) square, edges repeated."""
+    p = np.pad(a, r, mode="edge")
+    h, w = a.shape
+    n = 2 * r + 1
+    return sum(p[i:i + h, j:j + w] for i in range(n) for j in range(n)) / float(n * n)
+
+
+def blend_denoised(orig: np.ndarray, den: np.ndarray) -> np.ndarray:
+    """Mix a denoised picture into the original only where the original is grainy. Grain is measured as the local spread of
+    brightness relative to its mean; flat grainy areas (a shadow seen through glass) take the denoised value, while crisp
+    texture, edges and highlights stay as rendered. The coverage channel always comes from the original."""
+    o = np.asarray(orig, np.float32)
+    d = np.asarray(den, np.float32)
+    lum = o[..., :3].mean(-1)
+    mean = _box(lum, 1)
+    var = np.maximum(_box(lum * lum, 1) - mean * mean, 0.0)
+    rel = np.sqrt(var) / (mean + 0.02)
+    wgt = _box(np.clip((rel - 0.12) / 0.30, 0.0, 1.0), 2)[..., None]
+    out = o.copy()
+    out[..., :3] = o[..., :3] * (1.0 - wgt) + d[..., :3] * wgt
+    return out
+
+
 def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
     """True when the triangles form a closed shell (every edge shared by exactly two triangles). Vertices that sit at the same
     place but were split for texture seams or hard edges count as one."""

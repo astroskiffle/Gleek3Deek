@@ -481,3 +481,14 @@ def test_final_clean_removes_dots_in_dark_areas_but_not_edges():
     assert pt_core.final_clean(pair)[4, 4, 0] < 0.3
     edge = np.zeros((8, 8, 3), np.float32); edge[:, 4:] = 1.0
     assert np.allclose(pt_core.final_clean(edge), edge)
+
+
+def test_blend_denoised_only_where_grainy():
+    rng = np.random.default_rng(1)
+    orig = np.full((24, 24, 4), 0.3, np.float32); orig[..., 3] = 1.0
+    orig[:, :12, :3] *= rng.uniform(0.2, 1.8, (24, 12, 1)).astype(np.float32)     # left half grainy, right half clean
+    den = orig.copy(); den[..., :3] = 0.3
+    out = pt_core.blend_denoised(orig, den)
+    assert np.abs(out[:, 2:8, :3] - 0.3).mean() < np.abs(orig[:, 2:8, :3] - 0.3).mean() * 0.5
+    assert np.allclose(out[:, 16:, :3], orig[:, 16:, :3])
+    assert np.array_equal(out[..., 3], orig[..., 3])
