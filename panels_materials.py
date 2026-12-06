@@ -395,8 +395,12 @@ class MaterialsPanel(QWidget):
         uhint.setWordWrap(True)
         ul.addWidget(uhint)
         ul.addStretch(1)
-        self._uv_tab = uw
-        self.tabs.addTab(uw, "UV")
+        usa = QScrollArea()                          # the tallest tab: scrolls itself, so it no longer sets the height of the
+        usa.setWidgetResizable(True)                 # whole panel (which pushed the Parts and Notes buttons off screen)
+        usa.setFrameShape(QFrame.NoFrame)
+        usa.setWidget(uw)
+        self._uv_tab = usa
+        self.tabs.addTab(usa, "UV")
 
         mw = QWidget()
         ml = QVBoxLayout(mw)
