@@ -108,6 +108,11 @@ class HudMixin:
         self.act_pins.setChecked(self.pins_visible)
         self.act_pins.setToolTip("The numbered pins from the Notes tab. Hiding them keeps the notes and their numbers.")
         self.act_pins.toggled.connect(self.set_pins_visible)
+        self.act_pt = QAction("Path-traced view (NVIDIA RTX)", self, checkable=True)
+        self.act_pt.setToolTip("Draws the model with a ray tracer on your NVIDIA RTX card: real reflections, soft light and glow. "
+                               "Quick and rough while you move, refining when you stop. Needs the Mitsuba package (pip install mitsuba). "
+                               "Esc leaves it.")
+        self.act_pt.toggled.connect(self.set_pathtrace)
         self.act_glass = QAction("Edge glow on transparent surfaces", self, checkable=True)
         self.act_glass.setChecked(self.glass_edge)
         self.act_glass.setToolTip("A faint rim at the edges of glass and other see-through parts, so they can be seen. "
@@ -252,6 +257,7 @@ class HudMixin:
         """How the model is drawn and lit."""
         for a in (self.act_transp, self.act_edges, self.act_sharp):
             menu.addAction(a)
+        menu.addAction(self.act_pt)
         menu.addAction(self.act_emissive)
         menu.addMenu(self.m_emissive)
         menu.addAction(self.act_bloom)

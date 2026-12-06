@@ -422,6 +422,31 @@ def reproject_panorama(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = S
     return np.clip(out * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
+def mitsuba_envmap(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = 1024) -> np.ndarray:
+    """The panorama as the path tracer wants it: an equirectangular float image (row 0 = up) in which every pixel shows what
+    the app's sky shows in that world direction (same up axis, same yaw). The path tracer reads pixel (u, v) as the direction
+    x = sin(t) sin(p), y = cos(t), z = -sin(t) cos(p) with p = 2 pi u and t = pi v."""
+    oh, ow = out_w // 2, out_w
+    u, v = (np.arange(ow) + 0.5) / ow, (np.arange(oh) + 0.5) / oh
+    p, t = np.meshgrid(2 * math.pi * u, math.pi * v)
+    d = np.stack([np.sin(t) * np.sin(p), np.cos(t), -np.sin(t) * np.cos(p)], -1)
+    d_img = _rot_y(world_to_frame(d, up), -math.radians(yaw_deg))
+    us, vs = dir_to_equirect(d_img)
+    k = max(1, disp.shape[1] // out_w)
+    if k > 1:
+        disp = _block_mean(disp, k)
+    sh, sw, _ = disp.shape
+    col = us * sw - 0.5
+    row = np.clip((1.0 - vs) * sh - 0.5, 0, sh - 1)
+    c0 = np.floor(col).astype(int)
+    r0 = np.clip(np.floor(row).astype(int), 0, sh - 2)
+    fx, fy = (col - c0)[..., None], (row - r0)[..., None]
+    c0w, c1w = c0 % sw, (c0 + 1) % sw
+    out = (disp[r0, c0w] * (1 - fx) * (1 - fy) + disp[r0, c1w] * fx * (1 - fy)
+           + disp[r0 + 1, c0w] * (1 - fx) * fy + disp[r0 + 1, c1w] * fx * fy)
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
 def numpy_to_vtk_image(arr: np.ndarray):
     """uint8 HxWxC (row 0 = top) -> vtkImageData (VTK rows run bottom to top)."""
     h, w, c = arr.shape

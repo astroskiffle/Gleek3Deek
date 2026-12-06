@@ -4,4 +4,5 @@ DracoPy        # Draco-compressed GLB / glTF geometry
 meshoptimizer  # Meshopt-compressed GLB / glTF geometry
 cadquery       # STEP / STP fallback when your VTK build has no OpenCASCADE module
 usd-core       # USD / USDA / USDC / USDZ files (imported as pxr)
+mitsuba        # Look > Path-traced view: a ray tracer on an NVIDIA RTX card (OptiX); needs an NVIDIA GPU
 xatlas         # automatic UV generation with better islands (Generate UVs…); without it a built-in method is used

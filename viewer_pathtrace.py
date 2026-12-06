@@ -1,0 +1,257 @@
+"""Path-traced view: the model drawn by a ray tracer on an NVIDIA RTX card (Mitsuba 3 / OptiX), as an optional extra.
+
+While it is on, a picture from the ray tracer covers the 3D view. It is rough but quick while you orbit (the OptiX denoiser
+cleans it up) and refines on its own when you stop, up to 512 samples per pixel. The ordinary view is still running underneath,
+so orbit, pan and zoom work as always; the part highlight, measure markers and pins are hidden until you switch it off.
+Esc or the same menu item returns to the normal view."""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import QLabel
+
+from formats import _mapper_data
+import pt_core
+from pt_core import PtMesh, ProgressiveImage
+
+
+def texture_array(tex):
+    """A vtkTexture's image as an H x W x 3 uint8 array in picture order (top row first), or None."""
+    if tex is None:
+        return None
+    try:
+        from vtkmodules.util import numpy_support
+        img = tex.GetInput() or tex.GetInputDataObject(0, 0)
+        w, h, _ = img.GetDimensions()
+        sc = img.GetPointData().GetScalars()
+        arr = numpy_support.vtk_to_numpy(sc).reshape(h, w, sc.GetNumberOfComponents())
+        if arr.dtype != np.uint8:
+            arr = np.clip(arr, 0, 255).astype(np.uint8)
+        if arr.shape[2] == 1:
+            arr = np.repeat(arr, 3, 2)
+        return np.ascontiguousarray(arr[::-1, :, :3])          # VTK rows run bottom to top
+    except Exception:
+        return None
+
+
+def mesh_from_actor(a) -> PtMesh | None:
+    """One actor as a PtMesh (geometry in the part's own coordinates, its matrix, its material), or None if it has no surface."""
+    from vtkmodules.util import numpy_support
+    from vtkmodules.vtkFiltersCore import vtkTriangleFilter
+    m = a.GetMapper()
+    pd = _mapper_data(m) if m is not None else None
+    if pd is None or pd.GetNumberOfPoints() == 0 or pd.GetNumberOfPolys() + pd.GetNumberOfStrips() == 0:
+        return None
+    tri = vtkTriangleFilter()
+    tri.SetInputData(pd)
+    tri.PassVertsOff()
+    tri.PassLinesOff()
+    tri.Update()
+    out = tri.GetOutput()
+    conn = out.GetPolys().GetConnectivityArray()
+    faces = numpy_support.vtk_to_numpy(conn).reshape(-1, 3).astype(np.int64)
+    if len(faces) == 0:
+        return None
+    verts = numpy_support.vtk_to_numpy(out.GetPoints().GetData()).astype(np.float32)
+    nrm = out.GetPointData().GetNormals()
+    uvs = out.GetPointData().GetTCoords()
+    mat = a.GetMatrix()
+    p = a.GetProperty()
+    albedo = p.GetTexture("albedoTex") or a.GetTexture()
+    r, g, b = p.GetColor()
+    pbr = getattr(a, "_pbr", None) or (0.0, 0.5)
+    flat = getattr(a, "_emis_flat", None)
+    em = p.GetTexture("emissiveTex")
+    return PtMesh(
+        name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
+        normals=None if nrm is None else numpy_support.vtk_to_numpy(nrm).astype(np.float32),
+        uv=None if uvs is None else numpy_support.vtk_to_numpy(uvs).astype(np.float32),
+        matrix=np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)], np.float64),
+        base_rgb=(float(r), float(g), float(b)) if albedo is None else (1.0, 1.0, 1.0),
+        base_tex=texture_array(albedo), rough=float(pbr[1]), metal=float(pbr[0]),
+        orm_tex=texture_array(p.GetTexture("materialTex")), normal_tex=texture_array(p.GetTexture("normalTex")),
+        emissive_tex=texture_array(em) if em is not None else None,
+        emissive_rgb=tuple(flat) if (em is None and flat) else None,
+        opacity=float(p.GetOpacity()))
+
+
+class PathTraceMixin:
+    """Methods of Viewer: the path-traced view."""
+
+    def _pt_init(self):
+        self.pt_on = False
+        self._pt = None                             # the PathTracer
+        self._pt_label = None
+        self._pt_sig = None
+        self._pt_key = None
+        self._pt_moving_until = 0.0
+        self._pt_prog = ProgressiveImage()
+        self._pt_timer = QTimer(self)
+        self._pt_timer.setInterval(15)
+        self._pt_timer.timeout.connect(self._pt_tick)
+
+    # ----- switching it on and off
+    def toggle_pathtrace(self):
+        self.set_pathtrace(not self.pt_on)
+
+    def set_pathtrace(self, on: bool):
+        on = bool(on)
+        if on == self.pt_on:
+            return
+        if on:
+            if not self.actors:
+                self.message.emit("Open a model first")
+                return self._pt_sync_action(False)
+            if self._split_visible() or self.split_on:
+                self.message.emit("The path-traced view is for a single view: close the split first")
+                return self._pt_sync_action(False)
+            import pt_backend
+            ok, why = pt_backend.probe()
+            if not ok:
+                self.message.emit(why)
+                return self._pt_sync_action(False)
+            if self.renderer.GetActiveCamera().GetParallelProjection():
+                self.message.emit("The path-traced view needs perspective (turn off the orthographic camera first)")
+                return self._pt_sync_action(False)
+            self.message.emit("Preparing the path tracer…")
+            self.repaint()
+            if not self._pt_build():
+                return self._pt_sync_action(False)
+            if self._pt_label is None:
+                self._pt_label = QLabel(self.stage)
+                self._pt_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                self._pt_label.setScaledContents(True)
+            self.pt_on = True
+            self._pt_place()
+            self._pt_label.show()
+            self._pt_key = None
+            self._pt_timer.start()
+            self._pt_sync_action(True)
+            self.message.emit("Path-traced view on (Esc or the same menu item to leave)")
+        else:
+            self.pt_on = False
+            self._pt_timer.stop()
+            if self._pt_label is not None:
+                self._pt_label.hide()
+            self._pt_free()
+            self._pt_sync_action(False)
+            self.message.emit("Path-traced view off")
+
+    def _pt_sync_action(self, on: bool):
+        act = getattr(self, "act_pt", None)
+        if act is not None and act.isChecked() != on:
+            act.blockSignals(True)
+            act.setChecked(on)
+            act.blockSignals(False)
+
+    def _pt_free(self):
+        if self._pt is not None:
+            try:
+                self._pt.close()
+            except Exception:
+                pass
+        self._pt, self._pt_sig = None, None
+
+    def _pt_place(self):
+        if self._pt_label is not None:
+            self._pt_label.setGeometry(self.vtk_widget.geometry())
+            self._pt_label.raise_()
+            self._place_hud()                       # the buttons and info stay above the picture
+            for w in (getattr(self, "info_panel", None), getattr(self, "overlay", None)):
+                if w is not None and w.isVisible():
+                    w.raise_()
+
+    # ----- building the scene
+    def _pt_signature(self):
+        sig = [self._pano_path, round(float(self.env.get("yaw", 0.0)), 2), self.up_axis]
+        for a in self.actors:
+            m = a.GetMapper()
+            pd = _mapper_data(m) if m is not None else None
+            sig.append((id(a), a.GetVisibility(), a.GetMTime(), 0 if pd is None else pd.GetMTime()))
+        return tuple(sig)
+
+    def _pt_build(self) -> bool:
+        import pt_backend
+        self._pt_free()
+        meshes = []
+        for a in self.actors:
+            if not a.GetVisibility():
+                continue
+            try:
+                pm = mesh_from_actor(a)
+            except Exception:
+                pm = None
+            if pm is not None:
+                meshes.append(pm)
+        if not meshes:
+            self.message.emit("Nothing to draw: every part is hidden")
+            return False
+        self._ensure_pano()
+        img = None
+        if self._pano is not None:
+            from environment import mitsuba_envmap
+            img = mitsuba_envmap(self._pano["disp"], self.up_axis, float(self.env.get("yaw", 0.0)))
+        bg = self.renderer.GetBackground()
+        try:
+            self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=tuple(bg))
+        except Exception as e:
+            self.message.emit(f"The path tracer could not start: {str(e)[:160]}")
+            self._pt = None
+            return False
+        self._pt_sig = self._pt_signature()
+        self._pt_prog.reset()
+        return True
+
+    # ----- the render loop
+    def _pt_tick(self):
+        if not self.pt_on or self._pt is None:
+            return
+        if not self.actors:
+            return self.set_pathtrace(False)
+        if self._pt_signature() != self._pt_sig:                 # a part was hidden, moved or changed, or the environment
+            if not self._pt_build():
+                return self.set_pathtrace(False)
+            self._pt_key = None
+        cam = self.renderer.GetActiveCamera()
+        if cam.GetParallelProjection():
+            self.message.emit("The path-traced view needs perspective")
+            return self.set_pathtrace(False)
+        dpr = float(self.devicePixelRatioF())
+        W, H = int(self.vtk_widget.width() * dpr), int(self.vtk_widget.height() * dpr)
+        if W < 16 or H < 16:
+            return
+        pos, foc, up, fov = cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle()
+        key = pt_core.camera_key(pos, foc, up, fov, False, W, H)
+        now = time.monotonic()
+        if key != self._pt_key:
+            self._pt_key = key
+            self._pt_prog.reset()
+            self._pt_moving_until = now + pt_core.MOVING_SECONDS
+            self._pt_place()
+        try:
+            if now < self._pt_moving_until:                       # moving: small, noisy, denoised
+                w, h = pt_core.render_size(W, H, 0.5)
+                img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), 2, int(now * 1000) & 0xFFFF)
+                self._pt_show(self._pt.denoise(img))
+                return
+            prog = self._pt_prog
+            if prog.done():
+                return
+            w, h = pt_core.render_size(W, H, 1.0)
+            n = prog.next_batch()
+            img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1)
+            prog.add(img, n)
+            mean = prog.mean()
+            self._pt_show(self._pt.denoise(mean) if prog.spp < 256 else mean)
+        except Exception as e:
+            self.message.emit(f"The path tracer stopped: {str(e)[:160]}")
+            self.set_pathtrace(False)
+
+    def _pt_show(self, lin: np.ndarray):
+        rgb = np.ascontiguousarray(pt_core.srgb_encode(lin))
+        h, w = rgb.shape[:2]
+        qi = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+        self._pt_label.setPixmap(QPixmap.fromImage(qi))

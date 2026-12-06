@@ -53,6 +53,7 @@ from viewer_uv import UvMixin
 from viewer_uvgen import UvGenMixin
 from viewer_measure import MeasureMixin
 from viewer_pins import PinsMixin
+from viewer_pathtrace import PathTraceMixin
 from viewer_analysis import AnalysisMixin
 from viewer_maps import MapsMixin
 from viewer_capture import CaptureMixin
@@ -63,7 +64,7 @@ from settings_util import setting_bool
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, PathTraceMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -253,6 +254,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.orbit_speed_idx = min(_setting_int(self.settings, "orbit_speed", 1), len(ORBIT_SPEEDS) - 1)
         self._dragging = False
         self._pins_init()
+        self._pt_init()
         self._axes_widget = None
         self._axes_actor = None
 
@@ -342,6 +344,8 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
 
     # ----- scene state ------------------------------------------------------
     def clear_scene(self):
+        if getattr(self, "pt_on", False):
+            self.set_pathtrace(False)
         self._lod_reset()
         self._measure_clear(render=False)
         self._pins_clear()
@@ -441,6 +445,8 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         if obj is self.stage:
             if ev.type() == QEvent.Resize and hasattr(self, "overlay"):
                 self._place_hud()
+                if getattr(self, "pt_on", False):
+                    self._pt_place()
                 if self.overlay.isVisible():
                     self.overlay.reposition()
                 if self._split_visible():

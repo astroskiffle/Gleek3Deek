@@ -211,6 +211,9 @@ class ViewerOpsMixin:
     def _escape(self):
         """Esc backs out one level: measure mode first, then pin placement (modes you entered), then the part selection, then the viewer."""
         v = self.viewer
+        if self.stack.currentWidget() is v and getattr(v, "pt_on", False):
+            v.set_pathtrace(False)
+            return
         if self.stack.currentWidget() is v and getattr(v, "measure_on", False):
             v.set_measure_mode(False)
             self.statusBar().showMessage("Measure mode off  (Esc again returns to the gallery)", 5000)

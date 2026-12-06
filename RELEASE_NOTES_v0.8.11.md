@@ -4,6 +4,10 @@
 
 ## New
 
+## New
+
+- **Path-traced view (optional, NVIDIA RTX).** *Look → Path-traced view* draws the model with a ray tracer on your graphics card: real reflections, soft panorama light and glowing emissive parts. It is quick and denoised while you move and refines when you stop. It needs the Mitsuba package (`install_raytracing.bat` or `pip install mitsuba`) and an NVIDIA card; without them nothing changes and the menu item says what is missing. First version: view only (pins, measure markers and highlights are hidden while it is on), single view and perspective camera only.
+
 ## Changed
 
 - Behind the scenes: every on/off setting is now read through one shared helper (`settings_util.setting_bool`) instead of 40 copies of the same line, so a saved value is always interpreted the same way.
