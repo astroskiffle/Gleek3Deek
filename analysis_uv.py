@@ -300,7 +300,8 @@ def uv_island_tests(points, uv, tris, flip, stack_ratio: float = 0.8, min_ratio:
 
 
 # ----- texel density and stretch (UV Phase 2)
-UV_HEAT_MODES = [("off", "Off"), ("density", "Texel density"), ("stretch", "Stretch (distortion)")]
+UV_HEAT_MODES = [("off", "Off"), ("density", "Texel density"), ("stretch", "Stretch (distortion)"), ("grid", "Test grid (squares)")]
+UV_GRID_DEFAULT = 8                        # squares across one UV tile, as a texture artist's grid has
 
 
 UV_HEAT_DEFAULTS = {"dens_low": 0.5, "dens_high": 2.0, "stretch": 2.0}
@@ -448,3 +449,33 @@ def uv_heat_stretch(stretch, warn):
     """Colours for stretch: green at 1 (undistorted), yellow half way, red at `warn` and beyond."""
     warn = max(warn, 1.05)
     return _ramp((np.asarray(stretch, float) - 1.0) / (warn - 1.0), _STRETCH_STOPS)
+
+
+def uv_grid_rgb(n: int, size: int = 1024):
+    """The test grid as an (size, size, 3) uint8 image with row 0 at v = 0: n x n squares, hue running along u,
+    alternating light and dark squares, dark lines between them, and a bright mark in the corner of each square so a
+    mirrored or rotated island can be told apart (the labels are added by the viewer when Qt can draw them)."""
+    n = int(min(max(n, 1), 64))
+    size = int(max(size, n * 8))
+    c = (np.arange(size) * n) // size                      # square index along an axis
+    f = ((np.arange(size) * n) % size) / float(size)       # 0..1 inside a square
+    cu, cv = np.meshgrid(c, c)
+    fu, fv = np.meshgrid(f, f)
+    hue = (cu / float(n)) * 0.83
+    chk = ((cu + cv) % 2).astype(np.float64)
+    val = 0.96 - 0.20 * chk
+    sat = 0.30 + 0.55 * (cv / float(max(n - 1, 1)))        # grows with v: stretching along v is visible as a colour ramp
+    h6 = hue * 6.0
+    i = np.floor(h6).astype(int) % 6
+    ff = h6 - np.floor(h6)
+    p, q, t = val * (1 - sat), val * (1 - sat * ff), val * (1 - sat * (1 - ff))
+    r = np.choose(i, [val, q, p, p, t, val])
+    g = np.choose(i, [t, val, val, q, p, p])
+    b = np.choose(i, [p, p, t, val, val, q])
+    img = np.stack([r, g, b], axis=-1)
+    px = max(1.5 / size * n, 0.02)
+    line = (fu < px) | (fv < px)
+    img[line] = img[line] * 0.35
+    mark = (fu < 0.18) & (fv < 0.18) & ~line               # the corner nearest u = v = 0 of every square
+    img[mark] = img[mark] * 0.55 + 0.45 * 0.0
+    return np.ascontiguousarray((np.clip(img, 0, 1) * 255.0 + 0.5).astype(np.uint8))

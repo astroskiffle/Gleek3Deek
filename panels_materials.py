@@ -6,7 +6,7 @@ import numpy as np
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QPushButton, QSlider, QTabWidget
-from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox
+from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox, QSpinBox
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 from PySide6.QtWidgets import QMenu, QProgressBar
 from formats import _cells, human_size
@@ -283,6 +283,23 @@ class MaterialsPanel(QWidget):
             r.addWidget(sp)
             hl.addLayout(r)
             self.uv_spins[key] = sp
+        grow = QHBoxLayout()
+        grow.addWidget(QLabel("Grid squares across UV 0–1"))
+        self.uv_grid_n = QSpinBox()
+        self.uv_grid_n.setRange(1, 64)
+        self.uv_grid_n.setValue(8)
+        self.uv_grid_n.setToolTip("How many squares the test grid has across one UV tile. Fewer, bigger squares show shape "
+                                  "distortion; more, smaller ones show fine detail (letters and numbers appear up to 16).")
+        self.uv_grid_n.valueChanged.connect(lambda val: viewer.set_uv_grid(n=val))
+        grow.addStretch(1)
+        grow.addWidget(self.uv_grid_n)
+        hl.addLayout(grow)
+        self.uv_grid_equal = QCheckBox("Equal physical size on every part")
+        self.uv_grid_equal.setToolTip("Off: every part gets the same grid in UV space, so squares of different sizes mean different "
+                                      "texel density. On: each part's grid is scaled so its squares are the same real size on "
+                                      "average, which makes the density differences between parts disappear (needs the UV tests run).")
+        self.uv_grid_equal.toggled.connect(lambda on: viewer.set_uv_grid(equal=on))
+        hl.addWidget(self.uv_grid_equal)
         self.uv_heat_stats = NoteLabel()
         hl.addWidget(self.uv_heat_stats)
         ul.addWidget(sec_heat)
@@ -738,8 +755,9 @@ class MaterialsPanel(QWidget):
         self.uv_run.setEnabled(bool(v.actors) and not cancelling and (running or not ready))
         self.uv_run.setText("Cancelling …" if cancelling else "Cancel" if running else
                             "UV tests done" if ready else "Run UV tests")
-        for w in (self.uv_heat_box, *self.uv_checks.values()):
+        for w in self.uv_checks.values():
             w.setEnabled(ready)
+        self.uv_heat_box.setEnabled(bool(v.actors))
         gen = v.uvgen_state()
         self.uv_gen.setEnabled(bool(v.actors))
         self.uv_gen.setText("Cancel UV generation" if gen["running"] else "Generate UVs…")
@@ -764,7 +782,20 @@ class MaterialsPanel(QWidget):
             sp.blockSignals(False)
             sp.setEnabled(ready and v.uv_heat == ("stretch" if k == "stretch" else "density"))
         st = v.uv_heat_stats()
-        if v.uv_heat == "density" and st["n"]:
+        grid = v.uv_heat == "grid"
+        self.uv_grid_n.setEnabled(grid)
+        self.uv_grid_equal.setEnabled(grid and ready)
+        self.uv_grid_n.blockSignals(True)
+        self.uv_grid_n.setValue(v.uv_grid_n)
+        self.uv_grid_n.blockSignals(False)
+        self.uv_grid_equal.blockSignals(True)
+        self.uv_grid_equal.setChecked(v.uv_grid_equal)
+        self.uv_grid_equal.blockSignals(False)
+        if grid:
+            self.uv_heat_stats.setText("Square cells should stay square and all the same size. Rectangles or diamonds are "
+                                       "stretch or shear; bigger or smaller squares are uneven texel density; letters that "
+                                       "read backwards or upside down are flipped or rotated islands; broken lines are seams.")
+        elif v.uv_heat == "density" and st["n"]:
             self.uv_heat_stats.setText(f"{100.0 * st['low'] / st['n']:.1f}% of triangles are too low (blue), "
                                        f"{100.0 * st['high'] / st['n']:.1f}% too high (red) against the median.")
         elif v.uv_heat == "stretch" and st["n"]:

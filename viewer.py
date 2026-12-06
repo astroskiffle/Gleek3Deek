@@ -203,6 +203,9 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.uv_tile_on = str(self.settings.value("uv_tile", "false")).lower() in ("1", "true")   # texture repeated across the layout
         self.uv_heat = "off"                       # off | density | stretch
         self.uv_th = dict(UV_HEAT_DEFAULTS)
+        self.uv_grid_n = 8                         # test grid: squares across one UV tile
+        self.uv_grid_equal = False                 # test grid: equal physical size on every part instead of equal UV size
+        self._uv_grid_tex = {}
         try:
             self.uv_target = max(0.1, float(self.settings.value("uv_target_ppcm", 10.0) or 10.0))   # texture size estimate: px per cm
         except (TypeError, ValueError):

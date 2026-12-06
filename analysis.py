@@ -45,6 +45,8 @@ from analysis_uv import (
     UV_COLOR_OK,
     UV_HEAT_DEFAULTS,
     UV_HEAT_MODES,
+    UV_GRID_DEFAULT,
+    uv_grid_rgb,
     UV_ISLAND_MAX_TRIS,
     UV_ISLAND_TESTS,
     UV_TESTS,

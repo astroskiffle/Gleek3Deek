@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt, QThreadPool
 from analysis import (_HEAT_STOPS, _STRETCH_STOPS, texture_channel_rgb, texture_to_array, uv_collect_part,
-    UV_COLOR_OK, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, uv_texture_need, UV_TESTS, unit_scale, weighted_median, nearest_depth, view_pixels_per_cm)
+    UV_COLOR_OK, UV_GRID_DEFAULT, uv_grid_rgb, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, uv_texture_need, UV_TESTS, unit_scale, weighted_median, nearest_depth, view_pixels_per_cm)
 from formats import _mapper_data
 from panels import _rgb_to_qimage
 from vtkmodules.util import numpy_support
@@ -165,7 +165,7 @@ class UvMixin:
     def _uv_heat_colors(self, i: int):
         """Per-triangle colours of the chosen heatmap for part i (None when the heatmap is off)."""
         d = self._uv_data[i] if i < len(self._uv_data) else None
-        if d is None or self.uv_heat == "off":
+        if d is None or self.uv_heat in ("off", "grid"):
             return None
         m = d["m"]
         if self.uv_heat == "density":
@@ -309,8 +309,91 @@ class UvMixin:
             self._uv_tex_cache[key] = None if arr is None else _rgb_to_qimage(texture_channel_rgb(arr))
         return self._uv_tex_cache[key]
 
+    def _uv_grid_image(self, n: int):
+        """The grid texture for n squares (cached): the generated colours plus a letter and a number in each square."""
+        key = int(n)
+        if key not in self._uv_grid_tex:
+            arr = uv_grid_rgb(key, 1024)
+            try:
+                from PySide6.QtGui import QColor, QFont, QImage, QPainter
+                top = np.ascontiguousarray(arr[::-1])                      # drawn with v = 1 at the top
+                img = QImage(top.data, 1024, 1024, 1024 * 3, QImage.Format_RGB888)
+                if key <= 16:
+                    p = QPainter(img)
+                    f = QFont("Arial")
+                    f.setPixelSize(max(8, int(1024 / key * 0.30)))
+                    f.setBold(True)
+                    p.setFont(f)
+                    p.setPen(QColor(25, 25, 25))
+                    cell = 1024.0 / key
+                    for r in range(key):                                    # r = 0 is the top row (highest v)
+                        for c in range(key):
+                            p.drawText(int(c * cell + cell * 0.22), int(r * cell + cell * 0.62), f"{chr(65 + c % 26)}{key - r}")
+                    p.end()
+                top = np.ascontiguousarray(np.frombuffer(img.constBits(), np.uint8, 1024 * 1024 * 3).reshape(1024, 1024, 3))
+                arr = np.ascontiguousarray(top[::-1])
+            except Exception:
+                pass
+            self._uv_grid_tex[key] = arr
+        return self._uv_grid_tex[key]
+
+    def _uv_grid_scale(self, i: int) -> float:
+        """How many times the grid repeats per UV tile on part i: 1, or (equal physical size) the part's density against the model's."""
+        if not self.uv_grid_equal or not self._uv_ready or self._uv_ref <= 0 or i >= len(self._uv_data):
+            return 1.0
+        d = self._uv_data[i]
+        if d is None:
+            return 1.0
+        ok = d["m"]["valid"]
+        if not ok.any():
+            return 1.0
+        return float(np.clip(self._uv_ref / max(float(np.median(d["m"]["dens"][ok])), 1e-12), 0.02, 50.0))
+
+    def _uv_apply_grid(self, i: int, a):
+        """Show the test grid on a part (instead of its texture) until the heatmap is restored."""
+        from formats import _rows_to_texture
+        from vtkmodules.vtkCommonTransforms import vtkTransform
+        m = a.GetMapper()
+        pd = _mapper_data(m)
+        if pd.GetPointData().GetTCoords() is None:
+            return
+        prop = a.GetProperty()
+        st = {"actor": a, "m": m, "pd": pd, "old": pd.GetCellData().GetScalars(), "vis": m.GetScalarVisibility(),
+              "smode": m.GetScalarMode(), "cmode": m.GetColorMode(), "tex": a.GetTexture(),
+              "light": prop.GetLighting(), "interp": prop.GetInterpolation()}
+        held = {}
+        for tn in _PROP_TEXTURES:
+            try:
+                t = prop.GetTexture(tn)
+            except Exception:
+                t = None
+            if t is not None:
+                held[tn] = t
+                prop.RemoveTexture(tn)
+        st["ptex"] = held
+        self._uv_saved[id(a)] = st
+        tex = _rows_to_texture(self._uv_grid_image(self.uv_grid_n))
+        tex.RepeatOn()
+        sc = self._uv_grid_scale(i)
+        if abs(sc - 1.0) > 1e-6:
+            tr = vtkTransform()
+            tr.Scale(sc, sc, 1.0)
+            tex.SetTransform(tr)
+        m.ScalarVisibilityOff()
+        prop.LightingOff()
+        if prop.GetInterpolation() > 1:
+            prop.SetInterpolationToGouraud()
+        a.SetTexture(tex)
+
     def _uv_apply_heatmap(self):
         for i, a in enumerate(self.actors):
+            if self.uv_heat == "grid":
+                if id(a) not in self._uv_saved:
+                    try:
+                        self._uv_apply_grid(i, a)
+                    except Exception:
+                        self._uv_saved.pop(id(a), None)
+                continue
             d = self._uv_data[i] if i < len(self._uv_data) else None
             md = None
             if self.mesh_tests and self._mesh_data and i < len(self._mesh_data):
@@ -432,10 +515,23 @@ class UvMixin:
         self._uv_recolor()
 
     def set_uv_heat(self, mode: str):
-        self.uv_heat = mode if mode in ("off", "density", "stretch") else "off"
+        self.uv_heat = mode if mode in ("off", "density", "stretch", "grid") else "off"
+        if self.uv_heat in ("density", "stretch") and not self._uv_ready:
+            self.message.emit("Run the UV tests first (the Run UV tests button) to colour the heatmap")
         if self.uv_heat != "off":
             self._uv_need_view()
         self._uv_recolor()
+
+    def set_uv_grid(self, n=None, equal=None):
+        """Settings of the test grid: squares across a UV tile, and equal physical size on every part."""
+        if n is not None:
+            self.uv_grid_n = int(min(max(int(n), 1), 64))
+        if equal is not None:
+            self.uv_grid_equal = bool(equal)
+        if self.uv_heat == "grid":
+            self._uv_recolor()
+        else:
+            self.uv_changed.emit()
 
     def set_uv_threshold(self, key: str, value: float):
         if key in self.uv_th:

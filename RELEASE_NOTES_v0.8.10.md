@@ -22,3 +22,4 @@ USD files that arrived grey now keep their colours and textures:
 - FBX: the material's ReflectionFactor (the glTF metallicFactor) now scales the metallic map, so a non-metal such as the glowing mushroom no longer shows patchy reflections under the environment.
 - Folder tree: a horizontal scrollbar appears when deeply nested or long names are wider than the panel.
 - The folder tree hides itself while a model is open (edge button or Ctrl+Shift+B brings it back; the choice is remembered) and returns in the gallery.
+- UV tab: a new Heatmap choice, 'Test grid (squares)', puts a coloured, labelled grid on the model to show stretch, uneven texel density, mirrored or rotated islands and seams; the square count is adjustable, with an option for equal physical size on every part.
