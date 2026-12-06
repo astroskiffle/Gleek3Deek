@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDockWidget, QScrollArea
 from PySide6.QtWidgets import QApplication, QFrame, QMainWindow
 from gallery import _setting_int
 from main_widgets import PanelDock, TabDragOut
+from settings_util import setting_bool
 
 
 class DocksMixin:
@@ -62,7 +63,7 @@ class DocksMixin:
         self._open_keys = set(saved) or set(valid)           # first run: all four tabs
         cur = str(self.settings.value("current_dock", valid[0]))
         self._current_key = cur if cur in valid else valid[0]
-        self._drawer_pref = str(self.settings.value("drawer_expanded", "true")).lower() in ("1", "true")
+        self._drawer_pref = setting_bool(self.settings, "drawer_expanded", True)
         self._drawer_width = max(280, _setting_int(self.settings, "drawer_width", self.DRAWER_DEFAULT_WIDTH))
         self._drawer_open = None                              # unknown until the first _apply_drawer
         self._drawer_busy = False
@@ -248,7 +249,7 @@ class DocksMixin:
     # ----- the folder tree: out of the way while a model is open, back in the gallery
     def _left_open_pref(self) -> bool:
         """Whether the folder tree stays visible in the viewer (default: it hides itself to give the model more room)."""
-        return str(self.settings.value("viewer_tree_open", "false")).lower() in ("1", "true")
+        return setting_bool(self.settings, "viewer_tree_open", False)
 
     def _apply_left(self):
         in_viewer = self._in_viewer()

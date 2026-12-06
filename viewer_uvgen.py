@@ -15,6 +15,7 @@ from gallery import _setting_int
 from panels import BakeDialog, UVGenDialog
 from vtkmodules.vtkCommonDataModel import vtkPolyData
 from viewer_widgets import AnalysisTask
+from settings_util import setting_bool
 
 
 def fmt_duration(seconds: float) -> str:
@@ -178,8 +179,8 @@ class UvGenMixin:
         dlg = UVGenDialog(self.window(), len(self.actors), without, uvgen.have_xatlas(),
                           _setting_int(self.settings, "uvgen_size", 2048), _setting_int(self.settings, "uvgen_pad", 4),
                           str(self.settings.value("uvgen_method", "auto")),
-                          str(self.settings.value("uvgen_replace", "false")).lower() in ("1", "true"),
-                          str(self.settings.value("uvgen_shared", "false")).lower() in ("1", "true"))
+                          setting_bool(self.settings, "uvgen_replace", False),
+                          setting_bool(self.settings, "uvgen_shared", False))
         if dlg.exec() != QDialog.Accepted:
             return
         o = dlg.values()

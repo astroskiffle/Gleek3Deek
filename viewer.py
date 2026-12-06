@@ -56,6 +56,7 @@ from viewer_pins import PinsMixin
 from viewer_analysis import AnalysisMixin
 from viewer_maps import MapsMixin
 from viewer_capture import CaptureMixin
+from settings_util import setting_bool
 
 
 # The stand-ins that the tests use when Qt is not installed are not classes, so the mixins cannot be combined with them.
@@ -103,7 +104,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.actors: list = []
         self.matcap_idx = 0
         self._editor = None
-        self.info_on = str(self.settings.value("info_on", "true")).lower() in ("1", "true")
+        self.info_on = setting_bool(self.settings, "info_on", True)
         self._export_task = None
         try:                                      # environment settings from the last session
             self.env = clean_env(json.loads(str(self.settings.value("environment", ""))))
@@ -128,15 +129,15 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self._light_drag = None
         self._preset_idx = -1
         self.fov = float(_setting_int(self.settings, "fov", 30))
-        self.grid_on = str(self.settings.value("grid_on", "false")).lower() in ("1", "true")
-        self.edges_on = str(self.settings.value("edges_on", "false")).lower() in ("1", "true")
+        self.grid_on = setting_bool(self.settings, "grid_on", False)
+        self.edges_on = setting_bool(self.settings, "edges_on", False)
         self.shot_scale = _setting_int(self.settings, "shot_scale", 2)
-        self.shot_transparent = str(self.settings.value("shot_transparent", "false")).lower() in ("1", "true")
+        self.shot_transparent = setting_bool(self.settings, "shot_transparent", False)
         self._grid = self._grid_src = None
         self._grid_added = False
         self._bookmarks = {}
         self._scene_panel = None
-        self.turntable = str(self.settings.value("turntable", "true")).lower() in ("1", "true")
+        self.turntable = setting_bool(self.settings, "turntable", True)
         self._tt_drag = None
         self.split_on = False                      # MatCap | normal shading comparison
         self.split_style = "vertical"
@@ -171,8 +172,8 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self._meas_press = None
         self._meas_drag = None                     # index of the placed point being dragged
         self._meas_hover = False
-        self.measure_snap = str(self.settings.value("measure_snap", "true")).lower() in ("1", "true")   # clicks snap to a nearby corner
-        self.show_dims = str(self.settings.value("show_dims", "false")).lower() in ("1", "true")      # X, Y, Z size drawn on the model
+        self.measure_snap = setting_bool(self.settings, "measure_snap", True)   # clicks snap to a nearby corner
+        self.show_dims = setting_bool(self.settings, "show_dims", False)      # X, Y, Z size drawn on the model
         self._dim_props: list = []
         self._ann_ren = None                       # overlay renderer for the measure markers (made when first needed)
         self.section_on = False
@@ -206,7 +207,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.parts_pick_on = False                 # the Parts tab is showing: a click on the model selects in its list
         self._pwire_press = None
         self.uv_backdrop_on = True
-        self.uv_tile_on = str(self.settings.value("uv_tile", "false")).lower() in ("1", "true")   # texture repeated across the layout
+        self.uv_tile_on = setting_bool(self.settings, "uv_tile", False)   # texture repeated across the layout
         self.uv_heat = "off"                       # off | density | stretch
         self.uv_th = dict(UV_HEAT_DEFAULTS)
         self.uv_grid_n = 8                         # test grid: squares across one UV tile
@@ -232,21 +233,21 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.up_axis = "Y"
         self.turn = (1, 0, 0, 0, 1, 0, 0, 0, 1)      # the file's remembered quarter-turns (turn.py)
         self.bg_idx = _setting_int(self.settings, "bg_idx", 0)
-        self.axes_on = str(self.settings.value("axes_on", "true")).lower() in ("1", "true")
-        self.transparent = str(self.settings.value("transparency_on", "true")).lower() in ("1", "true")
-        self.emissive_on = str(self.settings.value("emissive_on", "true")).lower() in ("1", "true")
+        self.axes_on = setting_bool(self.settings, "axes_on", True)
+        self.transparent = setting_bool(self.settings, "transparency_on", True)
+        self.emissive_on = setting_bool(self.settings, "emissive_on", True)
         self.emissive_strength = _setting_float(self.settings, "emissive_strength", 1.0)
         self.msaa = self.msaa_running = valid_msaa(self.settings.value("msaa", 4))      # MSAA is fixed when the window is made
-        self.fxaa_on = str(self.settings.value("fxaa_on", "true")).lower() in ("1", "true")
-        self.line_smooth_on = str(self.settings.value("line_smooth_on", "true")).lower() in ("1", "true")
-        self.bloom_on = str(self.settings.value("bloom_on", "false")).lower() in ("1", "true")
+        self.fxaa_on = setting_bool(self.settings, "fxaa_on", True)
+        self.line_smooth_on = setting_bool(self.settings, "line_smooth_on", True)
+        self.bloom_on = setting_bool(self.settings, "bloom_on", False)
         self.bloom_strength = _setting_float(self.settings, "bloom_strength", 1.5)
         self.bloom_size = _setting_float(self.settings, "bloom_size", 0.04)
-        self.vertex_tint = str(self.settings.value("vertex_tint", "false")).lower() in ("1", "true")
-        self.glass_edge = str(self.settings.value("glass_edge", "true")).lower() in ("1", "true")      # Fresnel rim on transparent parts
+        self.vertex_tint = setting_bool(self.settings, "vertex_tint", False)
+        self.glass_edge = setting_bool(self.settings, "glass_edge", True)      # Fresnel rim on transparent parts
         self._glass_broken = False
-        self.matcap_tint = str(self.settings.value("matcap_tint", "false")).lower() in ("1", "true")   # MatCap multiplied by the colour map
-        self.ao_map_on = str(self.settings.value("ao_map_on", "true")).lower() in ("1", "true")
+        self.matcap_tint = setting_bool(self.settings, "matcap_tint", False)   # MatCap multiplied by the colour map
+        self.ao_map_on = setting_bool(self.settings, "ao_map_on", True)
         self._aomap_broken = False                                                  # the GPU rejected the occlusion-map shader
         self._emis_broken = False                 # set when the GPU rejects the emissive shader: the glow is then left out
         self.orbit_speed_idx = min(_setting_int(self.settings, "orbit_speed", 1), len(ORBIT_SPEEDS) - 1)
@@ -561,11 +562,11 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         info = collect_model_info(shown or [self.actors[i] for i in sel], self.path, self.up_axis)
         dlg = ExportDialog(self.window(), info["name"], info["tris"],
                            _setting_int(self.settings, "export_fmt", 0),
-                           str(self.settings.value("export_simplify", "false")).lower() in ("1", "true"),
+                           setting_bool(self.settings, "export_simplify", False),
                            _setting_int(self.settings, "export_keep", 50),
-                           str(self.settings.value("export_mats", "true")).lower() in ("1", "true"),
+                           setting_bool(self.settings, "export_mats", True),
                            selected=len(sel), only_selected=only is not None,
-                           separate=str(self.settings.value("export_separate", "false")).lower() in ("1", "true"),
+                           separate=setting_bool(self.settings, "export_separate", False),
                            origin=str(self.settings.value("export_origin", "keep")))
         if dlg.exec() != QDialog.Accepted:
             return

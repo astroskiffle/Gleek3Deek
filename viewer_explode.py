@@ -15,6 +15,7 @@ so the movement is worked out in world coordinates and converted. The mesh data 
 from __future__ import annotations
 
 import numpy as np
+from settings_util import setting_bool
 
 EXPLODE_REACH = 1.5            # at 100 % a part's distance from the centre has grown by this much (1.0 = doubled)
 STYLES = (("radial", "Radial (away from the centre)"), ("x", "Along X"), ("y", "Along Y"), ("z", "Along Z"))
@@ -133,7 +134,7 @@ class ExplodeMixin:
         return s if s in {k for k, _l in STYLES} else "radial"
 
     def _explode_avoid(self) -> bool:
-        return str(self.settings.value("explode_avoid", "true")).lower() in ("1", "true")
+        return setting_bool(self.settings, "explode_avoid", True)
 
     def _explode_split_mode(self) -> str:
         """'auto' until the person ticks or unticks the box for the open model; then 'on' or 'off' (not remembered for the next model)."""

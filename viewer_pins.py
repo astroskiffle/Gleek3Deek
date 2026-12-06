@@ -12,6 +12,7 @@ from vtkmodules.vtkFiltersSources import vtkSphereSource
 from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper
 from viewer_helpers import vtkBillboardTextActor3D
 from viewer_measure import marker_world_size, nearest_marker
+from settings_util import setting_bool
 
 PIN_DOT_PX = 4.0                     # the dot on the surface, in pixels (radius)
 PIN_LABEL_UP = 16                    # the numbered label sits this many pixels above the dot
@@ -53,7 +54,7 @@ class PinsMixin:
         self._pin_selected = ""
         self.pin_mode = False
         self._pin_press = None
-        self.pins_visible = str(self.settings.value("pins_visible", "true")).lower() in ("1", "true")
+        self.pins_visible = setting_bool(self.settings, "pins_visible", True)
 
     def set_pins_visible(self, on: bool):
         """Show or hide every pin in the view (the notes and their numbers are kept)."""

@@ -66,6 +66,7 @@ from main_folders import FolderActionsMixin
 from main_library import LibraryMixin
 from main_nav import NavigationMixin
 from main_viewer import ViewerOpsMixin
+from settings_util import setting_bool
 
 
 # (without PySide6, as on the test servers, QMainWindow is a stand-in that cannot be a base class)
@@ -396,7 +397,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
 
         self.statusBar().setStyleSheet("color:#7c8794;")
         self._restore(start)
-        if str(self.settings.value("dual_on", "false")).lower() in ("1", "true"):
+        if setting_bool(self.settings, "dual_on", False):
             self.dual_btn.setChecked(True)
         self._drawer_animate_ok = True               # animate from now on, not while starting up
 

@@ -6,6 +6,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QToolButton
 from environment import ENV_BUILTIN_PRESETS
 from viewer_helpers import AA_MSAA_LEVELS, BACKGROUNDS, BLOOM_SIZES, BLOOM_STRENGTHS, EMISSIVE_STRENGTHS, ORBIT_SPEEDS, VIEW_LABELS
+from settings_util import setting_bool
 
 
 class HudMixin:
@@ -202,7 +203,7 @@ class HudMixin:
         self.act_compare = QAction("Compare side by side\tK", self)
         self.act_compare.triggered.connect(lambda _=False: self.compare_requested.emit())
         self.act_link = QAction("Link the two cameras when comparing\tShift+K", self, checkable=True)
-        self.act_link.setChecked(str(self.settings.value("compare_link", "true")).lower() in ("1", "true"))
+        self.act_link.setChecked(setting_bool(self.settings, "compare_link", True))
         self.act_gen_uvs = QAction("Generate UVs…", self)
         self.act_gen_uvs.triggered.connect(lambda _=False: self.open_uvgen_dialog())
         self.act_bake = QAction("Bake colours to texture…", self)

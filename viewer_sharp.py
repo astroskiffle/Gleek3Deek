@@ -13,6 +13,7 @@ from vtkmodules.vtkCommonDataModel import vtkPolyData
 
 from formats import _log_size, _mapper_data, _shader_error_since
 from viewer_maps import feature_edges_of
+from settings_util import setting_bool
 
 SYNC_FACES = 150_000        # a model with fewer new faces than this is outlined on the spot; bigger ones a few parts at a time
 SLICE_SECONDS = 0.04     # a big model is outlined a few parts at a time, this long between visits to the event loop
@@ -60,7 +61,7 @@ class SharpMixin:
         self._sharp_timer.timeout.connect(lambda: self.sharp_update())
 
     def sharp_on(self) -> bool:
-        return str(self.settings.value("sharp_on", "false")).lower() in ("1", "true")
+        return setting_bool(self.settings, "sharp_on", False)
 
     def sharp_angle(self) -> int:
         try:
@@ -73,7 +74,7 @@ class SharpMixin:
         return c if len(c) == 7 and c.startswith("#") else DEFAULT_COLOR
 
     def sharp_fade(self) -> bool:
-        return str(self.settings.value("sharp_fade", "false")).lower() in ("1", "true")
+        return setting_bool(self.settings, "sharp_fade", False)
 
     def sharp_fade_strength(self) -> int:
         try:

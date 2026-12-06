@@ -15,6 +15,7 @@ from analysis import (build_export_polydata, Cancelled, CANNY_SENSITIVITY, CONTR
     lod_decimate, LOD_LEVELS, run_parts, SHEET_BACKGROUNDS, SHEET_CELLS, SHEET_LAYOUTS, UV_TESTS, write_mesh)
 from exporters import part_file_stems, write_glb_scene, write_obj_scene, write_parts_separately
 from formats import human_size
+from settings_util import setting_bool
 
 
 # ---------------------------------------------------------------------------
@@ -238,8 +239,8 @@ class ReferenceSheetDialog(QDialog):
             self.layout_box.setCurrentIndex(max(0, self.layout_box.findData(str(settings.value("sheet_layout", "ortho4")))))
             self.bg_box.setCurrentIndex(max(0, self.bg_box.findData(str(settings.value("sheet_bg", "white")))))
             self.cell_box.setCurrentIndex(max(0, self.cell_box.findData(int(settings.value("sheet_cell", 1024)))))
-            self.labels_cb.setChecked(str(settings.value("sheet_labels", "false")).lower() in ("1", "true"))
-            self.single_cb.setChecked(str(settings.value("sheet_single", "false")).lower() in ("1", "true"))
+            self.labels_cb.setChecked(setting_bool(settings, "sheet_labels", False))
+            self.single_cb.setChecked(setting_bool(settings, "sheet_single", False))
         except Exception:
             pass
         self.cell_box.currentIndexChanged.connect(self._note)
@@ -291,7 +292,7 @@ class ControlMapsDialog(QDialog):
         self.cut_cb = QCheckBox("Keep cut-outs and hide see-through parts (leaves, fences, glass)")
         self.cut_cb.setToolTip("Skips see-through texture pixels, and leaves out parts that are more than half transparent "
                                "(glass) when Respect transparency is on, so the maps show what is behind them")
-        self.cut_cb.setChecked(str(settings.value("ctl_cutout", "true")).lower() in ("1", "true"))
+        self.cut_cb.setChecked(setting_bool(settings, "ctl_cutout", True))
         form.addRow("", self.cut_cb)
         self.size_box = QComboBox()
         for c in CONTROL_SIZES:
