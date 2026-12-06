@@ -105,6 +105,25 @@ class NotesTab(QWidget):
         for b in (self.resolve_btn, self.edit_btn, self.del_btn):
             r2.addWidget(b)
         root.addLayout(r2)
+        r3 = QHBoxLayout()
+        self.pin_btn = QPushButton("Pin on model")
+        self.pin_btn.setCheckable(True)
+        self.pin_btn.setToolTip("Write a note (or select one), then click this and click the model: the note gets a numbered pin there.\n"
+                                "Pins follow their part when parts are exploded. Esc cancels.")
+        self.pin_btn.clicked.connect(self._pin_clicked_button)
+        self.show_btn = QPushButton("Show in view")
+        self.show_btn.setToolTip("Go back to the camera view the pin was placed from")
+        self.show_btn.clicked.connect(self.show_pin)
+        self.unpin_btn = QPushButton("Remove pin")
+        self.unpin_btn.clicked.connect(self.remove_pin)
+        for b in (self.pin_btn, self.show_btn, self.unpin_btn):
+            r3.addWidget(b)
+        root.addLayout(r3)
+        for sig, fn in (("pin_placed", self._pin_placed), ("pin_clicked", self._pin_clicked_in_view),
+                        ("pin_mode_changed", self._pin_mode_changed)):
+            s = getattr(viewer, sig, None)
+            if s is not None and hasattr(s, "connect"):
+                s.connect(fn)
         self.where = QLabel("")
         self.where.setWordWrap(True)
         self.where.setStyleSheet("color: gray; font-size: 11px;")
@@ -165,6 +184,7 @@ class NotesTab(QWidget):
                 if n["id"] == keep:
                     self.list.setCurrentItem(it)
         self.list.blockSignals(False)
+        self._push_pins()
         self._selected()
 
     def _buttons(self):
@@ -176,6 +196,9 @@ class NotesTab(QWidget):
         for b in (self.reply_btn, self.resolve_btn, self.edit_btn, self.del_btn):
             b.setEnabled(bool(sel))
         n = self.store.get(self._current_id()) if sel else None
+        self.pin_btn.setEnabled(have)
+        self.show_btn.setEnabled(bool(n and n.get("pin")))
+        self.unpin_btn.setEnabled(bool(n and n.get("pin")))
         self.resolve_btn.setText("Reopen" if n and n.get("status") == notes_mod.RESOLVED else "Resolve")
 
     def _selected(self, *_):
@@ -186,6 +209,9 @@ class NotesTab(QWidget):
         part = (n or {}).get("part") if n else None
         if part:
             self._show_part(part)
+        sel = getattr(self.viewer, "select_pin", None)
+        if sel is not None:
+            sel(nid if n and n.get("pin") else "")
 
     # ----- parts
     def _selected_part(self):
@@ -204,6 +230,80 @@ class NotesTab(QWidget):
             i = names.index(part["name"]) if part.get("name") in names else None      # the parts were re-ordered
         if i is not None:
             v.highlight_parts([i])
+
+    # ----- pins
+    def _push_pins(self):
+        setter = getattr(self.viewer, "set_pins", None)
+        if setter is None:
+            return
+        which = self.filter.currentData()
+        items = []
+        if self.store is not None:
+            items = [(n["id"], num, n["pin"], n.get("status") == notes_mod.RESOLVED) for num, n in self.store.pins(which)]
+        setter(items)
+
+    def _pin_clicked_button(self, on):
+        if not on:
+            self.viewer.set_pin_mode(False)
+            return
+        if self.store is None or (not self.box.toPlainText().strip() and self._current_id() is None):
+            self.pin_btn.setChecked(False)
+            self.viewer.message.emit("Write a note first (or select one), then click Pin on model")
+            return
+        if getattr(self.viewer, "measure_on", False):
+            self.pin_btn.setChecked(False)
+            self.viewer.message.emit("Turn Measure off first")
+            return
+        self.viewer.set_pin_mode(True)
+        if not getattr(self.viewer, "pin_mode", False):
+            self.pin_btn.setChecked(False)
+
+    def _pin_mode_changed(self, on):
+        self.pin_btn.setChecked(bool(on))
+
+    def _pin_placed(self, pin: dict):
+        """The model was clicked in pin mode: a new note (if one is written) or the selected note gets the pin."""
+        if self.store is None:
+            return
+        text = self.box.toPlainText()
+        if text.strip():
+            n = self.store.add(text, self._author(), {"name": pin["part"], "index": pin["index"]}, pin)
+            self.box.clear()
+            self.filter.setCurrentIndex(0)
+            self._changed()
+            self._select(n["id"])
+        else:
+            nid = self._current_id()
+            if nid is None or not self.store.set_pin(nid, pin):
+                return
+            self._changed()
+            self._select(nid)
+
+    def _select(self, nid):
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.UserRole) == nid:
+                self.list.setCurrentRow(i)
+                return
+
+    def _pin_clicked_in_view(self, nid: str):
+        if self.store is None or self.store.get(nid) is None:
+            return
+        if self._current_id() != nid:
+            n = self.store.get(nid)
+            want = "resolved" if n.get("status") == notes_mod.RESOLVED else "open"
+            if self.filter.currentData() not in (want, "all"):
+                self.filter.setCurrentIndex(1 if want == "resolved" else 0)
+            self._select(nid)
+
+    def show_pin(self):
+        n = self.store.get(self._current_id()) if self.store is not None and self._current_id() else None
+        if n and n.get("pin") and n["pin"].get("camera"):
+            self.viewer.go_camera_state(n["pin"]["camera"])
+
+    def remove_pin(self):
+        nid = self._current_id()
+        if self.store is not None and nid and self.store.set_pin(nid, None):
+            self._changed()
 
     # ----- actions
     def _changed(self):

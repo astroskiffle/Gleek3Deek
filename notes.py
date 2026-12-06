@@ -219,13 +219,15 @@ class NoteStore:
         return sorted(out, key=lambda n: str(n.get("created", "")))
 
     # ----- changing the data (every change is saved at once)
-    def add(self, text: str, author: str = "", part=None):
+    def add(self, text: str, author: str = "", part=None, pin=None):
         text = _clean(text)
         if not text:
             return None
         now = _now()
         n = {"id": _new_id(), "text": text, "author": author or default_author(), "created": now, "edited": now,
              "status": OPEN, "replies": [], "part": dict(part) if part else None}
+        if pin:
+            n["pin"] = dict(pin)
         self.notes.append(n)
         self.save()
         return n
@@ -253,6 +255,28 @@ class NoteStore:
             n.pop("resolved_at", None)
         self.save()
         return True
+
+    def set_pin(self, nid: str, pin) -> bool:
+        """Attach a pin (see viewer_pins) to a note, replacing its old one; pin=None removes it."""
+        n = self.get(nid)
+        if n is None:
+            return False
+        if pin:
+            n["pin"] = dict(pin)
+        else:
+            n.pop("pin", None)
+        n["edited"] = _now()
+        self.save()
+        return True
+
+    def pins(self, which: str = "all") -> list:
+        """[(number, note)] for the notes that have a pin. The number is the pin's place among all pinned notes by
+        creation time, so it does not change when the filter does."""
+        pinned = sorted((n for n in self.notes if n.get("pin")), key=lambda n: str(n.get("created", "")))          # stable: same-second notes keep their order
+        out = [(i + 1, n) for i, n in enumerate(pinned)]
+        if which == "all":
+            return out
+        return [(i, n) for i, n in out if (n.get("status") == RESOLVED) == (which == "resolved")]
 
     def edit(self, nid: str, text: str) -> bool:
         n, text = self.get(nid), _clean(text)

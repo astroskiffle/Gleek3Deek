@@ -52,6 +52,7 @@ from viewer_scene import SceneMixin
 from viewer_uv import UvMixin
 from viewer_uvgen import UvGenMixin
 from viewer_measure import MeasureMixin
+from viewer_pins import PinsMixin
 from viewer_analysis import AnalysisMixin
 from viewer_maps import MapsMixin
 from viewer_capture import CaptureMixin
@@ -61,7 +62,7 @@ from viewer_capture import CaptureMixin
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -83,6 +84,9 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
     analysis_progress = Signal(str, str)  # ("uv" | "mesh", text) while an analysis runs in the background
 
     notes_changed = Signal(str)           # the notes of this model file changed (for the gallery badge)
+    pin_placed = Signal(dict)             # a pin was placed on the model (see viewer_pins)
+    pin_clicked = Signal(str)             # a pin was clicked in the view: the note id
+    pin_mode_changed = Signal(bool)
     measure_changed = Signal()            # measurement results, units, points or section changed
 
     lod_changed = Signal()                # LOD generation progress, results or shown level changed
@@ -246,6 +250,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self._emis_broken = False                 # set when the GPU rejects the emissive shader: the glow is then left out
         self.orbit_speed_idx = min(_setting_int(self.settings, "orbit_speed", 1), len(ORBIT_SPEEDS) - 1)
         self._dragging = False
+        self._pins_init()
         self._axes_widget = None
         self._axes_actor = None
 
@@ -337,6 +342,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
     def clear_scene(self):
         self._lod_reset()
         self._measure_clear(render=False)
+        self._pins_clear()
         self._dims_clear()
         self._section_clear()
         self._measure_result = None
@@ -456,6 +462,8 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
                 if math.hypot(ev.position().x() - x0, ev.position().y() - y0) < 5.0:
                     self.click_choose_part(ev.position().x(), ev.position().y(),
                                            add=bool(ev.modifiers() & Qt.ControlModifier))
+        if self.actors and not self.measure_on and not self.split_on:
+            self._pin_mouse(ev, t)                         # place a pin, or choose the pin under the cursor
         if self.measure_on and self.actors:
             # a click without a drag picks a point; drags still orbit, pan and zoom as normal;
             # dragging a placed marker moves it
