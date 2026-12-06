@@ -29,6 +29,6 @@ USD files that arrived grey now keep their colours and textures:
 - OBJ import: the empty first part that vtkOBJImporter opens before a file's first 'usemtl' is no longer shown (it had no faces).
 - Measure markers keep one size on screen (10 px across) however far you zoom or how big the model is, so they no longer swamp small objects.
 - F now frames what you are working on: the measure points while measuring, else the selected parts, else the whole model. Home (or Shift+F) always frames the whole model; both are in the View menu.
-- Esc now backs out one level: it leaves Measure mode first, and a second Esc returns to the gallery.
+- Esc now backs out one level: it leaves Measure mode first, then unselects the selected parts, and only then returns to the gallery.
 - Ctrl+Z while measuring takes the last measure point away (the Edit menu says 'Undo measure point'); otherwise it undoes file changes as before.
 - The numeric views (1-7: front, back, left, right, top, bottom, iso) now frame what you are working on, like F: the measurement, else the selected parts, else the whole model. R always shows the whole model from the front.

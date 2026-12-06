@@ -209,11 +209,14 @@ class ViewerOpsMixin:
             self.viewer.show_error(msg)
 
     def _escape(self):
-        """Esc backs out one level: measure mode first (it is a mode you entered), then the viewer itself."""
+        """Esc backs out one level: measure mode first (a mode you entered), then the part selection, then the viewer."""
         v = self.viewer
         if self.stack.currentWidget() is v and getattr(v, "measure_on", False):
             v.set_measure_mode(False)
             self.statusBar().showMessage("Measure mode off  (Esc again returns to the gallery)", 5000)
+            return
+        if self.stack.currentWidget() is v and v.clear_part_selection():
+            self.statusBar().showMessage("Selection cleared  (Esc again returns to the gallery)", 5000)
             return
         self.close_viewer()
 

@@ -227,6 +227,15 @@ class SceneMixin:
         self.sel_parts = idxs
         self._pwire_update()
 
+    def clear_part_selection(self) -> bool:
+        """Unselect the parts (in the Parts list too). True if something was selected."""
+        had = bool(self.sel_parts)
+        mp = getattr(self, "_materials_panel", None)
+        if mp is not None:
+            mp.parts.clearSelection()
+        self.highlight_parts([])
+        return had
+
     def materials_panel(self):
         if self._materials_panel is None:
             self._materials_panel = MaterialsPanel(None, self)

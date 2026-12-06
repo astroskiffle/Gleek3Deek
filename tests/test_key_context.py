@@ -39,15 +39,21 @@ def test_escape_leaves_measure_before_closing():
     cls._escape(app)
     assert log == [("measure", False), "msg"]
     viewer.measure_on = False
+    sel = [True]
+    viewer.clear_part_selection = lambda: bool(sel and sel.pop())      # one selection to clear
+    cls._escape(app)
+    assert log[-1] == "msg"                                            # cleared the selection, stayed in the viewer
     cls._escape(app)
     assert log[-1] == "close"
 
 
 def test_views_frame_the_selection_but_r_shows_the_model():
     vtk = pytest.importorskip("vtkmodules.vtkRenderingCore")
-    if not hasattr(vtk, "vtkRenderer"):
+    if type(vtk).__name__ == "MagicMock" or not hasattr(vtk, "vtkRenderer"):
         pytest.skip("needs the real VTK")
     ren = vtk.vtkRenderer()
+    if type(ren.GetActiveCamera().GetDistance()).__name__ == "MagicMock":
+        pytest.skip("needs the real VTK")
     msgs = []
     far = types.SimpleNamespace(GetBounds=lambda: (90, 100, 0, 10, 0, 10), GetVisibility=lambda: True)
     near = types.SimpleNamespace(GetBounds=lambda: (0, 1, 0, 1, 0, 1), GetVisibility=lambda: True)
@@ -66,3 +72,14 @@ def test_views_frame_the_selection_but_r_shows_the_model():
     assert np.allclose(cam.GetFocalPoint(), (0.5, 0.5, 0.5), atol=0.6) and msgs
     vc.CameraMixin.set_view(s, "top", scope="model")
     assert cam.GetFocalPoint()[0] > 30                                   # whole model again
+
+
+def test_clear_part_selection():
+    sc = pytest.importorskip("viewer_scene")
+    cls = next(c for c in vars(sc).values() if isinstance(c, type) and hasattr(c, "clear_part_selection"))
+    cleared = []
+    panel = types.SimpleNamespace(parts=types.SimpleNamespace(clearSelection=lambda: cleared.append(1)))
+    s = types.SimpleNamespace(sel_parts=[2], _materials_panel=panel, highlight_parts=lambda i: cleared.append(i))
+    assert cls.clear_part_selection(s) is True and cleared == [1, []]
+    s.sel_parts = []
+    assert cls.clear_part_selection(s) is False
