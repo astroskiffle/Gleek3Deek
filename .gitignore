@@ -13,3 +13,7 @@ diag_bloom_out/
 
 gleek3deek-library.json
 gleek3deek-library.json.bak
+
+# ray-tracing prototype environment and output
+.venv-rt/
+rt_prototype/rt_proto_out/
