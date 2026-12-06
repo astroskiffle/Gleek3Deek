@@ -1965,6 +1965,8 @@ def cutout_attach(a) -> None:
     try:
         sp = a.GetShaderProperty()
         parts = []
+        if getattr(a, "_mc_untint", False):           # a MatCap on: drop the colour map's tint, keep its alpha
+            parts.append("  if (gkMcOn) fragOutput0.rgb = gkMc;\n")
         if getattr(a, "_cutout", False):
             parts.append(f"  if (fragOutput0.a < {CUTOUT_THRESHOLD:.3f}) discard;\n")
         k = float(getattr(a, "_emis_k", 0.0) or 0.0)

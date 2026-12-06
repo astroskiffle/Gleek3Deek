@@ -103,6 +103,11 @@ class HudMixin:
         self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
                                   "vertex colours that make them look dark, so they are off by default.")
         self.act_vtint.toggled.connect(self.set_vertex_tint)
+        self.act_mctint = QAction("Tint MatCaps with the colour map", self, checkable=True)
+        self.act_mctint.setChecked(self.matcap_tint)
+        self.act_mctint.setToolTip("Off (default): a MatCap shows the pure material, so shape and surface detail read clearly. "
+                                   "On: the model's colour map is multiplied into the MatCap. Normal maps always apply.")
+        self.act_mctint.toggled.connect(self.set_matcap_tint)
         self.act_aomap = QAction("Ambient occlusion map", self, checkable=True)
         self.act_aomap.setChecked(self.ao_map_on)
         self.act_aomap.setToolTip("Darken the ambient light of the environment where the material's occlusion map says so "
@@ -241,6 +246,7 @@ class HudMixin:
         menu.addMenu(self.m_bloom_strength)
         menu.addMenu(self.m_bloom_size)
         menu.addAction(self.act_vtint)
+        menu.addAction(self.act_mctint)
         menu.addAction(self.act_aomap)
         menu.addSeparator()
         menu.addAction(self.act_fxaa)

@@ -237,6 +237,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.bloom_strength = _setting_float(self.settings, "bloom_strength", 1.5)
         self.bloom_size = _setting_float(self.settings, "bloom_size", 0.04)
         self.vertex_tint = str(self.settings.value("vertex_tint", "false")).lower() in ("1", "true")
+        self.matcap_tint = str(self.settings.value("matcap_tint", "false")).lower() in ("1", "true")   # MatCap multiplied by the colour map
         self.ao_map_on = str(self.settings.value("ao_map_on", "true")).lower() in ("1", "true")
         self._aomap_broken = False                                                  # the GPU rejected the occlusion-map shader
         self._emis_broken = False                 # set when the GPU rejects the emissive shader: the glow is then left out

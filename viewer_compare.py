@@ -23,7 +23,7 @@ class CompareMixin:
         return (src.mode, src.matcap_idx, custom, json.dumps(src.env, sort_keys=True, default=str), src.bg_idx,
                 str(src.settings.value("bg_custom", "")), src.grid_on, src.edges_on, src.axes_on, src.transparent,
                 round(float(src.fov), 3), bool(cam.GetParallelProjection()), bool(src.info_on),
-                bool(src.emissive_on), round(float(src.emissive_strength), 3), bool(src.vertex_tint), bool(src.ao_map_on),
+                bool(src.emissive_on), round(float(src.emissive_strength), 3), bool(src.vertex_tint), bool(getattr(src, "matcap_tint", False)), bool(src.ao_map_on),
                 bool(src.bloom_on), round(float(src.bloom_strength), 3), round(float(src.bloom_size), 3),
                 bool(src.fxaa_on), bool(src.line_smooth_on))
 
@@ -47,6 +47,11 @@ class CompareMixin:
             self.act_vtint.setChecked(self.vertex_tint)
             self.act_vtint.blockSignals(False)
             self._apply_vertex_tint()
+        if bool(self.matcap_tint) != bool(getattr(src, "matcap_tint", False)):
+            self.matcap_tint = bool(getattr(src, "matcap_tint", False))
+            self.act_mctint.blockSignals(True)
+            self.act_mctint.setChecked(self.matcap_tint)
+            self.act_mctint.blockSignals(False)
         if bool(self.ao_map_on) != bool(src.ao_map_on):
             self.ao_map_on = bool(src.ao_map_on)
             self.act_aomap.blockSignals(True)

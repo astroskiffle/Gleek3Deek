@@ -63,6 +63,8 @@ class ShadingMixin:
         self._ao_mode = mode
         self._emissive_flags(mode)
         for a in self.actors:
+            if mode != "matcap":
+                a._mc_untint = False
             cutout_attach(a)                      # cut-out textures (leaves) keep their hard edges, lamps their glow
         if mode == "surface" and self._env_code_all():
             try:
@@ -132,13 +134,19 @@ class ShadingMixin:
                 pass
 
     def _install_matcap(self, impl: str, decl: str):
+        untint = not getattr(self, "matcap_tint", False)
+        if untint:                                # VTK multiplies the colour map in after this slot: keep the MatCap's own colour
+            impl = impl + "  gkMc = clamp(mcCol, 0.0, 1.0); gkMcOn = true;\n"
+            decl = decl + "\nbool gkMcOn = false;\nvec3 gkMc = vec3(0.0);\n"
         if self.split_on:
             impl = self._wrap_split(impl)
         for a in self.actors:
             sp = a.GetShaderProperty()
             sp.ClearAllFragmentShaderReplacements()
+            a._mc_untint = False
             if getattr(a, "_unlit", False):
                 continue
+            a._mc_untint = untint
             if decl:                              # global declarations (e.g. the image table)
                 sp.AddFragmentShaderReplacement(
                     "//VTK::Light::Dec", True, "//VTK::Light::Dec\n" + decl, False)
@@ -150,6 +158,11 @@ class ShadingMixin:
         for a in self.actors:
             try:
                 a.GetShaderProperty().ClearAllFragmentShaderReplacements()
+            except Exception:
+                pass
+            a._mc_untint = False
+            try:
+                cutout_attach(a)
             except Exception:
                 pass
             a.GetProperty().SetRepresentationToSurface()
@@ -291,6 +304,13 @@ class ShadingMixin:
                 m = a.GetMapper()
                 if m is not None:
                     m.SetScalarVisibility(bool(self.vertex_tint))
+
+    def set_matcap_tint(self, on: bool):
+        self.matcap_tint = bool(on)
+        self.settings.setValue("matcap_tint", "true" if on else "false")
+        if self.mode == "matcap" and self.actors:
+            self.set_mode("matcap", force=True)
+        self.message.emit("MatCap tinted by the colour map" if on else "MatCap shows the pure material (colour map ignored)")
 
     def set_vertex_tint(self, on: bool):
         self.vertex_tint = bool(on)
