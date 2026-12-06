@@ -2773,6 +2773,8 @@ def _import_actors(path: str, ext: str) -> list:
             continue
         m.Update()
         ds = _mapper_data(m)
+        if ds is not None and ds.GetNumberOfPoints() > 0 and ds.GetNumberOfCells() == 0:
+            continue                              # vtkOBJImporter opens an empty group before the first 'usemtl': it shows nothing
         if ds is not None and ds.GetNumberOfPoints() > 0:
             if patched_obj:
                 _drop_dummy_uvs(ds)

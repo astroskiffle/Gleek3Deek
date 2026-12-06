@@ -26,3 +26,4 @@ USD files that arrived grey now keep their colours and textures:
 - MatCaps now show the pure material: the colour map no longer tints them (its transparency still cuts out), normal maps still apply, and Look > 'Tint MatCaps with the colour map' brings the old look back.
 - Transparent surfaces (glass) get a faint Fresnel edge glow so they can be seen; Look > 'Edge glow on transparent surfaces' (on by default). Fully transparent FBX glass shows its rim.
 - Export: save the selected parts (or every part) as separate files, one per part, from the Export dialog or the Parts list's right-click menu. Nothing is simplified; materials and full-size textures are kept (GLB embeds them, OBJ files share one textures folder); parts can stay in place, be centred, or stand on the origin. Exploded views are exported at rest.
+- OBJ import: the empty first part that vtkOBJImporter opens before a file's first 'usemtl' is no longer shown (it had no faces).
