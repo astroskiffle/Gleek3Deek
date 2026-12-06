@@ -9,6 +9,9 @@ import turn as turnmod
 from viewer_helpers import fov_distance, ORBIT_SPEEDS, turntable_rel
 
 
+FRAME_MIN_FRACTION = 0.03        # F never frames a box smaller than this fraction of the model's size
+
+
 class CameraMixin:
     """Methods of Viewer: Camera: standard views, projection, up axis, turntable, field of view, bookmarks and auto-orbit"""
 
@@ -143,14 +146,57 @@ class CameraMixin:
         self.act_turntable.toggle()
 
     # ----- fit to view, field of view, saved views ----
+    def _frame_target(self):
+        """What F should frame: ('measure', points), ('parts', indices) or ('model', None)."""
+        if getattr(self, "measure_on", False) and len(getattr(self, "_meas_pts", [])) >= 1:
+            return "measure", [np.asarray(q, dtype=float) for q in self._meas_pts]
+        idx = [i for i in self.sel_parts if 0 <= i < len(self.actors) and self.actors[i].GetVisibility()]
+        if idx:
+            return "parts", idx
+        return "model", None
+
+    def _frame_box(self, lo, hi):
+        """Bring the box lo..hi into view without changing the viewing direction. A box smaller than a few per cent of the
+        model (two close measure points, one point) is widened, so the view never zooms in absurdly far."""
+        mlo, mhi = self._model_bounds()
+        diag = float(np.linalg.norm(np.asarray(mhi, float) - np.asarray(mlo, float)))
+        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+        mid = (lo + hi) / 2.0
+        half = np.maximum((hi - lo) / 2.0, max(diag * FRAME_MIN_FRACTION, 1e-9) / 2.0)
+        b = [mid[0] - half[0], mid[0] + half[0], mid[1] - half[1], mid[1] + half[1], mid[2] - half[2], mid[2] + half[2]]
+        self.renderer.ResetCamera(*b)
+        self.renderer.GetActiveCamera().Zoom(1.05)
+        self.renderer.ResetCameraClippingRange()
+
     def fit_view(self):
-        """F: re-centre and re-fit the model without changing the viewing direction."""
+        """F: frame what you are working on - the measure points while measuring, else the selected parts, else the whole
+        model. The viewing direction does not change. Home frames the whole model whatever is selected."""
+        if not self.actors:
+            return
+        kind, what = self._frame_target()
+        if kind == "measure":
+            pts = np.asarray(what)
+            self._frame_box(pts.min(axis=0), pts.max(axis=0))
+            self.message.emit("Framed the measurement  (Home frames the whole model)")
+        elif kind == "parts":
+            bb = np.array([self.actors[i].GetBounds() for i in what], dtype=float).reshape(-1, 3, 2)
+            self._frame_box(bb[:, :, 0].min(0), bb[:, :, 1].max(0))
+            self.message.emit(f"Framed {len(what)} selected part{'s' if len(what) != 1 else ''}  (Home frames the whole model)")
+        else:
+            self.fit_model(announce=False)
+            return
+        self.rw.Render()
+
+    def fit_model(self, announce: bool = True):
+        """Home: re-centre and re-fit the whole model without changing the viewing direction."""
         if not self.actors:
             return
         self._reset_camera()
         self.renderer.GetActiveCamera().Zoom(1.05)
         self.renderer.ResetCameraClippingRange()
         self.rw.Render()
+        if announce:
+            self.message.emit("Framed the whole model")
 
     def set_fov(self, deg: float):
         """Change the field of view; the camera moves so the model stays the same size."""

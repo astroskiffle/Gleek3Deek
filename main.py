@@ -370,7 +370,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
             ("L", v.toggle_environment), ("Shift+L", v.open_environment_panel),
             ("Ctrl+L", v.cycle_lighting_preset),
             ("I", v.toggle_info),
-            ("G", v.toggle_grid), ("F", v.fit_view), ("H", v.toggle_turntable),
+            ("G", v.toggle_grid), ("F", v.fit_view), ("Home", v.fit_model), ("Shift+F", v.fit_model), ("H", v.toggle_turntable),
             ("V", v.cycle_view_channel), ("D", v.toggle_split), ("Shift+D", v.cycle_split_style), ("Shift+U", v.toggle_uv_view), ("Shift+M", v.open_materials_panel), ("Shift+R", v.toggle_measure_mode),
             ("Shift+W", v.toggle_edges), ("Shift+G", v.open_scene_panel),
             ("Esc", self.close_viewer),

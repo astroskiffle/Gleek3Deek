@@ -236,6 +236,8 @@ class HudMixin:
             menu.addAction(a)
         menu.addMenu(self.m_turn)
         menu.addMenu(self.m_views)
+        menu.addAction("Frame selection / measurement\tF", self.fit_view)
+        menu.addAction("Frame whole model\tHome", self.fit_model)
         menu.addMenu(self.m_speed)
         for a in (self.act_grid, self.act_turntable, self.act_info, self.act_uv):
             menu.addAction(a)

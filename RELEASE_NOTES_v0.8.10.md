@@ -28,3 +28,4 @@ USD files that arrived grey now keep their colours and textures:
 - Export: save the selected parts (or every part) as separate files, one per part, from the Export dialog or the Parts list's right-click menu. Nothing is simplified; materials and full-size textures are kept (GLB embeds them, OBJ files share one textures folder); parts can stay in place, be centred, or stand on the origin. Exploded views are exported at rest.
 - OBJ import: the empty first part that vtkOBJImporter opens before a file's first 'usemtl' is no longer shown (it had no faces).
 - Measure markers keep one size on screen (10 px across) however far you zoom or how big the model is, so they no longer swamp small objects.
+- F now frames what you are working on: the measure points while measuring, else the selected parts, else the whole model. Home (or Shift+F) always frames the whole model; both are in the View menu.
