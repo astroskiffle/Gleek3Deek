@@ -178,6 +178,16 @@ class NotesTab(QWidget):
         for b in (self.pin_btn, self.show_btn, self.unpin_btn):
             r3.addWidget(b)
         root.addLayout(r3)
+        r4 = QHBoxLayout()
+        self.export_btn = QPushButton("Export report\u2026")
+        self.export_btn.setToolTip("Save the notes as an HTML page with a picture of each pin's view, as Markdown text, or as JSON")
+        self.export_btn.clicked.connect(self.export_report)
+        self.email_btn = QPushButton("E-mail\u2026")
+        self.email_btn.setToolTip("Save the HTML report, then open a new e-mail to attach it to")
+        self.email_btn.clicked.connect(self.email_report)
+        r4.addWidget(self.export_btn)
+        r4.addWidget(self.email_btn)
+        root.addLayout(r4)
         for sig, fn in (("pin_placed", self._pin_placed), ("pin_clicked", self._pin_clicked_in_view),
                         ("pin_mode_changed", self._pin_mode_changed)):
             s = getattr(viewer, sig, None)
@@ -274,6 +284,9 @@ class NotesTab(QWidget):
             b.setEnabled(bool(sel))
         n = self.store.get(self._current_id()) if sel else None
         self.pin_btn.setEnabled(have)
+        has_notes = have and bool(self.store.notes)
+        self.export_btn.setEnabled(has_notes)
+        self.email_btn.setEnabled(has_notes)
         self.show_btn.setEnabled(bool(n and n.get("pin")))
         self.unpin_btn.setEnabled(bool(n and n.get("pin")))
         self.resolve_btn.setText("Reopen" if n and n.get("status") == notes_mod.RESOLVED else "Resolve")
@@ -456,3 +469,96 @@ class NotesTab(QWidget):
         if QMessageBox.question(self, "Delete note", "Delete this note and its replies?") == QMessageBox.Yes:
             self.store.delete(nid)
             self._changed()
+
+    # ----- report and e-mail
+    KINDS = [("html", "HTML report with a picture of each pin's view", ".html", "HTML page (*.html)"),
+             ("html_text", "HTML report, text only", ".html", "HTML page (*.html)"),
+             ("md", "Markdown text (for pasting into a ticket)", ".md", "Markdown (*.md)"),
+             ("json", "Notes as JSON (to import into another copy)", ".json", "JSON (*.json)")]
+
+    def build_report(self, kind: str, include_resolved: bool = True):
+        """The report as bytes for a kind in KINDS, or None if there is nothing to write."""
+        import json
+        import notes_report as rep
+        s = self.store
+        if s is None or not s.notes:
+            return None
+        name, author = os.path.basename(s.model), self._author()
+        if kind == "md":
+            return rep.markdown_report(name, s.notes, author, include_resolved).encode("utf-8")
+        if kind == "json":
+            keep = rep.select_notes(s.notes, include_resolved)
+            return json.dumps({"version": notes_mod.VERSION, "model": name, "notes": keep}, indent=1, ensure_ascii=False).encode("utf-8")
+        shots, overview = ({}, None)
+        if kind == "html":
+            snap = getattr(self.viewer, "note_snapshots", None)
+            if snap is not None:
+                shots, overview = snap(rep.select_notes(s.notes, include_resolved))
+        return rep.html_report(name, s.notes, shots, overview, author, include_resolved).encode("utf-8")
+
+    def _ask_export(self, email: bool):
+        """Options dialog, then the file dialog. Returns (kind, include_resolved, path) or None."""
+        from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout
+        dlg = QDialog(self)
+        dlg.setWindowTitle("E-mail the notes" if email else "Export notes")
+        lay = QFormLayout(dlg)
+        kind = QComboBox()
+        for k, label, _e, _f in self.KINDS[:1] if email else self.KINDS:
+            kind.addItem(label, k)
+        lay.addRow("Format", kind)
+        chk = QCheckBox("Include resolved notes")
+        chk.setChecked(True)
+        lay.addRow(chk)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addRow(bb)
+        if dlg.exec() != QDialog.Accepted:
+            return None
+        k = kind.currentData()
+        _k, _l, ext, filt = next(x for x in self.KINDS if x[0] == k)
+        stem = os.path.splitext(os.path.basename(self.store.model))[0]
+        import notes_report as rep
+        start = os.path.join(os.path.dirname(self.store.model), f"{rep.safe_stem(stem)}_notes{ext}")
+        fn, _ = QFileDialog.getSaveFileName(self, "Save the notes report", start, filt)
+        if not fn:
+            return None
+        if not fn.lower().endswith(ext):
+            fn += ext
+        return k, chk.isChecked(), fn
+
+    def _write_report(self, kind: str, include_resolved: bool, path: str) -> bool:
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            data = self.build_report(kind, include_resolved)
+            if data is None:
+                return False
+            with open(path, "wb") as fh:
+                fh.write(data)
+            return True
+        except OSError as e:
+            QMessageBox.warning(self, "Notes report", f"Could not save the report.\n\n{e}")
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def export_report(self):
+        ask = self._ask_export(False)
+        if ask and self._write_report(*ask):
+            self.viewer.message.emit(f"Saved {ask[2]}")
+
+    def email_report(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        import notes_report as rep
+        ask = self._ask_export(True)
+        if not ask or not self._write_report(*ask):
+            return
+        o, r = self.store.counts()
+        name = os.path.basename(self.store.model)
+        body = (f"Review notes for {name}: {o} open, {r} resolved.\n\n"
+                f"The report is saved as {os.path.basename(ask[2])}. Please attach it to this message.\n")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(ask[2])))        # the folder, so the file can be dragged in
+        QDesktopServices.openUrl(QUrl(rep.mailto_url(f"Review notes: {name}", body)))
+        self.viewer.message.emit(f"Saved {ask[2]}; attach it to the e-mail that opened")

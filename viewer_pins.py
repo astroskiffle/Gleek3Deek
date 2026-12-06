@@ -91,6 +91,50 @@ class PinsMixin:
         self.renderer.ResetCameraClippingRange()
         self.rw.Render()
 
+    # ----- snapshots for the report
+    def snapshot_jpeg(self, max_w: int = 900, quality: int = 85):
+        """The view as JPEG bytes at most `max_w` pixels wide (a transparent capture is put on white), or None."""
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QColor, QImage, QPainter
+        img = self.grab_image()
+        if img is None or img.isNull():
+            return None
+        if img.width() > max_w:
+            img = img.scaledToWidth(max_w, Qt.SmoothTransformation)
+        flat = QImage(img.size(), QImage.Format_RGB32)
+        flat.fill(QColor("white"))
+        p = QPainter(flat)
+        p.drawImage(0, 0, img)
+        p.end()
+        ba = QByteArray()
+        buf = QBuffer(ba)
+        buf.open(QIODevice.WriteOnly)
+        flat.save(buf, "JPG", quality)
+        buf.close()
+        return bytes(ba)
+
+    def note_snapshots(self, notes) -> tuple:
+        """(per-note pictures, overview): for every note with a pin, the view it was placed from with that pin highlighted,
+        plus the current view. The camera, the selected pin and the pins' visibility are put back afterwards."""
+        saved, sel, was_visible = self.camera_state(), self._pin_selected, self.pins_visible
+        shots = {}
+        try:
+            self.set_pins_visible(True)
+            self.select_pin("")
+            overview = self.snapshot_jpeg()
+            for n in notes:
+                cam = (n.get("pin") or {}).get("camera")
+                if not cam:
+                    continue
+                self.go_camera_state(cam)
+                self.select_pin(n["id"])
+                shots[n["id"]] = self.snapshot_jpeg()
+        finally:
+            self.go_camera_state(saved)
+            self.select_pin(sel)
+            self.set_pins_visible(was_visible)
+        return shots, overview
+
     # ----- placing a pin
     def set_pin_mode(self, on: bool):
         on = bool(on) and bool(self.actors) and not self.measure_on

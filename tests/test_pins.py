@@ -104,3 +104,28 @@ def test_hiding_pins_keeps_them_but_removes_them_from_view_and_hit_testing():
         assert v.pins_visible and v.act_pins.isChecked() and it["dot"].GetVisibility()
     finally:
         v.close()
+
+
+def test_note_snapshots_return_pictures_and_put_everything_back():
+    vmod = _real_viewer()
+    from PySide6.QtWidgets import QApplication
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    app = QApplication.instance() or QApplication([])
+    v = vmod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        s = vtkCubeSource(); s.Update(); mp = vtkPolyDataMapper(); mp.SetInputData(s.GetOutput())
+        a = vtkActor(); a.SetMapper(mp); a._name = "cube"
+        v.show_model([a], "m", ""); app.processEvents()
+        cam = v.camera_state()
+        pin_cam = dict(cam, pos=[cam["pos"][0] + 1.0, cam["pos"][1], cam["pos"][2]])
+        notes_ = [{"id": "n1", "pin": {"part": "cube", "index": 0, "local": [0, 0, .5], "camera": pin_cam}}, {"id": "n2"}]
+        v.set_pin_mode(False)
+        v.set_pins_visible(False)
+        v.set_pins([("n1", 1, notes_[0]["pin"], False)])
+        shots, overview = v.note_snapshots(notes_)
+        assert set(shots) == {"n1"} and shots["n1"][:2] == b"\xff\xd8" and overview[:2] == b"\xff\xd8"     # JPEG data
+        assert np.allclose(v.camera_state()["pos"], cam["pos"]) and v.pins_visible is False and v._pin_selected == ""
+    finally:
+        v.close()
