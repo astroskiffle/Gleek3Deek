@@ -23,8 +23,9 @@ class CameraMixin:
             u, f, r = (0, 1, 0), (0, 0, 1), (1, 0, 0)
         return np.array(u, float), np.array(f, float), np.array(r, float)
 
-    def set_view(self, name: str):
-        """Front/back/left/right/top/bottom/iso relative to the model's up axis."""
+    def set_view(self, name: str, scope: str = "target"):
+        """Front/back/left/right/top/bottom/iso relative to the model's up axis. Like F, the view frames what you are working
+        on (the measure points, else the selected parts, else the whole model); scope="model" always frames the whole model."""
         if not self.actors:
             return
         u, f, r = self._axes_vectors()
@@ -32,6 +33,20 @@ class CameraMixin:
                  "top": (u, -f), "bottom": (-u, f), "iso": (f + r + u, u)}
         d, up = views.get(name, views["front"])
         d = d / np.linalg.norm(d)
+        kind, what = self._frame_target() if scope == "target" else ("model", None)
+        if kind != "model":
+            lo, hi = self._target_box(kind, what)
+            cam = self.renderer.GetActiveCamera()
+            mid = (lo + hi) / 2.0
+            dist = max(cam.GetDistance(), 1e-6)
+            cam.SetFocalPoint(*mid)
+            cam.SetPosition(*(mid + d * dist))
+            cam.SetViewUp(*up)
+            self._frame_box(lo, hi)
+            self.rw.Render()
+            self.message.emit(f"{name.capitalize()} view of the {'measurement' if kind == 'measure' else 'selected parts'}"
+                              "  (R shows the whole model)")
+            return
         self._reset_camera()                             # recentre on the model
         cam = self.renderer.GetActiveCamera()
         fp = np.array(cam.GetFocalPoint())
@@ -44,7 +59,8 @@ class CameraMixin:
         self.rw.Render()
 
     def reset_camera(self):
-        self.set_view("front")
+        """R: the front view of the whole model, whatever is selected or measured."""
+        self.set_view("front", scope="model")
 
     def set_ortho(self, on: bool):
         cam = self.renderer.GetActiveCamera()
@@ -155,6 +171,14 @@ class CameraMixin:
             return "parts", idx
         return "model", None
 
+    def _target_box(self, kind, what):
+        """The box (lo, hi) around what F frames: measure points or selected parts."""
+        if kind == "measure":
+            pts = np.asarray(what)
+            return pts.min(axis=0), pts.max(axis=0)
+        bb = np.array([self.actors[i].GetBounds() for i in what], dtype=float).reshape(-1, 3, 2)
+        return bb[:, :, 0].min(0), bb[:, :, 1].max(0)
+
     def _frame_box(self, lo, hi):
         """Bring the box lo..hi into view without changing the viewing direction. A box smaller than a few per cent of the
         model (two close measure points, one point) is widened, so the view never zooms in absurdly far."""
@@ -175,12 +199,10 @@ class CameraMixin:
             return
         kind, what = self._frame_target()
         if kind == "measure":
-            pts = np.asarray(what)
-            self._frame_box(pts.min(axis=0), pts.max(axis=0))
+            self._frame_box(*self._target_box(kind, what))
             self.message.emit("Framed the measurement  (Home frames the whole model)")
         elif kind == "parts":
-            bb = np.array([self.actors[i].GetBounds() for i in what], dtype=float).reshape(-1, 3, 2)
-            self._frame_box(bb[:, :, 0].min(0), bb[:, :, 1].max(0))
+            self._frame_box(*self._target_box(kind, what))
             self.message.emit(f"Framed {len(what)} selected part{'s' if len(what) != 1 else ''}  (Home frames the whole model)")
         else:
             self.fit_model(announce=False)

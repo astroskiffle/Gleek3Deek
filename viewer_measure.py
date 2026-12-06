@@ -316,6 +316,13 @@ class MeasureMixin:
             self.rw.Render()
             self.measure_changed.emit()
 
+    def measure_undo_point(self):
+        """Ctrl+Z while measuring: take the last point away."""
+        if self._meas_pts:
+            self._meas_pts.pop()
+            self._measure_rebuild()
+            self.measure_changed.emit()
+
     def measure_clear_points(self):
         self._measure_clear()
 

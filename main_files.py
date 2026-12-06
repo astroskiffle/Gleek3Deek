@@ -18,6 +18,14 @@ from gallery import ORIENT, orient_state, set_orient_state
 from main_widgets import fileops_companion_count
 
 
+
+def _measure_undoable(win) -> bool:
+    """Ctrl+Z in the viewer, while measuring, takes the last measure point away instead of undoing a file change."""
+    v = getattr(win, "viewer", None)
+    stack = getattr(win, "stack", None)
+    return bool(v is not None and stack is not None and stack.currentWidget() is v
+                and getattr(v, "measure_on", False) and getattr(v, "_meas_pts", None))
+
 class FileActionsMixin:
     """File actions from the gallery: rename, clipboard, copy to / move to, undo, delete (the work itself is in fileops.py)."""
 
@@ -235,7 +243,10 @@ class FileActionsMixin:
         self._update_undo_action()
 
     def _update_undo_action(self):
-        if self._undo:
+        if _measure_undoable(self):
+            self.act_undo.setText("Undo measure point\tCtrl+Z")
+            self.act_undo.setEnabled(True)
+        elif self._undo:
             self.act_undo.setText(f"Undo {self._undo[-1]['label']}\tCtrl+Z")
             self.act_undo.setEnabled(True)
         else:
@@ -243,6 +254,10 @@ class FileActionsMixin:
             self.act_undo.setEnabled(False)
 
     def _undo_last(self):
+        if _measure_undoable(self):
+            self.viewer.measure_undo_point()
+            self._update_undo_action()
+            return
         if not self._undo:
             return
         entry = self._undo.pop()

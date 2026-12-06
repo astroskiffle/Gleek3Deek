@@ -373,7 +373,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
             ("G", v.toggle_grid), ("F", v.fit_view), ("Home", v.fit_model), ("Shift+F", v.fit_model), ("H", v.toggle_turntable),
             ("V", v.cycle_view_channel), ("D", v.toggle_split), ("Shift+D", v.cycle_split_style), ("Shift+U", v.toggle_uv_view), ("Shift+M", v.open_materials_panel), ("Shift+R", v.toggle_measure_mode),
             ("Shift+W", v.toggle_edges), ("Shift+G", v.open_scene_panel),
-            ("Esc", self.close_viewer),
+            ("Esc", self._escape),
         ]
         for i, key in enumerate(("front", "back", "right", "left", "top", "bottom", "iso"), 1):
             bindings.append((str(i), lambda k=key: v.set_view(k)))
@@ -429,6 +429,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.act_undo.setShortcut(QKeySequence("Ctrl+Z"))
         self.act_undo.triggered.connect(self._undo_last)
         self._update_undo_action()
+        self.viewer.measure_changed.connect(self._update_undo_action)
         em.addSeparator()
         self.select_menu = em.addMenu("Select all with…")
         self.select_menu.aboutToShow.connect(lambda: self.gallery.fill_select_menu(self.select_menu))
@@ -519,6 +520,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.tools_menu.menuAction().setEnabled(on)
         for sc in self._viewer_shortcuts:
             sc.setEnabled(on)
+        self._update_undo_action()
         self._apply_drawer(self._drawer_animate_ok)      # closes in the gallery, reopens in the viewer
 
     # ----- helpers

@@ -208,6 +208,15 @@ class ViewerOpsMixin:
         if token == self.token and self.stack.currentWidget() is self.viewer:
             self.viewer.show_error(msg)
 
+    def _escape(self):
+        """Esc backs out one level: measure mode first (it is a mode you entered), then the viewer itself."""
+        v = self.viewer
+        if self.stack.currentWidget() is v and getattr(v, "measure_on", False):
+            v.set_measure_mode(False)
+            self.statusBar().showMessage("Measure mode off  (Esc again returns to the gallery)", 5000)
+            return
+        self.close_viewer()
+
     def close_viewer(self):
         self.token += 1                  # invalidate in-flight loads
         self.stop_compare()
