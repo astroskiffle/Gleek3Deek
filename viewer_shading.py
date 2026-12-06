@@ -85,7 +85,8 @@ class ShadingMixin:
                                 if mode == "matcap" else "MatCap")
         self._place_hud()
         self.rw.Render()
-        if any(getattr(a, "_emis_k", 0) or getattr(a, "_emis_only", False) for a in self.actors) and _shader_error_since(log_pos):
+        if (not self._uv_saved and any(getattr(a, "_emis_k", 0) or getattr(a, "_emis_only", False) for a in self.actors)
+                and _shader_error_since(log_pos)):
             self._emis_broken = True              # the emissive step did not compile on this GPU: leave the glow out
             self._emissive_flags(self.mode)
             for a in self.actors:

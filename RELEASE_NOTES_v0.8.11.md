@@ -11,3 +11,5 @@
 - The main stylesheet now takes its whole colour palette from `theme.py` (the result is identical, so nothing looks different), meaning a future colour change is made in one place.
 
 ## Fixed
+
+- **Emissive glow after a UV heatmap or test grid.** The heatmap and test grid take the emissive map off a part while they are shown; the glow could be marked as "rejected by the GPU" during that time and then refused to come back (DamagedHelmet) until the model was reopened. It is no longer judged while a heatmap is up, and returning to the normal view tries the glow again.

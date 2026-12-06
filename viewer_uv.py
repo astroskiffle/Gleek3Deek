@@ -472,6 +472,12 @@ class UvMixin:
                 self._install_env()
             except Exception:
                 pass
+            if self._emis_broken:                     # the glow was switched off while the heatmap hid its map: try it again
+                self._emis_broken = False
+                try:
+                    self.set_mode(self.mode, force=True)
+                except Exception:
+                    pass
 
     def set_uv_view(self, on: bool):
         self.uv_on = bool(on)
