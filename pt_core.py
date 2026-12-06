@@ -11,6 +11,9 @@ import numpy as np
 
 MAX_SPP = 512                      # a still camera stops refining here
 MOVING_SECONDS = 0.30              # after the last camera change the view counts as moving for this long
+MAX_SHOT_SIDE = 4096               # the longest side of a screenshot
+SHOT_SPP = 256                     # samples per pixel in a screenshot
+SHOT_BATCH = 32                    # samples per pass while it renders (the window stays alive between passes)
 MAX_SIDE = 1600                    # the longest side of the rendered image, in pixels
 
 

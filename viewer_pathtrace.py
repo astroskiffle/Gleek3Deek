@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 
 import numpy as np
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QEventLoop, QTimer, Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel
 
@@ -124,6 +124,7 @@ class PathTraceMixin:
         self._pt_key = None
         self._pt_moving_until = 0.0
         self._pt_prog = ProgressiveImage()
+        self._pt_capturing = False
         self._pt_last = None                        # the latest linear picture (to redo exposure and tone without rendering)
         self._pt_plan = None
         self._pt_post = None
@@ -260,7 +261,7 @@ class PathTraceMixin:
 
     # ----- the render loop
     def _pt_tick(self):
-        if not self.pt_on or self._pt is None:
+        if not self.pt_on or self._pt is None or self._pt_capturing:
             return
         if not self.actors:
             return self.set_pathtrace(False)
@@ -340,3 +341,44 @@ class PathTraceMixin:
         h, w = rgb.shape[:2]
         qi = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self._pt_label.setPixmap(QPixmap.fromImage(qi))
+
+    # ----- screenshots
+    def grab_pathtraced(self):
+        """A screenshot of the path-traced view: the same camera, rendered at the screenshot scale to PT_SHOT_SPP samples per
+        pixel (no denoiser, so fine detail stays), finished like the live picture. Transparent background if that is set."""
+        if not (self.pt_on and self._pt is not None):
+            return None
+        cam = self.renderer.GetActiveCamera()
+        dpr = float(self.devicePixelRatioF())
+        W = int(self.vtk_widget.width() * dpr) * max(1, int(self.shot_scale))
+        H = int(self.vtk_widget.height() * dpr) * max(1, int(self.shot_scale))
+        w, h = pt_core.render_size(W, H, 1.0, cap=pt_core.MAX_SHOT_SIDE)
+        pos, foc, up, fov = cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle()
+        params = pt_core.camera_params(pos, foc, up, fov, w, h)
+        prog = ProgressiveImage()
+        self._pt_capturing = True
+        try:
+            while prog.spp < pt_core.SHOT_SPP:
+                n = min(pt_core.SHOT_BATCH, pt_core.SHOT_SPP - prog.spp)
+                prog.add(pt_core.despeckle(self._pt.render(params, n, 1000 + prog.spp)), n)
+                self.message.emit(f"Rendering the screenshot… {prog.spp} of {pt_core.SHOT_SPP} samples")
+                QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+            lin = prog.mean()
+        except Exception as e:
+            self.message.emit(f"The path-traced screenshot failed: {str(e)[:140]}")
+            return None
+        finally:
+            self._pt_capturing = False
+        plan = pt_core.plan_lighting(self.env, self._pano is not None)
+        disp = pt_core.to_display(lin[..., :3], plan["ev"], plan["tone"])
+        if self.shot_transparent:
+            rgba = np.ascontiguousarray(np.concatenate(
+                [pt_core.to_uint8(disp), pt_core.to_uint8(np.clip(lin[..., 3:4], 0.0, 1.0))], -1))
+            return QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+        if not plan["show_sky"]:
+            bottom = self.renderer.GetBackground()
+            top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
+            disp = pt_core.composite_background(disp, lin[..., 3], bottom, top)
+        rgb = np.ascontiguousarray(pt_core.to_uint8(disp))
+        self.message.emit("Path-traced screenshot ready")
+        return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()

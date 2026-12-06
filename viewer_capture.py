@@ -90,8 +90,16 @@ class CaptureMixin:
                 self._axes_widget.SetEnabled(1)
             self.rw.Render()
 
+    def _screenshot_image(self):
+        """What the screenshot buttons capture: the path-traced picture while that view is on, else the 3D view."""
+        if getattr(self, "pt_on", False):
+            img = self.grab_pathtraced()
+            if img is not None:
+                return img
+        return self.grab_image()
+
     def save_screenshot(self):
-        img = self.grab_image()
+        img = self._screenshot_image()
         if img is None:
             self.message.emit("Nothing to capture yet")
             return
@@ -106,7 +114,7 @@ class CaptureMixin:
             self.message.emit(f"Saved {fn}" if ok else "Could not save the screenshot")
 
     def copy_screenshot(self):
-        img = self.grab_image()
+        img = self._screenshot_image()
         if img is None:
             self.message.emit("Nothing to capture yet")
             return

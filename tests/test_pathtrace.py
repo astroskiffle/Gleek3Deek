@@ -433,3 +433,41 @@ def test_a_see_through_actor_becomes_glass_only_when_transparency_is_respected()
     assert abs(vp.mesh_from_actor(a, True).opacity - 0.4) < 1e-6
     a._tr = types.SimpleNamespace(has_effect=True, cutout=True, layers=[])
     assert not vp.mesh_from_actor(a, True).glass                                              # a cut-out is a mask, not glass
+
+
+@needs_qt
+def test_screenshot_in_the_path_traced_view_captures_the_path_traced_picture(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(300, 200); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        assert v.grab_pathtraced() is None                              # not in the path-traced view: nothing to capture
+        v.set_pathtrace(True)
+        v.shot_scale, v.shot_transparent = 2, False
+        v._pt_tick()
+        tracer = v._pt
+        n = len(tracer.calls)
+        img = v.grab_pathtraced()
+        want = pt_core.render_size(v.vtk_widget.width() * 2, v.vtk_widget.height() * 2, 1.0, cap=pt_core.MAX_SHOT_SIDE)
+        assert (img.width(), img.height()) == want and not img.hasAlphaChannel()
+        calls = tracer.calls[n:]
+        assert sum(c[2] for c in calls) == pt_core.SHOT_SPP and all((c[0], c[1]) == want for c in calls)   # all of it at the shot size
+        assert not v._pt_capturing
+        v.shot_transparent = True
+        t = v.grab_pathtraced()
+        assert t.hasAlphaChannel() and t.pixelColor(2, 2).alpha() == 255                                  # the model covers the pixel
+        v.shot_scale = 4
+        v.resize(2400, 1600); app.processEvents()
+        big = v.grab_pathtraced()
+        assert max(big.width(), big.height()) <= pt_core.MAX_SHOT_SIDE                                    # capped
+        assert v._screenshot_image().size() == big.size()                                                # what the buttons use
+        v.set_pathtrace(False)
+        assert v.grab_pathtraced() is None
+    finally:
+        v.close()
