@@ -87,6 +87,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
     pin_placed = Signal(dict)             # a pin was placed on the model (see viewer_pins)
     pin_clicked = Signal(str)             # a pin was clicked in the view: the note id
     pin_mode_changed = Signal(bool)
+    pins_visibility_changed = Signal(bool)
     measure_changed = Signal()            # measurement results, units, points or section changed
 
     lod_changed = Signal()                # LOD generation progress, results or shown level changed

@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
 import notes as notes_mod
@@ -97,6 +97,14 @@ class NotesTab(QWidget):
             self.filter.addItem(label, k)
         self.filter.currentIndexChanged.connect(self._fill)
         row.addWidget(self.filter)
+        self.pins_chk = QCheckBox("Show pins")
+        self.pins_chk.setChecked(bool(getattr(viewer, "pins_visible", True)))
+        self.pins_chk.setToolTip("Show or hide the numbered pins on the model (also in the View menu). The notes are kept.")
+        self.pins_chk.toggled.connect(lambda on: getattr(viewer, "set_pins_visible", lambda _o: None)(on))
+        row.addWidget(self.pins_chk)
+        pv = getattr(viewer, "pins_visibility_changed", None)
+        if pv is not None and hasattr(pv, "connect"):
+            pv.connect(lambda on: self.pins_chk.setChecked(bool(on)) if self.pins_chk.isChecked() != bool(on) else None)
         row.addStretch(1)
         row.addWidget(QLabel("As"))
         self.author = QLineEdit(str(viewer.settings.value("notes_author", "") or notes_mod.default_author()))

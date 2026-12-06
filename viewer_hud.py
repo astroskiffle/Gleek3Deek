@@ -103,6 +103,10 @@ class HudMixin:
         self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
                                   "vertex colours that make them look dark, so they are off by default.")
         self.act_vtint.toggled.connect(self.set_vertex_tint)
+        self.act_pins = QAction("Show note pins", self, checkable=True)
+        self.act_pins.setChecked(self.pins_visible)
+        self.act_pins.setToolTip("The numbered pins from the Notes tab. Hiding them keeps the notes and their numbers.")
+        self.act_pins.toggled.connect(self.set_pins_visible)
         self.act_glass = QAction("Edge glow on transparent surfaces", self, checkable=True)
         self.act_glass.setChecked(self.glass_edge)
         self.act_glass.setToolTip("A faint rim at the edges of glass and other see-through parts, so they can be seen. "
@@ -239,7 +243,7 @@ class HudMixin:
         menu.addAction("Frame selection / measurement\tF", self.fit_view)
         menu.addAction("Frame whole model\tHome", self.fit_model)
         menu.addMenu(self.m_speed)
-        for a in (self.act_grid, self.act_turntable, self.act_info, self.act_uv):
+        for a in (self.act_grid, self.act_turntable, self.act_info, self.act_pins, self.act_uv):
             menu.addAction(a)
         self._gated = menu.actions()[first:]
 

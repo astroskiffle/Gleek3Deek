@@ -78,3 +78,29 @@ def test_pins_follow_an_exploded_part_and_hide_with_it():
         assert v._pin_items == []
     finally:
         v.close()
+
+
+def test_hiding_pins_keeps_them_but_removes_them_from_view_and_hit_testing():
+    vmod = _real_viewer()
+    from PySide6.QtWidgets import QApplication
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    app = QApplication.instance() or QApplication([])
+    v = vmod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        s = vtkCubeSource(); s.Update(); mp = vtkPolyDataMapper(); mp.SetInputData(s.GetOutput())
+        a = vtkActor(); a.SetMapper(mp); a._name = "cube"
+        v.show_model([a], "m", "")
+        v._annotation_renderer()
+        v.set_pins([("n1", 1, {"part": "cube", "index": 0, "local": [0.0, 0.0, 0.5]}, False)])
+        v.set_pins_visible(True); v._pins_update()
+        assert v._pin_items[0]["dot"].GetVisibility() and v._pin_items[0]["pos"] is not None
+        v.set_pins_visible(False)
+        it = v._pin_items[0]
+        assert not it["dot"].GetVisibility() and it["pos"] is None and len(v._pin_items) == 1 and not v.act_pins.isChecked()
+        assert v._pin_hit(200, 150) == ""
+        v.set_pin_mode(True)                                           # placing a pin turns them back on
+        assert v.pins_visible and v.act_pins.isChecked() and it["dot"].GetVisibility()
+    finally:
+        v.close()

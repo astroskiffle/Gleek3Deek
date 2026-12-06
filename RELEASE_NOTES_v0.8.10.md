@@ -42,3 +42,4 @@ USD files that arrived grey now keep their colours and textures:
 - Notes list: each pinned note starts with a round badge showing its pin number (orange open, green resolved), the same number as on the model; notes without a pin have no badge.
 - Fix: after clicking a pinned note (which selects its part), Ctrl+click on that part in the view now deselects it, as it does for a part you clicked yourself.
 - Fix: Ctrl+click on empty space now also clears a part selection made by clicking a note.
+- Show note pins: a View-menu item and a 'Show pins' box in the Notes tab hide or show every pin in the viewport (the notes and numbers are kept; the choice is remembered; placing a new pin turns them back on).

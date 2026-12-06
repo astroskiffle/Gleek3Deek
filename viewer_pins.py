@@ -53,6 +53,24 @@ class PinsMixin:
         self._pin_selected = ""
         self.pin_mode = False
         self._pin_press = None
+        self.pins_visible = str(self.settings.value("pins_visible", "true")).lower() in ("1", "true")
+
+    def set_pins_visible(self, on: bool):
+        """Show or hide every pin in the view (the notes and their numbers are kept)."""
+        on = bool(on)
+        changed = on != self.pins_visible
+        self.pins_visible = on
+        self.settings.setValue("pins_visible", "true" if on else "false")
+        act = getattr(self, "act_pins", None)
+        if act is not None and act.isChecked() != on:
+            act.blockSignals(True)
+            act.setChecked(on)
+            act.blockSignals(False)
+        self._pins_update()
+        if self.actors:
+            self.rw.Render()
+        if changed:
+            self.pins_visibility_changed.emit(on)
 
     # ----- the camera of a pin
     def camera_state(self) -> dict:
@@ -82,6 +100,7 @@ class PinsMixin:
         except Exception:
             pass
         if on:
+            self.set_pins_visible(True)                    # a pin that is placed must be seen
             self.message.emit("Click the model to place the pin  (Esc cancels)")
         self.pin_mode_changed.emit(on)
 
@@ -211,6 +230,7 @@ class PinsMixin:
             pos, shown = self._pin_world(it["pin"])
             if pos is None:
                 pos, shown = np.asarray(it["pin"].get("world", (0, 0, 0)), float), False     # part gone: detached
+            shown = shown and self.pins_visible
             it["pos"] = pos if shown else None
             col = COL_SELECTED if it["id"] == self._pin_selected else (COL_DONE if it["resolved"] else COL_OPEN)
             r = marker_world_size(PIN_DOT_PX, float(np.linalg.norm(pos - cpos)), cam.GetViewAngle(), h, par)
