@@ -183,3 +183,25 @@ def test_clicking_parts_in_the_view_works_from_the_notes_tab():
     import pytest
     src = open("panels_materials.py", encoding="utf-8").read()
     assert "(self._parts_tab, self.notes_tab)" in src
+
+
+def test_list_rows_carry_the_pin_numbers(tmp_path):
+    import pytest, types
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QSettings
+    from panels_notes import NotesTab
+    if type(QApplication).__name__ == "MagicMock":
+        pytest.skip("needs real Qt")
+    app = QApplication.instance() or QApplication([])
+    m = _model(tmp_path)
+    s = notes.NoteStore(m)
+    s.add("first", pin={"part": "p", "local": [0, 0, 0]})
+    s.add("plain")
+    s.add("third", pin={"part": "p", "local": [1, 0, 0]})
+    viewer = types.SimpleNamespace(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat), path=m, actors=[object()],
+                                   sel_parts=[], message=types.SimpleNamespace(emit=lambda s: None))
+    tab = NotesTab(viewer)
+    tab.sync()
+    tips = [tab.list.item(i).toolTip() for i in range(tab.list.count())]
+    assert "Pin 1" in tips[0] and "Pin" not in tips[1] and "Pin 2" in tips[2]

@@ -25,6 +25,28 @@ QPushButton#noteAdd:disabled { background: #252d38; color: #6b7684; }
 """
 
 
+def pin_icon(number, resolved: bool):
+    """A small round badge with the pin's number, in the pin's colour (orange open, green resolved); notes without a pin
+    get an empty badge-sized space so the text lines up."""
+    from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+    pm = QPixmap(20, 20)
+    pm.fill(Qt.transparent)
+    if number:
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setBrush(QColor("#5aa66b" if resolved else "#e8903a"))
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(1, 1, 18, 18)
+        f = QFont(p.font())
+        f.setPixelSize(11 if number < 100 else 9)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(pm.rect(), Qt.AlignCenter, str(number))
+        p.end()
+    return QIcon(pm)
+
+
 def when(stamp: str) -> str:
     return str(stamp or "").replace("T", " ")[:16]
 
@@ -215,13 +237,17 @@ class NotesTab(QWidget):
             o, r = s.counts()
             self.head.setText(f"<b>{os.path.basename(s.model)}</b><br>{o} open \u00b7 {r} resolved")
             self.where.setText("Notes file: " + os.path.basename(s.path))
+            numbers = {nt["id"]: num for num, nt in s.pins("all")}            # the same numbers the pins carry on the model
             for n in s.visible(self.filter.currentData()):
                 tick = "\u2713 " if n.get("status") == notes_mod.RESOLVED else ""
                 reps = f"  (+{len(n['replies'])})" if n.get("replies") else ""
                 part = (n.get("part") or {}).get("name")
                 it = QListWidgetItem(f"{tick}{one_line(n['text'])}{reps}")
                 it.setData(Qt.UserRole, n["id"])
-                it.setToolTip(f"{n.get('author', '')}  {when(n.get('created'))}" + (f"\nPart: {part}" if part else ""))
+                num = numbers.get(n["id"])
+                it.setIcon(pin_icon(num, n.get("status") == notes_mod.RESOLVED))
+                it.setToolTip(f"{n.get('author', '')}  {when(n.get('created'))}" + (f"\nPart: {part}" if part else "")
+                              + (f"\nPin {num}" if num else ""))
                 self.list.addItem(it)
                 if n["id"] == keep:
                     self.list.setCurrentItem(it)
