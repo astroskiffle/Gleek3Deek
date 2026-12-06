@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 import numpy as np
 from gallery import ORIENT, TURN
 import turn as turnmod
@@ -275,6 +276,7 @@ class CameraMixin:
 
     def set_orbit(self, on: bool):
         if on:
+            self._orbit_last = time.monotonic()
             self._orbit_timer.start(20)
         else:
             self._orbit_timer.stop()
@@ -284,10 +286,18 @@ class CameraMixin:
         self.settings.setValue("orbit_speed", idx)
 
     def _orbit_tick(self):
+        """Turn the camera about the up axis at a steady degrees-per-second rate. The angle comes from the real time since
+        the last tick (a timer tick is late when a frame is slow, which made the spin speed up and slow down), and with the
+        horizon locked the view-up is re-levelled so the spin cannot drift into a tilt."""
+        now = time.monotonic()
+        dt = min(max(now - getattr(self, "_orbit_last", now), 0.0), 0.1)
+        self._orbit_last = now
         if self._dragging or not self.actors or not self.isVisible():
             return
-        theta = math.radians(ORBIT_SPEEDS[self.orbit_speed_idx][1] * 0.02)
+        theta = math.radians(ORBIT_SPEEDS[self.orbit_speed_idx][1] * dt)
         u, _f, _r = self._axes_vectors()
+        if self.turntable:
+            self._level_horizon()
         cam = self.renderer.GetActiveCamera()
         fp = np.array(cam.GetFocalPoint())
         rel = np.array(cam.GetPosition()) - fp

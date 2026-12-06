@@ -83,3 +83,29 @@ def test_clear_part_selection():
     assert cls.clear_part_selection(s) is True and cleared == [1, []]
     s.sel_parts = []
     assert cls.clear_part_selection(s) is False
+
+
+def test_orbit_speed_follows_real_time_and_keeps_the_horizon_level(monkeypatch):
+    vtk = pytest.importorskip("vtkmodules.vtkRenderingCore")
+    if type(vtk).__name__ == "MagicMock" or not hasattr(vtk, "vtkRenderer"):
+        pytest.skip("needs the real VTK")
+    ren = vtk.vtkRenderer()
+    cam = ren.GetActiveCamera()
+    cam.SetPosition(10, 0, 0); cam.SetFocalPoint(0, 0, 0); cam.SetViewUp(0, 0, 1)
+    u = np.array([0., 0, 1])
+    s = types.SimpleNamespace(_dragging=False, actors=[1], isVisible=lambda: True, orbit_speed_idx=0, turntable=True,
+                              renderer=ren, rw=types.SimpleNamespace(Render=lambda: None),
+                              _axes_vectors=lambda: (u, np.array([0., -1, 0]), np.array([1., 0, 0])))
+    s._level_horizon = lambda: vc.CameraMixin._level_horizon(s)
+    t = [100.0]
+    monkeypatch.setattr(vc.time, "monotonic", lambda: t[0])
+    s._orbit_last = 100.0
+    t[0] = 100.02
+    vc.CameraMixin._orbit_tick(s)
+    a1 = np.degrees(np.arctan2(*cam.GetPosition()[1::-1]))
+    cam.SetViewUp(0.3, 0, 1)                                     # a tilt that crept in
+    t[0] = 100.12                                                # a slow frame: five times the time, five times the turn
+    vc.CameraMixin._orbit_tick(s)
+    a2 = np.degrees(np.arctan2(*cam.GetPosition()[1::-1]))
+    assert abs((a2 - a1) / a1) == pytest.approx(5.0, rel=0.05)
+    assert np.allclose(cam.GetViewUp(), (0, 0, 1), atol=1e-6)

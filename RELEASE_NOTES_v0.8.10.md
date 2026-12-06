@@ -32,3 +32,4 @@ USD files that arrived grey now keep their colours and textures:
 - Esc now backs out one level: it leaves Measure mode first, then unselects the selected parts, and only then returns to the gallery.
 - Ctrl+Z while measuring takes the last measure point away (the Edit menu says 'Undo measure point'); otherwise it undoes file changes as before.
 - The numeric views (1-7: front, back, left, right, top, bottom, iso) now frame what you are working on, like F: the measurement, else the selected parts, else the whole model. R always shows the whole model from the front.
+- Auto-orbit (O) turns at a steady rate in real time (it sped up and slowed down when a frame was slow) and, with the horizon locked, keeps the horizon level so the spin cannot drift into a tilt.
