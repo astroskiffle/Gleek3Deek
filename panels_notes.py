@@ -11,6 +11,19 @@ import notes as notes_mod
 
 FILTERS = [("open", "Open"), ("resolved", "Resolved"), ("all", "All")]
 
+# The input box has a visible frame in the app's accent blue (brighter while it has the keyboard) and a heading, and the
+# thread above/below it is flat, so the one place that takes typing is the one that looks like a text field.
+STYLE = """
+#composeLabel { color: #6aa8e8; font-weight: bold; }
+QPlainTextEdit#noteInput { background: #1b2028; color: #e6ebf1; border: 2px solid #3d6fa5; border-radius: 6px; padding: 5px; }
+QPlainTextEdit#noteInput:focus { border-color: #6aa8e8; background: #1f2630; }
+QPlainTextEdit#noteInput:disabled { border-color: #2a323d; color: #6b7684; }
+QTextBrowser#noteThread { background: #10141a; border: 1px solid #232b36; border-radius: 6px; }
+QPushButton#noteAdd { background: #3d6fa5; color: #ffffff; font-weight: bold; }
+QPushButton#noteAdd:hover { background: #4a82c0; }
+QPushButton#noteAdd:disabled { background: #252d38; color: #6b7684; }
+"""
+
 
 def when(stamp: str) -> str:
     return str(stamp or "").replace("T", " ")[:16]
@@ -49,6 +62,7 @@ class NotesTab(QWidget):
         self._fallback_dir = fallback_dir
         self.store = None
         self._path = ""
+        self.setStyleSheet(STYLE)
         root = QVBoxLayout(self)
         root.setContentsMargins(6, 6, 6, 6)
         self.head = QLabel("Open a model to add notes.")
@@ -76,16 +90,22 @@ class NotesTab(QWidget):
         self.list.setTextElideMode(Qt.ElideRight)
         self.list.currentItemChanged.connect(self._selected)
         root.addWidget(self.list)
-        self.detail = QTextBrowser()
-        self.detail.setMinimumHeight(70)
-        self.detail.setMaximumHeight(170)
-        root.addWidget(self.detail)
+        # the place to type comes straight after the list, with a heading, so it cannot be mistaken for the thread below it
+        self.compose_lbl = QLabel("")
+        self.compose_lbl.setObjectName("composeLabel")
+        root.addWidget(self.compose_lbl)
         self.box = QPlainTextEdit()
-        self.box.setPlaceholderText("Write a note or a reply\u2026 (Ctrl+Enter adds it)")
-        self.box.setMaximumHeight(70)
+        self.box.setObjectName("noteInput")
+        self.box.setPlaceholderText("Type your note here\u2026  (Ctrl+Enter adds it)")
+        self.box.setMinimumHeight(64)
+        self.box.setMaximumHeight(96)
+        self.box.setTabChangesFocus(True)
+        self.box.setAccessibleName("Note text")
+        self.box.setToolTip("Type your note or reply here, then click Add note (or press Ctrl+Enter)")
         root.addWidget(self.box)
         r1 = QHBoxLayout()
         self.add_btn = QPushButton("Add note")
+        self.add_btn.setObjectName("noteAdd")
         self.add_btn.clicked.connect(self.add_note)
         self.reply_btn = QPushButton("Reply")
         self.reply_btn.clicked.connect(self.add_reply)
@@ -96,6 +116,14 @@ class NotesTab(QWidget):
         for b in (self.add_btn, self.reply_btn, self.part_btn):
             r1.addWidget(b)
         root.addLayout(r1)
+        self.thread_lbl = QLabel("Selected note and replies")
+        self.thread_lbl.setStyleSheet("color: #8d99a8; font-size: 11px; margin-top: 4px;")
+        root.addWidget(self.thread_lbl)
+        self.detail = QTextBrowser()
+        self.detail.setObjectName("noteThread")
+        self.detail.setMinimumHeight(70)
+        self.detail.setMaximumHeight(170)
+        root.addWidget(self.detail)
         r2 = QHBoxLayout()
         self.resolve_btn = QPushButton("Resolve")
         self.resolve_btn.clicked.connect(self.toggle_resolved)
@@ -138,6 +166,10 @@ class NotesTab(QWidget):
         root.addWidget(self.where)
         root.addStretch(1)                         # spare height stays empty below the buttons instead of stretching the lists
         self.box.installEventFilter(self)
+        self.setTabOrder(self.list, self.box)
+        self.setTabOrder(self.box, self.add_btn)
+        self.setTabOrder(self.add_btn, self.reply_btn)
+        self.setTabOrder(self.reply_btn, self.part_btn)
         self._buttons()
 
     # ----- keyboard: Ctrl+Enter adds
@@ -152,6 +184,8 @@ class NotesTab(QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self.sync()                                # a model may have been opened while this tab was hidden
+        if self.box.isEnabled():
+            QTimer.singleShot(0, self.box.setFocus)    # the cursor is already in the box when the tab opens
 
     # ----- the store follows the open model
     def sync(self):
@@ -199,6 +233,7 @@ class NotesTab(QWidget):
         have = self.store is not None
         sel = have and self._current_id() is not None
         self.box.setEnabled(have)
+        self.compose_lbl.setText("Write a note" if not sel else "Write a new note, or a reply to the selected one")
         self.add_btn.setEnabled(have)
         self.part_btn.setEnabled(have)
         for b in (self.reply_btn, self.resolve_btn, self.edit_btn, self.del_btn):
@@ -213,7 +248,10 @@ class NotesTab(QWidget):
         s, nid = self.store, self._current_id()
         n = s.get(nid) if s is not None and nid else None
         self._part_label()
-        self.detail.setHtml(thread_html(n) if n else "<p style='color:gray'>Select a note to read it and its replies.</p>")
+        empty = ("<p style='color:gray'>No notes yet. Type your note in the box above, then click <b>Add note</b>.</p>"
+                 if s is not None and not s.notes else
+                 "<p style='color:gray'>Select a note in the list to read it and its replies.</p>")
+        self.detail.setHtml(thread_html(n) if n else empty)
         self._buttons()
         part = (n or {}).get("part") if n else None
         if part:
@@ -337,10 +375,15 @@ class NotesTab(QWidget):
         part = self._selected_part() if self.part_btn.isChecked() else None
         if self.part_btn.isChecked() and part is None and self.box.toPlainText().strip():
             self.viewer.message.emit("No part is selected, so the note was added without one")     # never block adding a note
+        if not self.box.toPlainText().strip():
+            self.viewer.message.emit("Type your note in the box first")
+            self.box.setFocus()
+            return
         n = self.store.add(self.box.toPlainText(), self._author(), part)
         if n is None:
             return
         self.box.clear()
+        self.box.setFocus()                          # ready for the next one
         self.filter.setCurrentIndex(0)
         self._changed()
         for i in range(self.list.count()):
