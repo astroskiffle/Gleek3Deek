@@ -273,7 +273,7 @@ class PathTraceMixin:
             if now < self._pt_moving_until:                       # moving: small, noisy, denoised
                 w, h = pt_core.render_size(W, H, 0.5)
                 img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), 2, int(now * 1000) & 0xFFFF)
-                self._pt_show(self._pt.denoise(img))
+                self._pt_show(self._pt.denoise(pt_core.despeckle(img)))
                 return
             prog = self._pt_prog
             if prog.done():
@@ -281,7 +281,7 @@ class PathTraceMixin:
             w, h = pt_core.render_size(W, H, 1.0)
             n = prog.next_batch()
             img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1)
-            prog.add(img, n)
+            prog.add(pt_core.despeckle(img), n)
             mean = prog.mean()
             self._pt_show(self._pt.denoise(mean) if prog.spp < 256 else mean)
         except Exception as e:

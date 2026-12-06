@@ -156,3 +156,23 @@ def plan_lighting(env: dict, has_pano: bool) -> dict:
     return {"source": "pano" if use_pano else "hemisphere", "sun": lit, "ambient": float(env.get("ambient", 1.0)) if lit else 1.0,
             "show_sky": bool(has_pano and on and env.get("skybox") and use_pano), "floor": on and bool(env.get("floor")),
             "ev": float(env.get("exposure", 0.0)) if on else 0.0, "tone": env.get("tonemap", "none") if on else "none"}
+
+
+def despeckle(img: np.ndarray, k: float = 4.0, floor: float = 0.5) -> np.ndarray:
+    """Remove fireflies: the odd pixel a few samples left far brighter than its surroundings (a ray that happened to hit a
+    bright window or the sun through a shiny surface). A pixel brighter than `k` times the mean of its eight neighbours
+    (plus `floor`) is pulled down to that limit, colour kept. Smooth areas, edges and glows spread over several pixels
+    are left alone. Works on h x w x 3 or h x w x 4 (the fourth channel, coverage, is not touched)."""
+    img = np.asarray(img, np.float32)
+    rgb = img[..., :3]
+    lum = rgb.mean(-1)
+    p = np.pad(lum, 1, mode="edge")
+    h, w = lum.shape
+    nsum = sum(p[i:i + h, j:j + w] for i in range(3) for j in range(3) if (i, j) != (1, 1))
+    limit = k * nsum / 8.0 + floor
+    scale = np.where(lum > limit, limit / np.maximum(lum, 1e-9), 1.0).astype(np.float32)
+    if np.all(scale == 1.0):
+        return img
+    out = img.copy()
+    out[..., :3] = rgb * scale[..., None]
+    return out

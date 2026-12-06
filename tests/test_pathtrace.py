@@ -346,3 +346,23 @@ def test_the_viewer_hands_the_environment_to_the_path_tracer(monkeypatch):
         assert v._pt_label.pixmap().toImage().pixelColor(5, 5) != shown
     finally:
         v.close()
+
+
+def test_despeckle_removes_fireflies_but_keeps_real_detail():
+    flat = np.full((9, 9, 4), 0.2, np.float32)
+    flat[..., 3] = 1.0
+    spike = flat.copy()
+    spike[4, 4, :3] = 80.0                                           # one pixel far too bright
+    out = pt_core.despeckle(spike)
+    assert out[4, 4, :3].max() < 1.5 and np.allclose(out[0, 0], flat[0, 0]) and out[4, 4, 3] == 1.0
+    assert np.array_equal(pt_core.despeckle(flat), flat)             # smooth: untouched
+    edge = flat.copy()
+    edge[:, 5:, :3] = 6.0                                            # a real bright region with a hard edge
+    assert np.allclose(pt_core.despeckle(edge), edge)
+    glow = flat.copy()
+    glow[3:6, 3:6, :3] = 4.0                                         # a small glow several pixels wide
+    assert np.allclose(pt_core.despeckle(glow)[4, 4, :3], 4.0, atol=0.01) or pt_core.despeckle(glow)[4, 4, 0] > 2.5
+    red = flat.copy()
+    red[4, 4, :3] = (60.0, 10.0, 0.0)
+    o = pt_core.despeckle(red)[4, 4, :3]
+    assert o[0] > o[1] > o[2] and np.isclose(o[1] / o[0], 1 / 6, atol=1e-3)          # the colour of the speck is kept
