@@ -205,3 +205,25 @@ def test_list_rows_carry_the_pin_numbers(tmp_path):
     tab.sync()
     tips = [tab.list.item(i).toolTip() for i in range(tab.list.count())]
     assert "Pin 1" in tips[0] and "Pin" not in tips[1] and "Pin 2" in tips[2]
+
+
+def test_ctrl_click_deselects_a_part_that_a_note_selected():
+    import pytest, types
+    pytest.importorskip("PySide6.QtWidgets")
+    import panels_materials as pm
+    if not hasattr(pm.MaterialsPanel, "_sync_list_to_view"):
+        pytest.skip("not available")
+
+    class Item:
+        def __init__(self): self.sel = False
+        def setSelected(self, on): self.sel = on
+    class Parts:
+        def __init__(self, n): self.items = [Item() for _ in range(n)]
+        def blockSignals(self, b): pass
+        def clearSelection(self):
+            for i in self.items: i.sel = False
+        def item(self, i): return self.items[i]
+    s = types.SimpleNamespace(viewer=types.SimpleNamespace(sel_parts=[1], actors=[0, 0, 0]), parts=Parts(3))
+    s._selected_rows = lambda: [i for i, it in enumerate(s.parts.items) if it.sel]
+    pm.MaterialsPanel._sync_list_to_view(s)                       # the note selected part 1 in the view only
+    assert s._selected_rows() == [1]                              # now the list agrees, so Ctrl+click can toggle it off

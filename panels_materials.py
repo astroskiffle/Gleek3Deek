@@ -603,10 +603,25 @@ class MaterialsPanel(QWidget):
         self.viewer.parts_pick_on = bool(self.isVisible() and self.tabs.currentWidget() in (self._parts_tab, self.notes_tab))
         self.viewer.uv_tab_active = bool(self.isVisible() and self.tabs.currentWidget() is self._uv_tab)
 
+    def _sync_list_to_view(self):
+        """The Parts list's selection is what a Ctrl+click toggles, but the view's selection can be set without it (clicking a
+        pinned note selects its part). Make the list match the view first, so Ctrl+click on a selected part deselects it."""
+        want = {i for i in getattr(self.viewer, "sel_parts", []) if 0 <= i < len(self.viewer.actors)}
+        if want == set(self._selected_rows()):
+            return
+        self.parts.blockSignals(True)
+        self.parts.clearSelection()
+        for i in want:
+            it = self.parts.item(i)
+            if it is not None:
+                it.setSelected(True)
+        self.parts.blockSignals(False)
+
     def _on_part_picked(self, idx: int, add: bool):
         if idx < 0:                                      # Ctrl+click on empty space
             self.parts.clearSelection()
             return
+        self._sync_list_to_view()
         item = self.parts.item(idx)
         if item is None:
             return
