@@ -37,3 +37,4 @@ USD files that arrived grey now keep their colours and textures:
 - Materials panel: the UV tab scrolls inside itself, so the panel no longer needs as much height; the Parts buttons (and every other tab's buttons) stay on screen.
 - Notes (phase 2): pins. Write a note (or select one), click 'Pin on model', click the model: the note gets a numbered pin (orange = open, green = resolved, blue = the selected note). Pins stay a constant size on screen, stay on their part when parts are exploded, and hide with it. Click a pin in the view to jump to its note; 'Show in view' returns to the camera view the pin was placed from; 'Remove pin' takes it off. Esc cancels pin placement.
 - Notes: 'About selected part' no longer blocks adding a note when no part is selected (the note is added without a part).
+- Notes tab: you can click parts in the 3D view to select them while the Notes tab is showing (it was Parts-tab only), and the tab shows which part is selected.

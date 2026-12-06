@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
@@ -125,6 +125,13 @@ class NotesTab(QWidget):
             s = getattr(viewer, sig, None)
             if s is not None and hasattr(s, "connect"):
                 s.connect(fn)
+        self.part_lbl = QLabel("")
+        self.part_lbl.setWordWrap(True)
+        self.part_lbl.setStyleSheet("font-size: 11px;")
+        root.addWidget(self.part_lbl)
+        pk = getattr(viewer, "part_picked", None)
+        if pk is not None and hasattr(pk, "connect"):
+            pk.connect(lambda *_: QTimer.singleShot(0, self._part_label))      # after the Parts list has taken the click
         self.where = QLabel("")
         self.where.setWordWrap(True)
         self.where.setStyleSheet("color: gray; font-size: 11px;")
@@ -205,6 +212,7 @@ class NotesTab(QWidget):
     def _selected(self, *_):
         s, nid = self.store, self._current_id()
         n = s.get(nid) if s is not None and nid else None
+        self._part_label()
         self.detail.setHtml(thread_html(n) if n else "<p style='color:gray'>Select a note to read it and its replies.</p>")
         self._buttons()
         part = (n or {}).get("part") if n else None
@@ -222,6 +230,11 @@ class NotesTab(QWidget):
             return None
         a = v.actors[idx[0]]
         return {"name": getattr(a, "_name", "") or f"Part {idx[0] + 1}", "index": idx[0]}
+
+    def _part_label(self):
+        p = self._selected_part()
+        self.part_lbl.setText(f"Selected part: <b>{p['name']}</b>" if p else
+                              "No part selected. Click a part in the 3D view to select it.")
 
     def _show_part(self, part: dict):
         v = self.viewer

@@ -177,3 +177,9 @@ def test_a_note_is_added_even_if_about_selected_part_is_ticked_with_no_part(tmp_
     tab.box.setPlainText("no part selected")
     tab.add_note()
     assert tab.store.notes and tab.store.notes[0]["part"] is None and heard
+
+
+def test_clicking_parts_in_the_view_works_from_the_notes_tab():
+    import pytest
+    src = open("panels_materials.py", encoding="utf-8").read()
+    assert "(self._parts_tab, self.notes_tab)" in src

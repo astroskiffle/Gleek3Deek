@@ -165,6 +165,7 @@ class MaterialsPanel(QWidget):
         hint.setObjectName("barLabel")
         hint.setWordWrap(True)
         pl.addWidget(hint)
+        self._parts_tab = pw
         self.tabs.addTab(pw, "Parts")
 
         tw = QWidget()
@@ -599,7 +600,7 @@ class MaterialsPanel(QWidget):
 
     def _pick_sync(self):
         """Clicking a part in the 3D view selects it in the Parts list while the Parts tab is showing."""
-        self.viewer.parts_pick_on = bool(self.isVisible() and self.tabs.currentIndex() == 0)
+        self.viewer.parts_pick_on = bool(self.isVisible() and self.tabs.currentWidget() in (self._parts_tab, self.notes_tab))
         self.viewer.uv_tab_active = bool(self.isVisible() and self.tabs.currentWidget() is self._uv_tab)
 
     def _on_part_picked(self, idx: int, add: bool):
