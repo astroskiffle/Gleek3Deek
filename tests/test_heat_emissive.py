@@ -37,3 +37,22 @@ def test_restoring_leaves_a_working_glow_alone():
     v, calls = _stub(False)
     viewer_uv.UvMixin._uv_restore_heatmap(v)
     assert calls == []
+
+
+def test_a_colour_map_taken_off_and_put_back_is_kept():
+    vtk = pytest.importorskip("vtkmodules.vtkRenderingCore")
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkTexture
+    from formats import set_prop_texture
+    prop = vtkActor().GetProperty()
+    if "Mock" in type(prop).__name__ or "Mock" in type(vtkTexture()).__name__:
+        pytest.skip("mocked VTK")
+    for name in ("albedoTex", "emissiveTex"):
+        tex = vtkTexture()
+        tex.UseSRGBColorSpaceOff()                   # how the viewer keeps colour maps
+        set_prop_texture(prop, name, tex)
+        assert prop.GetTexture(name) is tex
+        assert not tex.GetUseSRGBColorSpace()        # and the flag is back as it was
+        prop.RemoveTexture(name)
+    nrm = vtkTexture()
+    set_prop_texture(prop, "normalTex", nrm)
+    assert prop.GetTexture("normalTex") is nrm

@@ -12,4 +12,4 @@
 
 ## Fixed
 
-- **Emissive glow after a UV heatmap or test grid.** The heatmap and test grid take the emissive map off a part while they are shown; the glow could be marked as "rejected by the GPU" during that time and then refused to come back (DamagedHelmet) until the model was reopened. It is no longer judged while a heatmap is up, and returning to the normal view tries the glow again.
+- **Textures lost after a UV heatmap or test grid.** Putting the colour map and emissive map back after the heatmap or test grid failed silently (VTK only accepts them flagged sRGB at that moment), so DamagedHelmet lost its glow ("no emissive map") and its colour texture until it was reopened. They are now restored correctly, and the same fix covers undoing an AI texture change. A glow wrongly marked as rejected by the GPU while a heatmap is up is also given another try.

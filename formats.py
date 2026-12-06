@@ -1507,6 +1507,27 @@ def _make_texture(p: str):
     return t
 
 
+def set_prop_texture(prop, name: str, tex):
+    """Put a texture back on a material under its glTF name. VTK only accepts a colour map ('albedoTex', 'emissiveTex')
+    that is flagged sRGB at that moment, while the viewer keeps those maps flagged as plain colour; so the flag is
+    switched on for the call and put back as it was (without this a map taken off and put back is silently dropped)."""
+    flag = None
+    if name in ("albedoTex", "emissiveTex"):          # data maps (normal, material, occlusion) must stay linear
+        try:
+            flag = bool(tex.GetUseSRGBColorSpace())
+            tex.UseSRGBColorSpaceOn()
+        except Exception:
+            pass
+    try:
+        prop.SetTexture(name, tex)
+    finally:
+        try:
+            if flag is not None and not flag:
+                tex.UseSRGBColorSpaceOff()
+        except Exception:
+            pass
+
+
 def attach_emissive_map(a, tex) -> bool:
     """Give an actor an emissive map under the name a glTF import uses ('emissiveTex'), so the glow, the Emissive view and
     the Textures panel treat every format alike. VTK only accepts an emissive map flagged sRGB when it is set, and the

@@ -6,7 +6,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QThreadPool
 from analysis import (_HEAT_STOPS, _STRETCH_STOPS, texture_channel_rgb, texture_to_array, uv_collect_part,
     UV_COLOR_OK, UV_GRID_DEFAULT, uv_grid_rgb, uv_heat_density, uv_heat_stretch, UV_ISLAND_TESTS, uv_poly_colors, uv_texture_need, UV_TESTS, unit_scale, weighted_median, nearest_depth, view_pixels_per_cm)
-from formats import _mapper_data
+from formats import _mapper_data, set_prop_texture
 from panels import _rgb_to_qimage
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonDataModel import vtkPolyData
@@ -463,7 +463,7 @@ class UvMixin:
                 if st["tex"] is not None:
                     st["actor"].SetTexture(st["tex"])
                 for tn, t in (st.get("ptex") or {}).items():
-                    prop.SetTexture(tn, t)
+                    set_prop_texture(prop, tn, t)
             except Exception:
                 pass
         self._uv_saved = {}

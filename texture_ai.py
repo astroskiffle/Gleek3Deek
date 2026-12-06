@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 
 import comfy_actions as ca
 import comfy_client as cc
+from formats import set_prop_texture
 
 PROVENANCE = "AI-edited with Gleek3Deek through ComfyUI"
 
@@ -129,7 +130,7 @@ def apply_texture(viewer, entry: dict, arr_topdown: np.ndarray) -> list:
                 a.SetTexture(new_tex)
         else:
             done.append((a, slot, a.GetProperty().GetTexture(slot)))
-            a.GetProperty().SetTexture(slot, new_tex)
+            set_prop_texture(a.GetProperty(), slot, new_tex)
     viewer.rw.Render()
     return done
 
@@ -143,7 +144,7 @@ def revert_texture(viewer, done: list):
             else:
                 a.SetTexture(old)
         elif old is not None:
-            a.GetProperty().SetTexture(slot, old)
+            set_prop_texture(a.GetProperty(), slot, old)
         else:
             try:
                 a.GetProperty().RemoveTexture(slot)           # the slot was empty before: leave it empty again
