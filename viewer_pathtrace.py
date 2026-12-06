@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 from formats import _mapper_data
 import pt_core
 from pt_core import PtMesh, ProgressiveImage
+from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap
 
 
 def texture_array(tex):
@@ -106,6 +107,9 @@ class PathTraceMixin:
         self._pt_key = None
         self._pt_moving_until = 0.0
         self._pt_prog = ProgressiveImage()
+        self._pt_last = None                        # the latest linear picture (to redo exposure and tone without rendering)
+        self._pt_plan = None
+        self._pt_post = None
         self._pt_timer = QTimer(self)
         self._pt_timer.setInterval(15)
         self._pt_timer.timeout.connect(self._pt_tick)
@@ -152,6 +156,7 @@ class PathTraceMixin:
             if self._pt_label is not None:
                 self._pt_label.hide()
             self._pt_free()
+            self._pt_last = None
             self._pt_sync_action(False)
             self.message.emit("Path-traced view off")
 
@@ -181,7 +186,11 @@ class PathTraceMixin:
 
     # ----- building the scene
     def _pt_signature(self):
-        sig = [self._pano_path, round(float(self.env.get("yaw", 0.0)), 2), self.up_axis]
+        keys = ("enabled", "lighting", "pbr", "pano_light", "ambient", "skybox", "floor", "floor_size", "sun_az", "sun_el",
+                "sun_int", "yaw")
+        sig = [self._pano_path, self.up_axis, tuple(str(self.env.get(k)) for k in keys),
+               tuple(tuple(self.env.get(k, ())) for k in ("sky", "equator", "ground", "sun_color")),
+               ]
         for a in self.actors:
             m = a.GetMapper()
             pd = _mapper_data(m) if m is not None else None
@@ -205,17 +214,29 @@ class PathTraceMixin:
             self.message.emit("Nothing to draw: every part is hidden")
             return False
         self._ensure_pano()
-        img = None
-        if self._pano is not None:
-            from environment import mitsuba_envmap
-            img = mitsuba_envmap(self._pano["disp"], self.up_axis, float(self.env.get("yaw", 0.0)))
-        bg = self.renderer.GetBackground()
+        plan = pt_core.plan_lighting(self.env, self._pano is not None)
+        if plan["floor"]:
+            fl = self._pt_floor()
+            if fl is not None:
+                meshes.append(fl)
+        amb = plan["ambient"]
+        if plan["source"] == "pano":
+            img = pt_core.srgb_decode(np.clip(mitsuba_envmap(self._pano["disp"], self.up_axis, float(self.env.get("yaw", 0.0))) * amb, 0, None))
+        else:
+            img = pt_core.srgb_decode(hemisphere_envmap(self.env, self.up_axis, amb))
+        sun = None
+        if plan["sun"]:
+            to_sun = frame_to_world(self._sun_frame_dir(), self.up_axis)
+            k = float(self.env["sun_int"])
+            rgb = np.pi * pt_core.srgb_decode(np.array(self.env["sun_color"], np.float32) * k)        # a Lambert surface then returns albedo x colour x intensity
+            sun = {"direction": [-float(x) for x in to_sun], "rgb": rgb}
         try:
-            self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=tuple(bg))
+            self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=(0.8, 0.8, 0.8), sun=sun)
         except Exception as e:
             self.message.emit(f"The path tracer could not start: {str(e)[:160]}")
             self._pt = None
             return False
+        self._pt_plan = plan
         self._pt_sig = self._pt_signature()
         self._pt_prog.reset()
         return True
@@ -230,6 +251,8 @@ class PathTraceMixin:
             if not self._pt_build():
                 return self.set_pathtrace(False)
             self._pt_key = None
+        if self._pt_last is not None and self._pt_post_key() != self._pt_post:       # exposure, tone curve or background changed
+            self._pt_show(self._pt_last)
         cam = self.renderer.GetActiveCamera()
         if cam.GetParallelProjection():
             self.message.emit("The path-traced view needs perspective")
@@ -265,8 +288,38 @@ class PathTraceMixin:
             self.message.emit(f"The path tracer stopped: {str(e)[:160]}")
             self.set_pathtrace(False)
 
+    def _pt_floor(self):
+        """The ground plane of the Environment panel as a sheet the path tracer can light and shade."""
+        try:
+            self._sync_floor()
+            fl = getattr(self, "_floor", None)
+            if fl is None or not getattr(self, "_floor_added", False):
+                return None
+            from vtkmodules.util import numpy_support
+            pd = _mapper_data(fl.GetMapper())
+            pts = numpy_support.vtk_to_numpy(pd.GetPoints().GetData()).astype(np.float32)
+            if len(pts) != 4:
+                return None
+            return PtMesh("ground", pts, np.array([[0, 1, 3], [0, 3, 2]]), base_rgb=tuple(self._floor_color()), rough=1.0, metal=0.0,
+                          two_sided=True)
+        except Exception:
+            return None
+
+    def _pt_post_key(self):
+        plan = pt_core.plan_lighting(self.env, self._pano is not None)
+        return (plan["ev"], plan["tone"], tuple(self.renderer.GetBackground()), tuple(self.renderer.GetBackground2()),
+                bool(self.renderer.GetGradientBackground()))
+
     def _pt_show(self, lin: np.ndarray):
-        rgb = np.ascontiguousarray(pt_core.srgb_encode(lin))
+        """Finish a linear picture the way the shaded view does (exposure, tone curve) and lay it over the background."""
+        self._pt_last, self._pt_post = lin, self._pt_post_key()
+        plan = pt_core.plan_lighting(self.env, self._pano is not None)
+        disp = pt_core.to_display(lin[..., :3], plan["ev"], plan["tone"])
+        if lin.shape[2] > 3 and not plan["show_sky"]:
+            bottom = self.renderer.GetBackground()
+            top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
+            disp = pt_core.composite_background(disp, lin[..., 3], bottom, top)
+        rgb = np.ascontiguousarray(pt_core.to_uint8(disp))
         h, w = rgb.shape[:2]
         qi = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self._pt_label.setPixmap(QPixmap.fromImage(qi))

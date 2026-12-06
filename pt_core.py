@@ -33,6 +33,7 @@ class PtMesh:
     emissive_rgb: tuple | None = None          # a flat glow colour (no map)
     emissive_k: float = 1.0
     opacity: float = 1.0
+    two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
 
 
 def srgb_encode(lin: np.ndarray) -> np.ndarray:
@@ -109,3 +110,49 @@ class ProgressiveImage:
     def next_batch(self) -> int:
         """Samples for the next pass: small first (quick first picture), larger later (less overhead)."""
         return 4 if self.spp < 16 else 16 if self.spp < 64 else 32
+
+
+# ----- colour: the app works in display values (what you see), the path tracer in linear light
+def srgb_decode(x):
+    """Display value(s) 0..1 -> linear light. Inputs above 1 keep going up (the curve is extended)."""
+    x = np.maximum(np.asarray(x, np.float32), 0.0)
+    return np.where(x <= 0.04045, x / 12.92, np.power((x + 0.055) / 1.055, 2.4)).astype(np.float32)
+
+
+def to_display(lin: np.ndarray, ev: float = 0.0, tone: str = "none") -> np.ndarray:
+    """Linear light -> display floats 0..1 the way the shaded view finishes a picture: the sRGB curve, then exposure
+    (stops) and the chosen tone curve on the display value, then a clamp."""
+    x = np.maximum(np.asarray(lin, np.float32), 0.0)
+    c = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055) * (2.0 ** float(ev))
+    if tone == "reinhard":
+        c = c * (1.0 + c * 0.25) / (1.0 + c)
+    elif tone == "aces":
+        c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14)
+    return np.clip(c, 0.0, 1.0).astype(np.float32)
+
+
+def to_uint8(disp: np.ndarray) -> np.ndarray:
+    return np.clip(np.asarray(disp, np.float32) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+
+
+def composite_background(disp: np.ndarray, alpha: np.ndarray, bottom, top) -> np.ndarray:
+    """Lay the picture over the view's background (a vertical gradient from `top` to `bottom`, display colours) by its coverage."""
+    h = disp.shape[0]
+    t = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None, None]
+    bg = np.asarray(top, np.float32) * (1 - t) + np.asarray(bottom, np.float32) * t
+    a = np.clip(np.asarray(alpha, np.float32), 0.0, 1.0)[..., None]
+    return disp * a + bg * (1 - a)
+
+
+def plan_lighting(env: dict, has_pano: bool) -> dict:
+    """How the path tracer is lit, from the Environment panel's settings.
+    - Environment on with lighting: the ambient colours (sky, equator, ground) or, when a panorama is loaded and used for
+      light (panorama light or PBR on), the panorama; a sun from the sun settings; the ground plane if it is on.
+    - Environment off: the loaded panorama if there is one (else the default sky colours), and no sun.
+    The sky itself shows only when the panorama is shown as a skybox; otherwise the view's background colour does."""
+    on = bool(env.get("enabled"))
+    lit = on and bool(env.get("lighting"))
+    use_pano = has_pano and (not lit or float(env.get("pano_light", 0.0)) > 0 or bool(env.get("pbr")))
+    return {"source": "pano" if use_pano else "hemisphere", "sun": lit, "ambient": float(env.get("ambient", 1.0)) if lit else 1.0,
+            "show_sky": bool(has_pano and on and env.get("skybox") and use_pano), "floor": on and bool(env.get("floor")),
+            "ev": float(env.get("exposure", 0.0)) if on else 0.0, "tone": env.get("tonemap", "none") if on else "none"}

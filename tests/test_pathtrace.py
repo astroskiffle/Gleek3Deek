@@ -139,13 +139,15 @@ needs_qt = pytest.mark.skipif(viewer_mod._QtBase is object, reason="needs the re
 class FakeTracer:
     built = 0
 
-    def __init__(self, meshes, env_image=None, env_rgb=(0.8, 0.8, 0.8)):
+    def __init__(self, meshes, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
         FakeTracer.built += 1
-        self.meshes, self.calls, self.closed = meshes, [], False
+        self.meshes, self.env_image, self.sun, self.calls, self.closed = meshes, env_image, sun, [], False
 
     def render(self, cam, spp, seed=0):
         self.calls.append((cam["w"], cam["h"], spp))
-        return np.full((cam["h"], cam["w"], 3), 0.5, np.float32)
+        img = np.full((cam["h"], cam["w"], 4), 0.5, np.float32)
+        img[..., 3] = 1.0
+        return img
 
     def denoise(self, arr):
         return arr
@@ -254,5 +256,93 @@ def test_mouse_events_on_the_picture_reach_the_3d_view(monkeypatch):
             app.processEvents()
         QTest.mouseRelease(lab, Qt.LeftButton, Qt.NoModifier, c + QPoint(60, 0))
         assert not np.allclose(before, v.renderer.GetActiveCamera().GetPosition())     # dragging the picture orbits the model
+    finally:
+        v.close()
+
+
+# ----- lighting
+def test_srgb_decode_undoes_the_display_curve_and_keeps_going_above_one():
+    x = np.array([0.0, 0.2, 0.5, 1.0], np.float32)
+    assert np.allclose(pt_core.srgb_decode(pt_core.to_display(x)), x, atol=2e-3)
+    assert pt_core.srgb_decode(np.array([1.5]))[0] > 1.0
+
+
+def test_exposure_and_tone_curves_finish_the_picture():
+    x = np.full((1, 1, 3), 0.1, np.float32)
+    base = pt_core.to_display(x)
+    assert np.allclose(pt_core.to_display(x, 1.0), np.clip(base * 2, 0, 1), atol=1e-4)           # one stop doubles the display value
+    for tone in ("reinhard", "aces"):
+        out = pt_core.to_display(np.linspace(0, 20, 50, dtype=np.float32), 1.0, tone)
+        assert out.max() <= 1.0 and out.min() >= 0.0 and np.all(np.diff(out) >= -1e-6)
+
+
+def test_background_shows_where_the_model_is_not():
+    img = np.ones((4, 2, 3), np.float32)
+    alpha = np.zeros((4, 2), np.float32)
+    alpha[:, 0] = 1.0
+    out = pt_core.composite_background(img, alpha, (0, 0, 0), (1, 0, 0))                      # top red -> bottom black
+    assert np.allclose(out[:, 0], 1.0)                                                           # covered: the model
+    assert out[0, 1, 0] > out[-1, 1, 0] and out[-1, 1].max() < 0.3                              # uncovered: the gradient
+
+
+def test_lighting_plan_follows_the_environment_panel():
+    base = {"enabled": False, "lighting": True, "skybox": True, "pano_light": 0.0, "pbr": False, "floor": True, "ambient": 2.0,
+            "exposure": 1.0, "tonemap": "aces"}
+    off = pt_core.plan_lighting(base, True)
+    assert off["source"] == "pano" and not off["sun"] and not off["floor"] and off["ev"] == 0 and off["tone"] == "none" and not off["show_sky"]
+    assert pt_core.plan_lighting(base, False)["source"] == "hemisphere"
+    on = dict(base, enabled=True)
+    p = pt_core.plan_lighting(on, True)
+    assert p["source"] == "hemisphere" and p["sun"] and p["floor"] and p["ambient"] == 2.0 and p["ev"] == 1.0 and p["tone"] == "aces"
+    assert pt_core.plan_lighting(dict(on, pano_light=0.5), True)["source"] == "pano"
+    assert pt_core.plan_lighting(dict(on, pbr=True), True)["show_sky"]
+    assert not pt_core.plan_lighting(dict(on, pbr=True, skybox=False), True)["show_sky"]
+    assert not pt_core.plan_lighting(dict(on, lighting=False), True)["sun"]
+
+
+def test_hemisphere_envmap_puts_the_sky_colour_overhead():
+    env = _env()
+    e = {"sky": [0.0, 0.0, 1.0], "equator": [0.0, 1.0, 0.0], "ground": [1.0, 0.0, 0.0]}
+    y = env.hemisphere_envmap(e, "Y", 1.0, 128)
+    assert np.allclose(y[0].mean(0), [0, 0, 1], atol=0.1) and np.allclose(y[-1].mean(0), [1, 0, 0], atol=0.1)
+    assert np.allclose(y[32].mean(0), [0, 1, 0], atol=0.1)                                       # the horizon row
+    assert np.allclose(env.hemisphere_envmap(e, "Y", 0.5, 64)[0].mean(0), [0, 0, 0.5], atol=0.1)  # ambient scales it
+    z = env.hemisphere_envmap(e, "Z", 1.0, 128)                                                  # Z-up: the sky is along +Z
+    assert np.allclose(z[32, 64], [0, 0, 1], atol=0.15)
+
+
+@needs_qt
+def test_the_viewer_hands_the_environment_to_the_path_tracer(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.env.update(enabled=True, lighting=True, floor=True, sun_int=0.5, sun_color=[1.0, 1.0, 1.0])
+        v._sync_floor()
+        v.set_pathtrace(True)
+        t = v._pt
+        assert t.sun is not None and t.env_image is not None and t.env_image.ndim == 3
+        assert np.isclose(np.linalg.norm(t.sun["direction"]), 1.0, atol=1e-4) and t.sun["rgb"].min() > 0
+        assert any(m.name == "ground" and m.two_sided for m in t.meshes)                         # the floor is part of the scene
+        v.env["sun_int"] = 0.9                                                                   # a lighting change rebuilds the scene
+        built = FakeTracer.built
+        v._pt_tick()
+        assert FakeTracer.built == built + 1
+        v.env["enabled"] = False                                                                 # environment off: no sun, no ground
+        v._pt_tick()
+        assert v._pt.sun is None and not any(m.name == "ground" for m in v._pt.meshes)
+        v._pt_moving_until = 0
+        v._pt_tick()
+        shown = v._pt_label.pixmap().toImage().pixelColor(5, 5)
+        v.env.update(enabled=True, exposure=-2.0)                                                # exposure: the picture is finished again, not re-rendered
+        calls = len(v._pt.calls)
+        v._pt_tick()
+        assert v._pt_label.pixmap().toImage().pixelColor(5, 5) != shown
     finally:
         v.close()

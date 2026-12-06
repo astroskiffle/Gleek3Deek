@@ -447,6 +447,21 @@ def mitsuba_envmap(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = 1024)
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
+def hemisphere_envmap(env: dict, up: str, ambient: float = 1.0, out_w: int = 128) -> np.ndarray:
+    """The sky/equator/ground ambient colours as an equirectangular float image for the path tracer (same layout as
+    mitsuba_envmap): equator colour at the horizon, sky colour overhead, ground colour below, all times `ambient`.
+    The blend is the one the shaded view uses: mix(mix(equator, sky, up), ground, down)."""
+    oh, ow = out_w // 2, out_w
+    u, v = (np.arange(ow) + 0.5) / ow, (np.arange(oh) + 0.5) / oh
+    p, t = np.meshgrid(2 * math.pi * u, math.pi * v)
+    d = np.stack([np.sin(t) * np.sin(p), np.cos(t), -np.sin(t) * np.cos(p)], -1)
+    h = world_to_frame(d, up)[..., 1:2]
+    col = lambda key: np.asarray(env[key], np.float64) * float(ambient)
+    hp, hn = np.maximum(h, 0.0), np.maximum(-h, 0.0)
+    out = (1 - hn) * ((1 - hp) * col("equator") + hp * col("sky")) + hn * col("ground")
+    return out.astype(np.float32)
+
+
 def numpy_to_vtk_image(arr: np.ndarray):
     """uint8 HxWxC (row 0 = top) -> vtkImageData (VTK rows run bottom to top)."""
     h, w, c = arr.shape
