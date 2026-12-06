@@ -11,7 +11,7 @@ import time
 import numpy as np
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QApplication, QLabel
 
 from formats import _mapper_data
 import pt_core
@@ -78,6 +78,23 @@ def mesh_from_actor(a) -> PtMesh | None:
         opacity=float(p.GetOpacity()))
 
 
+class _PicLabel(QLabel):
+    """The ray-traced picture. It sits over the 3D view, so it passes every mouse event on to the view underneath
+    (orbit, pan, zoom, picking) instead of swallowing them."""
+
+    def __init__(self, parent, target):
+        super().__init__(parent)
+        self._target = target
+        self.setMouseTracking(True)
+        self.setScaledContents(True)
+
+    def _pass(self, ev):
+        QApplication.sendEvent(self._target, ev)
+        ev.accept()
+
+    mousePressEvent = mouseReleaseEvent = mouseMoveEvent = mouseDoubleClickEvent = wheelEvent = _pass
+
+
 class PathTraceMixin:
     """Methods of Viewer: the path-traced view."""
 
@@ -121,9 +138,7 @@ class PathTraceMixin:
             if not self._pt_build():
                 return self._pt_sync_action(False)
             if self._pt_label is None:
-                self._pt_label = QLabel(self.stage)
-                self._pt_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-                self._pt_label.setScaledContents(True)
+                self._pt_label = _PicLabel(self.stage, self.vtk_widget)
             self.pt_on = True
             self._pt_place()
             self._pt_label.show()

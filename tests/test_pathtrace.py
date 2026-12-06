@@ -228,3 +228,31 @@ def test_path_traced_view_refuses_politely(monkeypatch):
         assert not v.pt_on
     finally:
         v.close()
+
+
+@needs_qt
+def test_mouse_events_on_the_picture_reach_the_3d_view(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(500, 400); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        before = v.renderer.GetActiveCamera().GetPosition()
+        v.set_pathtrace(True)
+        lab = v._pt_label
+        c = lab.rect().center()
+        QTest.mousePress(lab, Qt.LeftButton, Qt.NoModifier, c)
+        for i in range(1, 6):
+            QTest.mouseMove(lab, c + QPoint(i * 12, 0))
+            app.processEvents()
+        QTest.mouseRelease(lab, Qt.LeftButton, Qt.NoModifier, c + QPoint(60, 0))
+        assert not np.allclose(before, v.renderer.GetActiveCamera().GetPosition())     # dragging the picture orbits the model
+    finally:
+        v.close()
