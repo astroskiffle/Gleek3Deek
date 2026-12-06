@@ -182,11 +182,7 @@ class NotesTab(QWidget):
         self.export_btn = QPushButton("Export report\u2026")
         self.export_btn.setToolTip("Save the notes as an HTML page with a picture of each pin's view, as Markdown text, or as JSON")
         self.export_btn.clicked.connect(self.export_report)
-        self.email_btn = QPushButton("E-mail\u2026")
-        self.email_btn.setToolTip("Save the HTML report, then open a new e-mail to attach it to")
-        self.email_btn.clicked.connect(self.email_report)
         r4.addWidget(self.export_btn)
-        r4.addWidget(self.email_btn)
         root.addLayout(r4)
         for sig, fn in (("pin_placed", self._pin_placed), ("pin_clicked", self._pin_clicked_in_view),
                         ("pin_mode_changed", self._pin_mode_changed)):
@@ -286,7 +282,6 @@ class NotesTab(QWidget):
         self.pin_btn.setEnabled(have)
         has_notes = have and bool(self.store.notes)
         self.export_btn.setEnabled(has_notes)
-        self.email_btn.setEnabled(has_notes)
         self.show_btn.setEnabled(bool(n and n.get("pin")))
         self.unpin_btn.setEnabled(bool(n and n.get("pin")))
         self.resolve_btn.setText("Reopen" if n and n.get("status") == notes_mod.RESOLVED else "Resolve")
@@ -470,7 +465,7 @@ class NotesTab(QWidget):
             self.store.delete(nid)
             self._changed()
 
-    # ----- report and e-mail
+    # ----- report
     KINDS = [("html", "HTML report with a picture of each pin's view", ".html", "HTML page (*.html)"),
              ("html_text", "HTML report, text only", ".html", "HTML page (*.html)"),
              ("md", "Markdown text (for pasting into a ticket)", ".md", "Markdown (*.md)"),
@@ -496,14 +491,14 @@ class NotesTab(QWidget):
                 shots, overview = snap(rep.select_notes(s.notes, include_resolved))
         return rep.html_report(name, s.notes, shots, overview, author, include_resolved).encode("utf-8")
 
-    def _ask_export(self, email: bool):
+    def _ask_export(self):
         """Options dialog, then the file dialog. Returns (kind, include_resolved, path) or None."""
         from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout
         dlg = QDialog(self)
-        dlg.setWindowTitle("E-mail the notes" if email else "Export notes")
+        dlg.setWindowTitle("Export notes")
         lay = QFormLayout(dlg)
         kind = QComboBox()
-        for k, label, _e, _f in self.KINDS[:1] if email else self.KINDS:
+        for k, label, _e, _f in self.KINDS:
             kind.addItem(label, k)
         lay.addRow("Format", kind)
         chk = QCheckBox("Include resolved notes")
@@ -544,21 +539,6 @@ class NotesTab(QWidget):
             QApplication.restoreOverrideCursor()
 
     def export_report(self):
-        ask = self._ask_export(False)
+        ask = self._ask_export()
         if ask and self._write_report(*ask):
             self.viewer.message.emit(f"Saved {ask[2]}")
-
-    def email_report(self):
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        import notes_report as rep
-        ask = self._ask_export(True)
-        if not ask or not self._write_report(*ask):
-            return
-        o, r = self.store.counts()
-        name = os.path.basename(self.store.model)
-        body = (f"Review notes for {name}: {o} open, {r} resolved.\n\n"
-                f"The report is saved as {os.path.basename(ask[2])}. Please attach it to this message.\n")
-        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(ask[2])))        # the folder, so the file can be dragged in
-        QDesktopServices.openUrl(QUrl(rep.mailto_url(f"Review notes: {name}", body)))
-        self.viewer.message.emit(f"Saved {ask[2]}; attach it to the e-mail that opened")

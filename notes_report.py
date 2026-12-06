@@ -8,11 +8,9 @@ from __future__ import annotations
 import base64
 import re
 import time
-import urllib.parse
 from html import escape
 
 OPEN, RESOLVED = "open", "resolved"
-MAILTO_BODY_MAX = 1200                      # mail clients cut long links; the report itself travels as an attachment
 
 
 def when(stamp: str) -> str:
@@ -143,10 +141,3 @@ def markdown_report(model_name: str, notes: list, author: str = "", include_reso
             lines.append(f"  - *{rep.get('author', '')}, {when(rep.get('created'))}:* " + " ".join(str(rep.get("text", "")).split()))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
-
-
-def mailto_url(subject: str, body: str, to: str = "") -> str:
-    """A mailto: link. Mail clients cannot be given an attachment this way, so the body says to attach the file."""
-    body = body[:MAILTO_BODY_MAX]
-    q = urllib.parse.urlencode({"subject": subject, "body": body}, quote_via=urllib.parse.quote)
-    return f"mailto:{urllib.parse.quote(to)}?{q}"

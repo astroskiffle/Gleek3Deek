@@ -49,12 +49,6 @@ def test_markdown_lists_pins_replies_and_groups():
     assert "On it" in m and m.index("## Open") < m.index("## Resolved") and "**2** open, **1** resolved" in m
 
 
-def test_mailto_is_short_and_encoded():
-    u = rep.mailto_url("Review notes: a b.glb", "line1\nline2 " + "x" * 5000)
-    assert u.startswith("mailto:?subject=Review%20notes%3A%20a%20b.glb&body=line1%0Aline2")
-    assert len(u) < 1500
-
-
 def test_safe_stem():
     assert rep.safe_stem('a/b:c*.glb ') == "a_b_c_.glb" and rep.safe_stem("...") == "model"
 
@@ -89,7 +83,7 @@ def test_tab_builds_each_report_kind(tmp_path):
     assert "- " in tab.build_report("md").decode()
     data = json.loads(tab.build_report("json"))
     assert data["model"] == "robot.glb" and [n["text"] for n in data["notes"]] == ["first", "second"]
-    assert tab.export_btn.isEnabled() and tab.email_btn.isEnabled()
+    assert tab.export_btn.isEnabled()
 
 
 def test_no_notes_means_nothing_to_export(tmp_path):
