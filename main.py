@@ -310,6 +310,8 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.viewer.closed.connect(self.close_viewer)
         self.viewer.step.connect(self._step)
         self.viewer.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self.viewer.notes_fallback_dir = os.path.join(self.library.root, "notes")
+        self.viewer.notes_changed.connect(self._notes_changed)
         self.viewer.orientation_changed.connect(self.thumbs.refresh)
         self.viewer.about_requested.connect(self.show_about)
         self.viewer.panel_requested.connect(self._show_panel)

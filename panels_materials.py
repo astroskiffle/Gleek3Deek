@@ -525,6 +525,10 @@ class MaterialsPanel(QWidget):
         msa.setWidget(ms_inner)
         self.tabs.addTab(msa, "Measure")
 
+        from panels_notes import NotesTab
+        self.notes_tab = NotesTab(viewer, lambda: getattr(viewer, "notes_fallback_dir", "") or "")
+        self.tabs.addTab(self.notes_tab, "Notes")
+
         lw = QWidget()
         ll = QVBoxLayout(lw)
         intro = QLabel("Preview how the model looks with fewer triangles. Levels are made from the original, one "
@@ -645,6 +649,7 @@ class MaterialsPanel(QWidget):
         self._mesh_sync()
         self._measure_sync()
         self._lod_sync()
+        self.notes_tab.sync()
 
     def _parts_tex_sync(self):
         """Rebuild the parts list and the Textures tab (also after Generate UVs or a bake changes what a part shows)."""

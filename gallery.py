@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import notes
 import os
 import sys
 import shutil
@@ -565,6 +566,7 @@ class StarRow(QWidget):
 ROLE_RATING = Qt.UserRole + 1
 ROLE_COLOR = Qt.UserRole + 2
 ROLE_RELATED = Qt.UserRole + 3
+ROLE_NOTES = Qt.UserRole + 5              # (open, resolved) note counts of a model, or None
 
 
 class CardDelegate(QStyledItemDelegate):
@@ -600,6 +602,26 @@ class CardDelegate(QStyledItemDelegate):
             st = option.widget.style() if option.widget else QApplication.style()
             ir = st.subElementRect(QStyle.SE_ItemViewItemDecoration, opt0, option.widget)
             draw_fav_star(painter, QRectF(ir.right() - 22, ir.top() + 2, 20, 20), 17)
+        nsum = index.data(ROLE_NOTES)
+        if nsum:
+            opt1 = QStyleOptionViewItem(option)
+            self.initStyleOption(opt1, index)
+            st1 = option.widget.style() if option.widget else QApplication.style()
+            ir1 = st1.subElementRect(QStyle.SE_ItemViewItemDecoration, opt1, option.widget)
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            f1 = QFont(painter.font())
+            f1.setPixelSize(11)
+            f1.setBold(True)
+            painter.setFont(f1)
+            label = str(nsum[0]) if nsum[0] else "\u2713"
+            box1 = QRectF(ir1.right() - 26, ir1.bottom() - 19, 24, 17)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor("#e8903a") if nsum[0] else QColor(90, 150, 100, 220))
+            painter.drawRoundedRect(box1, 7, 7)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(box1, Qt.AlignCenter, label)
+            painter.restore()
         if not stars:
             return
         opt = QStyleOptionViewItem(option)
@@ -873,6 +895,7 @@ class Gallery(QListWidget):
         self.folder = ""
         self.virtual = ""                          # title of a smart-folder view ("" = a normal folder)
         self.library = None
+        self.notes_dir = ""                          # where notes of models in read-only folders are kept
         self.favs: set = set()                       # favourite folders (fav_key form): gold icon and a star
         self._entries: list[dict] = []
         self._filter = ""
@@ -1034,6 +1057,7 @@ class Gallery(QListWidget):
 
     def set_library(self, library):
         self.library = library
+        self.notes_dir = os.path.join(library.root, "notes") if library is not None else ""
 
     def populate_paths(self, paths: list, title: str) -> list[str]:
         """A smart-folder view: files from anywhere, shown as one list."""
@@ -1167,10 +1191,14 @@ class Gallery(QListWidget):
                 it.setData(ROLE_RELATED, bool(e.get("related")))
                 it.setData(gallery_details.ROLE_COLS, gallery_details.row_cells(e, m))
                 it.setData(ROLE_RATING, int(m.get("rating", 0) or 0))
+                nsum = None if e.get("related") else notes.summary(e["path"], self.notes_dir)
+                it.setData(ROLE_NOTES, nsum)
                 when = datetime.fromtimestamp(e["mtime"]).strftime("%Y-%m-%d %H:%M")
                 tip = f'{e["path"]}\n{human_size(e["size"])}  ·  {when}'
                 if m.get("tags"):
                     tip += "\nTags: " + ", ".join(m["tags"])
+                if nsum:
+                    tip += f"\nNotes: {nsum[0]} open, {nsum[1]} resolved"
                 it.setToolTip(tip)
                 if m.get("color") in colors:
                     it.setData(ROLE_COLOR, colors[m["color"]])
@@ -1190,6 +1218,13 @@ class Gallery(QListWidget):
         total = sum(1 for e in self._entries if not e["dir"] and not e.get("related"))
         self.counts.emit(sum(1 for e in files if not e.get("related")), total)
         self._want_image_thumbs()
+
+    def refresh_notes_badge(self, path: str):
+        """The notes of one model changed: redraw its card's badge and tooltip."""
+        it = self._items.get(path)
+        if it is not None:
+            it.setData(ROLE_NOTES, notes.summary(path, self.notes_dir))
+            self.viewport().update()
 
     # ----- tags, colours, ratings (they live in the library file, never in the model files)
     def selected_files(self) -> list[str]:

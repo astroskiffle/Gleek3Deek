@@ -1,0 +1,265 @@
+"""Gleek3Deek Notes tab: review comments for the open model, kept in a small JSON file beside it (see notes.py)."""
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
+
+import notes as notes_mod
+
+FILTERS = [("open", "Open"), ("resolved", "Resolved"), ("all", "All")]
+
+
+def when(stamp: str) -> str:
+    return str(stamp or "").replace("T", " ")[:16]
+
+
+def one_line(text: str, n: int = 70) -> str:
+    t = " ".join(str(text).split())
+    return t if len(t) <= n else t[: n - 1] + "\u2026"
+
+
+def thread_html(n: dict) -> str:
+    """The selected note and its replies as a small HTML block."""
+    from html import escape
+    def para(t):
+        return escape(t).replace("\n", "<br>")
+    status = "resolved" if n.get("status") == notes_mod.RESOLVED else "open"
+    head = f"<b>{escape(n.get('author', ''))}</b> <small>{when(n.get('created'))} \u00b7 {status}</small>"
+    part = n.get("part") or {}
+    if part.get("name"):
+        head += f"<br><small>Part: {escape(str(part['name']))}</small>"
+    out = [f"<p>{head}<br>{para(n.get('text', ''))}</p>"]
+    for r in n.get("replies", []):
+        out.append(f"<p style='margin-left:14px'><b>{escape(r.get('author', ''))}</b> "
+                   f"<small>{when(r.get('created'))}</small><br>{para(r.get('text', ''))}</p>")
+    if n.get("status") == notes_mod.RESOLVED and n.get("resolved_by"):
+        out.append(f"<p><small>Resolved by {escape(str(n['resolved_by']))} {when(n.get('resolved_at'))}</small></p>")
+    return "".join(out)
+
+
+class NotesTab(QWidget):
+    """Add, reply to, resolve, edit and delete notes on the open model."""
+
+    def __init__(self, viewer, fallback_dir=lambda: ""):
+        super().__init__()
+        self.viewer = viewer
+        self._fallback_dir = fallback_dir
+        self.store = None
+        self._path = ""
+        root = QVBoxLayout(self)
+        root.setContentsMargins(6, 6, 6, 6)
+        self.head = QLabel("Open a model to add notes.")
+        self.head.setWordWrap(True)
+        root.addWidget(self.head)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Show"))
+        self.filter = QComboBox()
+        for k, label in FILTERS:
+            self.filter.addItem(label, k)
+        self.filter.currentIndexChanged.connect(self._fill)
+        row.addWidget(self.filter)
+        row.addStretch(1)
+        row.addWidget(QLabel("As"))
+        self.author = QLineEdit(str(viewer.settings.value("notes_author", "") or notes_mod.default_author()))
+        self.author.setMaximumWidth(110)
+        self.author.setToolTip("The name shown on your notes and replies")
+        self.author.editingFinished.connect(lambda: viewer.settings.setValue("notes_author", self.author.text().strip()))
+        row.addWidget(self.author)
+        root.addLayout(row)
+        self.list = QListWidget()
+        self.list.setMinimumHeight(110)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideRight)
+        self.list.currentItemChanged.connect(self._selected)
+        root.addWidget(self.list, 2)
+        self.detail = QTextBrowser()
+        self.detail.setMinimumHeight(90)
+        root.addWidget(self.detail, 2)
+        self.box = QPlainTextEdit()
+        self.box.setPlaceholderText("Write a note or a reply\u2026 (Ctrl+Enter adds it)")
+        self.box.setMaximumHeight(80)
+        root.addWidget(self.box)
+        r1 = QHBoxLayout()
+        self.add_btn = QPushButton("Add note")
+        self.add_btn.clicked.connect(self.add_note)
+        self.reply_btn = QPushButton("Reply")
+        self.reply_btn.clicked.connect(self.add_reply)
+        self.part_btn = QPushButton("About selected part")
+        self.part_btn.setCheckable(True)
+        self.part_btn.setToolTip("Attach the note to the part selected in the Parts list (clicking the note selects it again)")
+        for b in (self.add_btn, self.reply_btn, self.part_btn):
+            r1.addWidget(b)
+        root.addLayout(r1)
+        r2 = QHBoxLayout()
+        self.resolve_btn = QPushButton("Resolve")
+        self.resolve_btn.clicked.connect(self.toggle_resolved)
+        self.edit_btn = QPushButton("Edit\u2026")
+        self.edit_btn.clicked.connect(self.edit_note)
+        self.del_btn = QPushButton("Delete")
+        self.del_btn.clicked.connect(self.delete_note)
+        for b in (self.resolve_btn, self.edit_btn, self.del_btn):
+            r2.addWidget(b)
+        root.addLayout(r2)
+        self.where = QLabel("")
+        self.where.setWordWrap(True)
+        self.where.setStyleSheet("color: gray; font-size: 11px;")
+        root.addWidget(self.where)
+        self.box.installEventFilter(self)
+        self._buttons()
+
+    # ----- keyboard: Ctrl+Enter adds
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj is self.box and ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) \
+                and ev.modifiers() & Qt.ControlModifier:
+            self.add_note() if self.list.currentItem() is None else self.add_reply()
+            return True
+        return super().eventFilter(obj, ev)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self.sync()                                # a model may have been opened while this tab was hidden
+
+    # ----- the store follows the open model
+    def sync(self):
+        """Called when the panel is refreshed (a model was opened, closed or changed)."""
+        path = getattr(self.viewer, "path", "") or ""
+        if not path or not getattr(self.viewer, "actors", None):
+            self.store, self._path = None, ""
+        elif path != self._path or self.store is None:
+            self.store, self._path = notes_mod.NoteStore(path, self._fallback_dir()), path
+        elif self.store is not None:
+            self.store.load()                      # pick up changes made by another copy
+        self._fill()
+
+    def _current_id(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it is not None else None
+
+    def _fill(self, *_):
+        keep = self._current_id()
+        self.list.blockSignals(True)
+        self.list.clear()
+        s = self.store
+        if s is None:
+            self.head.setText("Open a model to add notes.")
+            self.where.setText("")
+        else:
+            o, r = s.counts()
+            self.head.setText(f"<b>{os.path.basename(s.model)}</b><br>{o} open \u00b7 {r} resolved")
+            self.where.setText("Notes file: " + os.path.basename(s.path))
+            for n in s.visible(self.filter.currentData()):
+                tick = "\u2713 " if n.get("status") == notes_mod.RESOLVED else ""
+                reps = f"  (+{len(n['replies'])})" if n.get("replies") else ""
+                part = (n.get("part") or {}).get("name")
+                it = QListWidgetItem(f"{tick}{one_line(n['text'])}{reps}")
+                it.setData(Qt.UserRole, n["id"])
+                it.setToolTip(f"{n.get('author', '')}  {when(n.get('created'))}" + (f"\nPart: {part}" if part else ""))
+                self.list.addItem(it)
+                if n["id"] == keep:
+                    self.list.setCurrentItem(it)
+        self.list.blockSignals(False)
+        self._selected()
+
+    def _buttons(self):
+        have = self.store is not None
+        sel = have and self._current_id() is not None
+        self.box.setEnabled(have)
+        self.add_btn.setEnabled(have)
+        self.part_btn.setEnabled(have)
+        for b in (self.reply_btn, self.resolve_btn, self.edit_btn, self.del_btn):
+            b.setEnabled(bool(sel))
+        n = self.store.get(self._current_id()) if sel else None
+        self.resolve_btn.setText("Reopen" if n and n.get("status") == notes_mod.RESOLVED else "Resolve")
+
+    def _selected(self, *_):
+        s, nid = self.store, self._current_id()
+        n = s.get(nid) if s is not None and nid else None
+        self.detail.setHtml(thread_html(n) if n else "<p style='color:gray'>Select a note to read it and its replies.</p>")
+        self._buttons()
+        part = (n or {}).get("part") if n else None
+        if part:
+            self._show_part(part)
+
+    # ----- parts
+    def _selected_part(self):
+        v = self.viewer
+        idx = [i for i in getattr(v, "sel_parts", []) if 0 <= i < len(v.actors)]
+        if not idx:
+            return None
+        a = v.actors[idx[0]]
+        return {"name": getattr(a, "_name", "") or f"Part {idx[0] + 1}", "index": idx[0]}
+
+    def _show_part(self, part: dict):
+        v = self.viewer
+        i = part.get("index")
+        names = [getattr(a, "_name", "") or f"Part {k + 1}" for k, a in enumerate(v.actors)]
+        if not (isinstance(i, int) and 0 <= i < len(names) and names[i] == part.get("name")):
+            i = names.index(part["name"]) if part.get("name") in names else None      # the parts were re-ordered
+        if i is not None:
+            v.highlight_parts([i])
+
+    # ----- actions
+    def _changed(self):
+        if self.store is not None and self.store.error:
+            QMessageBox.warning(self, "Notes", self.store.error)
+        self._fill()
+        sig = getattr(self.viewer, "notes_changed", None)
+        if sig is not None:
+            sig.emit(self._path)
+
+    def _author(self) -> str:
+        return self.author.text().strip() or notes_mod.default_author()
+
+    def add_note(self):
+        if self.store is None:
+            return
+        part = self._selected_part() if self.part_btn.isChecked() else None
+        if self.part_btn.isChecked() and part is None:
+            self.viewer.message.emit("Select a part in the Parts list first, or untick 'About selected part'")
+            return
+        n = self.store.add(self.box.toPlainText(), self._author(), part)
+        if n is None:
+            return
+        self.box.clear()
+        self.filter.setCurrentIndex(0)
+        self._changed()
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.UserRole) == n["id"]:
+                self.list.setCurrentRow(i)
+
+    def add_reply(self):
+        nid = self._current_id()
+        if self.store is None or nid is None:
+            return
+        if self.store.reply(nid, self.box.toPlainText(), self._author()) is not None:
+            self.box.clear()
+            self._changed()
+
+    def toggle_resolved(self):
+        nid = self._current_id()
+        n = self.store.get(nid) if self.store is not None and nid else None
+        if n is None:
+            return
+        self.store.set_resolved(nid, n.get("status") != notes_mod.RESOLVED, self._author())
+        self._changed()
+
+    def edit_note(self):
+        nid = self._current_id()
+        n = self.store.get(nid) if self.store is not None and nid else None
+        if n is None:
+            return
+        text, ok = QInputDialog.getMultiLineText(self, "Edit note", "Note", n["text"])
+        if ok and self.store.edit(nid, text):
+            self._changed()
+
+    def delete_note(self):
+        nid = self._current_id()
+        if self.store is None or nid is None:
+            return
+        if QMessageBox.question(self, "Delete note", "Delete this note and its replies?") == QMessageBox.Yes:
+            self.store.delete(nid)
+            self._changed()

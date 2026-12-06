@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QDialog, QInputDialog, QLineEdit, QMessageBox
 from PySide6.QtWidgets import QApplication
 from formats import asset_ext
 import fileops
+import notes
 import folderops
 from panels import BatchRenameDialog, TransferDialog
 from library import push_recent
@@ -17,6 +18,11 @@ from turn import IDENTITY
 from gallery import ORIENT, orient_state, set_orient_state
 from main_widgets import fileops_companion_count
 
+
+
+def _notes_dir_of(win) -> str:
+    lib = getattr(win, "library", None)
+    return os.path.join(lib.root, "notes") if lib is not None else ""
 
 
 def _measure_undoable(win) -> bool:
@@ -28,6 +34,11 @@ def _measure_undoable(win) -> bool:
 
 class FileActionsMixin:
     """File actions from the gallery: rename, clipboard, copy to / move to, undo, delete (the work itself is in fileops.py)."""
+
+    def _notes_changed(self, path: str):
+        """A model's notes were added to, resolved or deleted: update the badge on its card in every pane."""
+        for pane in [self.gallery] + [x for x in getattr(self, "_galleries", []) if x is not self.gallery]:
+            pane.refresh_notes_badge(path)
 
     # ----- file operations from the gallery (rename / copy / paste / delete) --------
     @staticmethod
@@ -58,6 +69,7 @@ class FileActionsMixin:
             return
         self._push_undo(f"rename of {old}", [(path, dst)], [(path, dst)])
         self.library.rename(path, dst)                 # keep its tags, colour and rating
+        notes.move_sidecar(path, dst, _notes_dir_of(self))     # and its notes
         set_orient_state(dst, orient_state(path))              # keep its Y-up / Z-up choice
         set_orient_state(path, ("Y", IDENTITY))
         self.thumbs.adopt(old_cache, dst)              # the renamed file keeps its thumbnail
@@ -82,6 +94,7 @@ class FileActionsMixin:
             return
         for src, dst in done:
             self.library.rename(src, dst)
+            notes.move_sidecar(src, dst, _notes_dir_of(self))
             set_orient_state(dst, orient_state(src))
             set_orient_state(src, ("Y", IDENTITY))
             self.thumbs.adopt(caches.get(src), dst)
@@ -210,6 +223,7 @@ class FileActionsMixin:
         for src, dst, moved in res.models:
             if moved:
                 self.library.rename(src, dst)                   # tags, colour and rating follow the file
+                notes.move_sidecar(src, dst, _notes_dir_of(self))
                 set_orient_state(dst, orient_state(src))
                 set_orient_state(src, ("Y", IDENTITY))
                 if self.current_path == src:
@@ -296,6 +310,7 @@ class FileActionsMixin:
         for src, dst in entry["models"]:
             if os.path.isfile(src) and not os.path.exists(dst):   # this model is back where it was
                 self.library.rename(dst, src)
+                notes.move_sidecar(dst, src, _notes_dir_of(self))
                 set_orient_state(src, orient_state(dst))
                 set_orient_state(dst, ("Y", IDENTITY))
                 self.thumbs.adopt(caches.get(dst), src)

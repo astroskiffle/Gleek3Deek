@@ -82,6 +82,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
 
     analysis_progress = Signal(str, str)  # ("uv" | "mesh", text) while an analysis runs in the background
 
+    notes_changed = Signal(str)           # the notes of this model file changed (for the gallery badge)
     measure_changed = Signal()            # measurement results, units, points or section changed
 
     lod_changed = Signal()                # LOD generation progress, results or shown level changed
