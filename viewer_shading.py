@@ -93,6 +93,12 @@ class ShadingMixin:
             self.message.emit("Your GPU rejected the emissive glow, so it is left out")
             self.set_mode(self.mode, force=True)
             return
+        if any(getattr(a, "_glass", False) for a in self.actors) and _shader_error_since(log_pos):
+            self._glass_broken = True             # the edge glow did not compile on this GPU: draw glass as before
+            self._apply_transparency()
+            self.message.emit("Your GPU rejected the glass edge glow, so it is left out")
+            self.set_mode(self.mode, force=True)
+            return
         if any(getattr(a, "_cutout", False) for a in self.actors) and _shader_error_since(log_pos):
             for a in self._tr_actors():           # the hard-edge test did not compile on this GPU: blend as before
                 a._tr.cutout = False
@@ -271,9 +277,35 @@ class ShadingMixin:
     def _apply_transparency(self):
         for a in self._tr_actors():
             a._tr.apply(a, solid=not self.transparent)
+        self._glass_sync()
         self._emissive_flags(self.mode)
         for a in self.actors:
             cutout_attach(a)
+
+    def _glass_sync(self):
+        """Mark the see-through parts that get the Fresnel edge: the material's own transparency is on, the part is not a
+        cut-out, and it is lit (the code reads the view-space normal, which an unlit part does not have)."""
+        on = bool(getattr(self, "glass_edge", True)) and bool(self.transparent) and not getattr(self, "_glass_broken", False)
+        for a in self.actors:
+            t = getattr(a, "_tr", None)
+            ok = (on and t is not None and t.has_effect and not t.cutout and not getattr(a, "_unlit", False)
+                  and not self._uv_saved and a.GetProperty().GetLighting())
+            a._glass = bool(ok)
+            if ok:
+                a._glass_op = min(max(float(a.GetProperty().GetOpacity()), 0.0), 1.0)
+                a.GetProperty().SetOpacity(1.0)             # the shader applies the part's own opacity (see GLASS_EDGE_CODE)
+                a.SetForceTranslucent(True)
+                a.SetForceOpaque(False)
+
+    def set_glass_edge(self, on: bool):
+        self.glass_edge = bool(on)
+        self.settings.setValue("glass_edge", "true" if on else "false")
+        self._glass_broken = False
+        if self.actors:
+            self._apply_transparency()
+            self.rw.Render()
+        if on and self.actors and not self._has_transparency():
+            self.message.emit("This model has no transparent materials")
 
     # ----- emissive (the glow of lamps, screens, eyes) -------------------------------------------------
     def _has_emissive(self) -> bool:

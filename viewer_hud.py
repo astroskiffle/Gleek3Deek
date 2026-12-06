@@ -103,6 +103,11 @@ class HudMixin:
         self.act_vtint.setToolTip("glTF multiplies a part's vertex colours into its colour map. Many models carry stray or baked "
                                   "vertex colours that make them look dark, so they are off by default.")
         self.act_vtint.toggled.connect(self.set_vertex_tint)
+        self.act_glass = QAction("Edge glow on transparent surfaces", self, checkable=True)
+        self.act_glass.setChecked(self.glass_edge)
+        self.act_glass.setToolTip("A faint rim at the edges of glass and other see-through parts, so they can be seen. "
+                                  "The middle stays clear. Applies while 'Respect transparency' is on.")
+        self.act_glass.toggled.connect(self.set_glass_edge)
         self.act_mctint = QAction("Tint MatCaps with the colour map", self, checkable=True)
         self.act_mctint.setChecked(self.matcap_tint)
         self.act_mctint.setToolTip("Off (default): a MatCap shows the pure material, so shape and surface detail read clearly. "
@@ -247,6 +252,7 @@ class HudMixin:
         menu.addMenu(self.m_bloom_size)
         menu.addAction(self.act_vtint)
         menu.addAction(self.act_mctint)
+        menu.addAction(self.act_glass)
         menu.addAction(self.act_aomap)
         menu.addSeparator()
         menu.addAction(self.act_fxaa)

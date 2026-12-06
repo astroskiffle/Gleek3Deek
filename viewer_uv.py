@@ -494,6 +494,7 @@ class UvMixin:
         self._uv_restore_heatmap()
         if self._uv_heat_active():
             self._uv_apply_heatmap()
+        self._apply_transparency()                  # the glass edge needs lighting, which the heatmaps turn off
         self._uv_update_layout()
         if self.actors:
             self.rw.Render()

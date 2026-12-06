@@ -33,3 +33,19 @@ def test_no_untint_code_when_the_flag_is_off():
     a._mc_untint = False
     formats.cutout_attach(a)
     assert formats.CUTOUT_SLOT not in a.sp.rep
+
+
+def test_glass_edge_code_is_attached_with_the_parts_own_opacity():
+    a = _A()
+    a._glass = True
+    a._glass_op = 0.25
+    formats.cutout_attach(a)
+    code = a.sp.rep[formats.CUTOUT_SLOT]
+    assert "fragOutput0.a *= 0.2500;" in code and "geF" in code
+
+
+def test_no_glass_code_when_the_part_is_not_flagged():
+    a = _A()
+    a._glass = False
+    formats.cutout_attach(a)
+    assert formats.CUTOUT_SLOT not in a.sp.rep

@@ -24,3 +24,4 @@ USD files that arrived grey now keep their colours and textures:
 - The folder tree hides itself while a model is open (edge button or Ctrl+Shift+B brings it back; the choice is remembered) and returns in the gallery.
 - UV tab: a new Heatmap choice, 'Test grid (squares)', puts a coloured, labelled grid on the model to show stretch, uneven texel density, mirrored or rotated islands and seams; the square count is adjustable, with an option for equal physical size on every part.
 - MatCaps now show the pure material: the colour map no longer tints them (its transparency still cuts out), normal maps still apply, and Look > 'Tint MatCaps with the colour map' brings the old look back.
+- Transparent surfaces (glass) get a faint Fresnel edge glow so they can be seen; Look > 'Edge glow on transparent surfaces' (on by default). Fully transparent FBX glass shows its rim.

@@ -1956,6 +1956,20 @@ def emissive_expr(a):
         return None
 
 
+GLASS_EDGE_CODE = """  {
+    fragOutput0.a *= %(op).4f;
+    vec3 geN = normalize(normalVCVSOutput);
+    if (!gl_FrontFacing) geN = -geN;
+    vec3 geV = (cameraParallel == 1) ? vec3(0.0, 0.0, 1.0) : normalize(-vertexVCVSOutput.xyz);
+    float geF = pow(1.0 - clamp(dot(geN, geV), 0.0, 1.0), 4.0);
+    fragOutput0.a = max(fragOutput0.a, geF * 0.6);
+    fragOutput0.rgb = mix(fragOutput0.rgb, vec3(0.85, 0.93, 1.0), geF * 0.45);
+  }
+"""
+# The part's own opacity moves into the shader (the actor itself is then drawn at opacity 1): an actor at opacity 0 is
+# not drawn at all, and a very low one renders as white, so neither could show an edge.
+
+
 def cutout_attach(a) -> None:
     """Set the actor's tests and additions that come after VTK has applied its texture, from its flags: `_cutout` (drop
     clear texels, see detect_cutout), `_emis_k` (add the emissive map times this strength: the glow of lamps, screens, eyes)
@@ -1967,6 +1981,8 @@ def cutout_attach(a) -> None:
         parts = []
         if getattr(a, "_mc_untint", False):           # a MatCap on: drop the colour map's tint, keep its alpha
             parts.append("  if (gkMcOn) fragOutput0.rgb = gkMc;\n")
+        if getattr(a, "_glass", False):                # a faint Fresnel rim on see-through surfaces, so glass can be seen
+            parts.append(GLASS_EDGE_CODE % {"op": float(getattr(a, "_glass_op", 1.0))})
         if getattr(a, "_cutout", False):
             parts.append(f"  if (fragOutput0.a < {CUTOUT_THRESHOLD:.3f}) discard;\n")
         k = float(getattr(a, "_emis_k", 0.0) or 0.0)
