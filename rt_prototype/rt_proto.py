@@ -112,7 +112,7 @@ for i, (node, geom_name) in enumerate((n, scene_in.graph[n][1]) for n in scene_i
     except Exception:
         say(f"  mesh {i}: material conversion problem, using a grey material"); say(traceback.format_exc()[-400:])
         bsdf = {"type": "principled", "base_color": {"type": "rgb", "value": [0.8, 0.8, 0.8]}}
-    d = {"type": "obj", "filename": obj, "flip_tex_coords": False, "bsdf": bsdf}
+    d = {"type": "obj", "filename": obj, "bsdf": bsdf}
     if emit:
         d["emitter"] = emit
     shapes[f"s{i}"] = d
