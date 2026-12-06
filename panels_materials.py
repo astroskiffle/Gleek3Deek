@@ -1042,7 +1042,16 @@ class MaterialsPanel(QWidget):
         menu.addAction("Show selected", lambda: self._set_selected(True))
         menu.addAction("Hide selected", lambda: self._set_selected(False))
         menu.addAction("Isolate selected", self._isolate)
+        menu.addSeparator()
+        menu.addAction("Export selected parts…", self._export_selected)
         menu.exec(self.parts.viewport().mapToGlobal(pos))
+
+    def _export_selected(self):
+        rows = self._selected_rows()
+        if not rows:
+            self.viewer.message.emit("Select a part first")
+            return
+        self.viewer.open_export_dialog(only=rows)
 
     def _show_all(self):
         self.viewer.show_all_parts()

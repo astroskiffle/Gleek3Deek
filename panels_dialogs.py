@@ -15,7 +15,8 @@ from analysis import EXPORT_FORMATS
 
 class ExportDialog(QDialog):
     def __init__(self, parent, name: str, tris: int, fmt_idx: int, simplify: bool, keep_pct: int,
-                 materials: bool = True):
+                 materials: bool = True, selected: int = 0, only_selected: bool = False, separate: bool = False,
+                 origin: str = "keep"):
         super().__init__(parent)
         self.setWindowTitle("Export / convert")
         self.setModal(True)
@@ -31,7 +32,30 @@ class ExportDialog(QDialog):
         self.fmt.addItems([f[0] for f in EXPORT_FORMATS])
         self.fmt.setCurrentIndex(max(0, min(fmt_idx, len(EXPORT_FORMATS) - 1)))
         form.addRow("Format", self.fmt)
+        self.scope = QComboBox()
+        self.scope.addItem("All visible parts", "all")
+        self.scope.addItem(f"Selected parts ({selected})" if selected else "Selected parts (none selected)", "selected")
+        self.scope.model().item(1).setEnabled(selected > 0)
+        self.scope.setCurrentIndex(1 if (only_selected and selected) else 0)
+        self.scope.setToolTip("Selected parts are the ones chosen in the Parts list, hidden or not.")
+        form.addRow("Parts", self.scope)
         root.addLayout(form)
+        self.sep = QCheckBox("Save each part as its own file (into a folder)")
+        self.sep.setChecked(separate)
+        self.sep.setToolTip("One file per part, named after the model and the part. Nothing is simplified, and each part keeps\n"
+                            "its UVs, material and full-size textures.")
+        root.addWidget(self.sep)
+        orow = QHBoxLayout()
+        self.origin_lab = QLabel("Place each part")
+        self.origin = QComboBox()
+        self.origin.addItem("Where it is in the model", "keep")
+        self.origin.addItem("Centred on the origin", "centre")
+        self.origin.addItem("Standing on the origin (base centre)", "base")
+        self.origin.setCurrentIndex(max(0, self.origin.findData(origin)))
+        orow.addWidget(self.origin_lab)
+        orow.addWidget(self.origin, 1)
+        root.addLayout(orow)
+        self.sep.toggled.connect(self._refresh)
         self.mats = QCheckBox("Write materials and textures (.mtl and PNG images)")
         self.mats.setChecked(materials)
         root.addWidget(self.mats)
@@ -73,16 +97,20 @@ class ExportDialog(QDialog):
 
     def _refresh(self, *_):
         on, pct = self.simp.isChecked(), self.slider.value()
-        self.slider.setEnabled(on and EXPORT_FORMATS[self.fmt.currentIndex()][2] != "glb")
+        self.slider.setEnabled(on and EXPORT_FORMATS[self.fmt.currentIndex()][2] != "glb" and not self.sep.isChecked())
         self.keep_label.setText(f"Keep {pct}%  (about {int(self.tris * pct / 100):,} triangles)"
                                 if on else "Keeps every face")
         kind = EXPORT_FORMATS[self.fmt.currentIndex()][2]
         is_glb = kind == "glb"
         is_obj = kind == "obj"
-        self.simp.setEnabled(not is_glb)
-        if is_glb and self.simp.isChecked():
+        sep = self.sep.isChecked()
+        self.origin.setEnabled(sep)
+        self.origin_lab.setEnabled(sep)
+        self.simp.setEnabled(not is_glb and not sep)
+        if (is_glb or sep) and self.simp.isChecked():
             self.simp.setChecked(False)
             return
+        on = on and not sep
         on = on and not is_glb
         is_ply = EXPORT_FORMATS[self.fmt.currentIndex()][2] == "ply"
         self.mats.setEnabled((is_obj or is_glb) and not on)
@@ -104,7 +132,9 @@ class ExportDialog(QDialog):
             txt = "PLY keeps vertex colours and the face layout without simplifying. Materials are not stored in PLY."
         else:
             txt = "STL stores triangle geometry only (no colours, UVs or materials)."
-        self.note.setText("Exports the geometry as it is shown, including its placement; hidden parts are left out. " + txt)
+        lead = ("Each part is written to its own file with its geometry, materials and textures exactly as they are. "
+                if sep else "Exports the geometry as it is shown, including its placement; hidden parts are left out. ")
+        self.note.setText(lead + txt)
         msgs = []
         if on and self.tris > 500_000:
             msgs.append("This is a large model, so simplifying may take a while.")
@@ -118,6 +148,15 @@ class ExportDialog(QDialog):
 
     def write_materials(self) -> bool:
         return self.mats.isEnabled() and self.mats.isChecked()
+
+    def only_selected(self) -> bool:
+        return self.scope.currentData() == "selected"
+
+    def separate(self) -> bool:
+        return self.sep.isChecked()
+
+    def origin_mode(self) -> str:
+        return self.origin.currentData() if self.sep.isChecked() else "keep"
 
 
 class UVGenDialog(QDialog):

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBox
     QVBoxLayout, QWidget)
 from analysis import (build_export_polydata, Cancelled, CANNY_SENSITIVITY, CONTROL_MAPS, CONTROL_SIZES, LINE_DETAIL,
     lod_decimate, LOD_LEVELS, run_parts, SHEET_BACKGROUNDS, SHEET_CELLS, SHEET_LAYOUTS, UV_TESTS, write_mesh)
-from exporters import write_glb_scene, write_obj_scene
+from exporters import part_file_stems, write_glb_scene, write_obj_scene, write_parts_separately
 from formats import human_size
 
 
@@ -121,6 +121,38 @@ class LodTask(QRunnable):
 class _ExportSignals(QObject):
     done = Signal(str)
     failed = Signal(str)
+    progress = Signal(str)
+
+
+class SeparateExportTask(QRunnable):
+    """Every part to its own file (OBJ or GLB with materials and textures; STL or PLY as geometry)."""
+
+    def __init__(self, scene, mesh_parts, names, folder, stem, kind, binary, write_materials=True):
+        super().__init__()
+        self.scene, self.mesh_parts, self.names = scene, mesh_parts, names
+        self.folder, self.stem, self.kind, self.binary, self.write_materials = folder, stem, kind, binary, write_materials
+        self.signals = _ExportSignals()
+
+    def run(self):
+        try:
+            if self.scene is not None:
+                sp, sm = self.scene
+                done = write_parts_separately(sp, sm, self.folder, self.stem, self.kind, self.write_materials,
+                                              progress=self.signals.progress.emit)
+                faces = sum(st["faces"] for _p, st in done)
+                tex = sum(st["textures"] for _p, st in done)
+                bits = [f"{len(done)} files", f"{faces:,} faces"] + ([f"{tex} textures"] if tex else [])
+            else:
+                ext = ".ply" if self.kind == "ply" else ".stl"
+                stems = part_file_stems(self.stem, self.names)
+                for i, (part, s) in enumerate(zip(self.mesh_parts, stems)):
+                    self.signals.progress.emit(f"Writing part {i + 1} of {len(stems)}: {s}{ext}")
+                    mesh, _n_in, _n_out = build_export_polydata([part], None, normals=False, keep_layout=(self.kind == "ply"))
+                    write_mesh(mesh, os.path.join(self.folder, s + ext), self.kind, self.binary)
+                bits = [f"{len(stems)} files"]
+            self.signals.done.emit(f"Exported {', '.join(bits)} to {self.folder}")
+        except Exception as e:
+            self.signals.failed.emit(str(e) or type(e).__name__)
 
 
 class ExportTask(QRunnable):

@@ -106,12 +106,16 @@ def export_default_name(src_path: str, fmt_index: int, simplified: bool) -> str:
     return stem + ("_simplified" if simplified else "") + EXPORT_FORMATS[fmt_index][1]
 
 
-def snapshot_export_parts(actors: list) -> list:
+def snapshot_export_parts(actors: list, only=None, origin: str = "keep", up: int = 1, indices_out=None) -> list:
     """Private, thread-safe copies of each actor's mesh plus its world matrix, so the worker
-    thread never touches objects the render loop is using."""
+    thread never touches objects the render loop is using. `only`: the indices to take (hidden or not) instead of
+    every visible actor; `origin`: 'centre' or 'base' moves each part so that point is at the origin."""
     parts = []
-    for a in actors:
-        if not a.GetVisibility():
+    for ai, a in enumerate(actors):
+        if only is not None:
+            if ai not in only:
+                continue
+        elif not a.GetVisibility():
             continue                                   # hidden parts are left out of exports
         ds = getattr(a, "_lod_orig", None) or _mapper_data(a.GetMapper())    # never export a LOD preview
         if ds is None or not isinstance(ds, vtkPolyData):
@@ -119,7 +123,19 @@ def snapshot_export_parts(actors: list) -> list:
         pd = vtkPolyData()
         pd.ShallowCopy(ds)                           # arrays are shared, read-only
         m = a.GetMatrix()
-        parts.append((pd, [m.GetElement(i, j) for i in range(4) for j in range(4)]))
+        flat = [m.GetElement(i, j) for i in range(4) for j in range(4)]
+        if origin != "keep":
+            from exporters import origin_shift
+            mat = np.asarray(flat, dtype=np.float64).reshape(4, 4)
+            b = pd.GetBounds()
+            corners = np.array([[x, y, z] for x in b[0:2] for y in b[2:4] for z in b[4:6]], dtype=np.float64)
+            world = corners @ mat[:3, :3].T + mat[:3, 3]
+            sh = origin_shift(world.min(axis=0), world.max(axis=0), origin, up)
+            for k in range(3):
+                flat[4 * k + 3] -= float(sh[k])
+        parts.append((pd, flat))
+        if indices_out is not None:
+            indices_out.append(ai)
     return parts
 
 

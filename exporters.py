@@ -64,7 +64,8 @@ def _cells_iter(cells):
 # ---------------------------------------------------------------------------
 # The writer
 # ---------------------------------------------------------------------------
-def write_obj_scene(parts: list, materials: dict, path: str, write_materials: bool = True) -> dict:
+def write_obj_scene(parts: list, materials: dict, path: str, write_materials: bool = True,
+                    tex_dir_name: str = None, mat_names: dict = None, written: dict = None) -> dict:
     """Write `parts` to `path` (.obj) and, when asked, `<stem>.mtl` plus a `<stem>_textures` folder.
 
     parts: list of dicts with name, points (N,3) world space, faces (offsets, connectivity), and optional
@@ -75,7 +76,7 @@ def write_obj_scene(parts: list, materials: dict, path: str, write_materials: bo
     path = str(path)
     stem = Path(path).stem
     folder = os.path.dirname(os.path.abspath(path))
-    mtl_name, tex_dir_name = stem + ".mtl", stem + "_textures"
+    mtl_name, tex_dir_name = stem + ".mtl", tex_dir_name or stem + "_textures"
     names = unique_names([p.get("name") for p in parts], "Part")
     stats = {"objects": 0, "faces": 0, "materials": 0, "textures": 0, "uvs": False, "colors": False,
              "normals": False, "edges": 0}
@@ -86,7 +87,8 @@ def write_obj_scene(parts: list, materials: dict, path: str, write_materials: bo
             k = p.get("material")
             if k is not None and k in materials and k not in used:
                 used.append(k)
-    mat_names = dict(zip(used, unique_names([materials[k].get("name") for k in used], "Material")))
+    if mat_names is None:                                  # separate files share one set of names and one textures folder
+        mat_names = dict(zip(used, unique_names([materials[k].get("name") for k in used], "Material")))
 
     out = ["# Gleek3Deek OBJ export"]
     if used:
@@ -150,7 +152,7 @@ def write_obj_scene(parts: list, materials: dict, path: str, write_materials: bo
 
     if used:
         tex_dir = os.path.join(folder, tex_dir_name)
-        written = {}                                       # (slot-agnostic image id) -> relative file name
+        written = {} if written is None else written       # (slot-agnostic image id) -> relative file name
 
         def save(mat_label: str, slot: str, arr, ident) -> str:
             key = (ident, slot) if ident is not None else None
@@ -285,7 +287,7 @@ def _channel(arr, ch: int, factor):
     return np.ascontiguousarray(g.astype(np.uint8))
 
 
-def material_from_actor(a, label: str) -> dict:
+def material_from_actor(a, label: str, max_side: int = TEX_MAX_SIDE) -> dict:
     from analysis import texture_to_array
     prop = a.GetProperty()
     r, g, b = prop.GetColor()
@@ -300,7 +302,7 @@ def material_from_actor(a, label: str) -> dict:
         if tex is None:
             return None
         mat["_keep"].append(tex)
-        arr = texture_to_array(tex, TEX_MAX_SIDE)
+        arr = texture_to_array(tex, max_side)
         if arr is not None:
             mat["tex_ids"][slot] = id(tex)
         return arr
@@ -311,7 +313,7 @@ def material_from_actor(a, label: str) -> dict:
     orm_tex = prop.GetTexture("materialTex")
     if orm_tex is not None:
         mat["_keep"].append(orm_tex)
-    orm = texture_to_array(orm_tex, TEX_MAX_SIDE) if orm_tex is not None else None
+    orm = texture_to_array(orm_tex, max_side) if orm_tex is not None else None
     if orm is not None and orm.ndim == 3 and orm.shape[2] >= 3:
         metal_f, rough_f = pm if pm is not None else (1.0, 1.0)
         mat["tex"]["roughness"] = _channel(orm, 1, rough_f)
@@ -327,13 +329,33 @@ def material_from_actor(a, label: str) -> dict:
     return mat
 
 
-def snapshot_export_scene(actors: list):
-    """(parts, materials) for every visible actor; call on the main thread. Parts sharing a material share one
-    entry, so the .mtl and the image files are not duplicated."""
+ORIGIN_MODES = ("keep", "centre", "base")      # where a separately saved part sits: where it was, centred, or standing on the origin
+HUGE_TEX = 1 << 20                         # no texture is thinned for a part export
+
+
+def origin_shift(lo, hi, mode: str, up: int = 1):
+    """The vector to subtract from a part whose box is lo..hi so it sits as `mode` asks (zeros for 'keep')."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    if mode == "keep":
+        return np.zeros(3)
+    c = (lo + hi) / 2.0
+    if mode == "base":
+        c[int(up) % 3] = lo[int(up) % 3]
+    return c
+
+
+def snapshot_export_scene(actors: list, only=None, origin: str = "keep", up: int = 1, full_textures: bool = False):
+    """(parts, materials) for the visible actors, or for the actors whose index is in `only` (hidden or not); call on the
+    main thread. Parts sharing a material share one entry, so the .mtl and the image files are not duplicated.
+    `origin` moves each part so its box centre ('centre') or its base ('base', along `up`) is at the origin;
+    `full_textures` keeps every texture at its full size. Each part also carries `index`, its position in `actors`."""
     from formats import _mapper_data
     parts, materials, key_of, alive = [], {}, {}, []
-    for a in actors:
-        if not a.GetVisibility():
+    for ai, a in enumerate(actors):
+        if only is not None:
+            if ai not in only:
+                continue
+        elif not a.GetVisibility():
             continue
         ds = getattr(a, "_lod_orig", None) or _mapper_data(a.GetMapper())
         if ds is None or not hasattr(ds, "GetPolys"):
@@ -351,10 +373,65 @@ def snapshot_export_scene(actors: list):
         if key not in key_of:
             key_of[key] = len(key_of)
             label = safe_name(getattr(a, "_name", ""), "") or f"Material_{len(key_of)}"
-            materials[key_of[key]] = material_from_actor(a, label)
+            materials[key_of[key]] = material_from_actor(a, label, HUGE_TEX if full_textures else TEX_MAX_SIDE)
         name = getattr(a, "_name", "") or f"Part_{len(parts) + 1}"
-        parts.append(part_from_polydata(ds, flat, name, key_of[key]))
+        p = part_from_polydata(ds, flat, name, key_of[key])
+        p["index"] = ai
+        if origin != "keep" and len(p["points"]):
+            p["points"] = p["points"] - origin_shift(p["points"].min(axis=0), p["points"].max(axis=0), origin, up)
+        parts.append(p)
     return parts, materials
+
+
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
+def part_file_stems(model: str, names: list, limit: int = 110) -> list:
+    """One file name stem per part: '<model>_<part>', cleaned for every file system, shortened, and made unique
+    whatever the case (Windows and macOS do not tell 'Door' from 'door')."""
+    base = safe_name(model, "model")
+    stems, seen = [], set()
+    for i, nm in enumerate(unique_names(names, "Part")):
+        s = safe_name(f"{base}_{nm}", f"part_{i + 1}")[:limit].rstrip("._") or f"part_{i + 1}"
+        if s.upper() in _RESERVED:
+            s += "_"
+        k, cand = 1, s
+        while cand.lower() in seen:
+            k += 1
+            cand = f"{s}_{k}"
+        seen.add(cand.lower())
+        stems.append(cand)
+    return stems
+
+
+def write_parts_separately(parts: list, materials: dict, folder: str, model: str, kind: str,
+                           write_materials: bool = True, progress=None) -> list:
+    """Write every part as its own .obj or .glb in `folder`. A part keeps its geometry, UVs, normals, colours, material and
+    textures exactly (nothing is simplified). OBJ files share one `<model>_textures` folder, each image written once.
+    Returns [(path, stats)]."""
+    os.makedirs(folder, exist_ok=True)
+    ext = ".glb" if kind == "glb" else ".obj"
+    stems = part_file_stems(model, [p.get("name") for p in parts])
+    used = []
+    for p in parts:
+        k = p.get("material")
+        if write_materials and k is not None and k in materials and k not in used:
+            used.append(k)
+    mat_names = dict(zip(used, unique_names([materials[k].get("name") for k in used], "Material")))
+    written, out = {}, []
+    tex_dir_name = safe_name(model, "model") + "_textures"
+    for i, (p, stem) in enumerate(zip(parts, stems)):
+        if progress:
+            progress(f"Writing part {i + 1} of {len(parts)}: {stem}{ext}")
+        path = os.path.join(folder, stem + ext)
+        one = {k: materials[k] for k in [p.get("material")] if k in materials}
+        if kind == "glb":
+            st = write_glb_scene([p], one, path, write_materials)
+        else:
+            st = write_obj_scene([p], one, path, write_materials, tex_dir_name=tex_dir_name,
+                                 mat_names=mat_names, written=written)
+        out.append((path, st))
+    return out
 
 
 # ---------------------------------------------------------------------------

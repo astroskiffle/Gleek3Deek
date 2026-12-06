@@ -34,7 +34,7 @@ from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
 from vtkmodules.vtkRenderingCore import vtkRenderer
 from viewer_helpers import ORBIT_SPEEDS, _setting_float
-from viewer_widgets import ExportTask, Overlay, UVLayoutView
+from viewer_widgets import ExportTask, Overlay, SeparateExportTask, UVLayoutView
 from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and others import them from here)
 from viewer_hud import HudMixin
 from viewer_shading import ShadingMixin
@@ -535,36 +535,50 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self._update_info()
 
     # ----- export / convert --------------------------------------------------
-    def open_export_dialog(self):
+    def open_export_dialog(self, only=None):
+        """Export dialog. `only`: part indices chosen in the Parts list (the dialog then starts on 'Selected parts')."""
         if not self.actors:
             self.message.emit("Open a model first, then export it")
             return
         if self._export_task is not None:
             self.message.emit("An export is already running")
             return
+        sel = sorted({i for i in (only if only is not None else self.sel_parts) if 0 <= i < len(self.actors)})
         shown = [a for a in self.actors if a.GetVisibility()]
-        if not shown:
+        if not shown and not sel:
             self.message.emit("All parts are hidden, so there is nothing to export")
             return
-        info = collect_model_info(shown, self.path, self.up_axis)
+        info = collect_model_info(shown or [self.actors[i] for i in sel], self.path, self.up_axis)
         dlg = ExportDialog(self.window(), info["name"], info["tris"],
                            _setting_int(self.settings, "export_fmt", 0),
                            str(self.settings.value("export_simplify", "false")).lower() in ("1", "true"),
                            _setting_int(self.settings, "export_keep", 50),
-                           str(self.settings.value("export_mats", "true")).lower() in ("1", "true"))
+                           str(self.settings.value("export_mats", "true")).lower() in ("1", "true"),
+                           selected=len(sel), only_selected=only is not None,
+                           separate=str(self.settings.value("export_separate", "false")).lower() in ("1", "true"),
+                           origin=str(self.settings.value("export_origin", "keep")))
         if dlg.exec() != QDialog.Accepted:
             return
         idx, keep = dlg.values()
         want_mats = dlg.write_materials()
+        separate, origin = dlg.separate(), dlg.origin_mode()
+        chosen = set(sel) if dlg.only_selected() else None
         self.settings.setValue("export_mats", "true" if want_mats else "false")
         self.settings.setValue("export_fmt", idx)
-        self.settings.setValue("export_simplify", "true" if keep is not None else "false")
-        if keep is not None:
-            self.settings.setValue("export_keep", int(round(keep * 100)))
+        self.settings.setValue("export_separate", "true" if separate else "false")
+        if separate:
+            self.settings.setValue("export_origin", origin)
+        else:
+            self.settings.setValue("export_simplify", "true" if keep is not None else "false")
+            if keep is not None:
+                self.settings.setValue("export_keep", int(round(keep * 100)))
         label, ext, kind, binary = EXPORT_FORMATS[idx]
         start = str(self.settings.value("export_dir", "")) or os.path.dirname(self.path) or str(Path.home())
         if not os.path.isdir(start):
             start = str(Path.home())
+        if separate:
+            self._export_separately(start, kind, binary, ext, want_mats, chosen, origin)
+            return
         fn, _ = QFileDialog.getSaveFileName(
             self.window(), "Export model",
             os.path.join(start, export_default_name(self.path, idx, keep is not None)),
@@ -574,14 +588,14 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         if not fn.lower().endswith(ext):
             fn += ext
         self.settings.setValue("export_dir", os.path.dirname(fn))
-        parts = snapshot_export_parts(self.actors)
+        parts = snapshot_export_parts(self.actors, only=chosen)
         if not parts:
             self.message.emit("There is no mesh data to export")
             return
         scene = None
         if kind in ("obj", "glb") and keep is None:         # full scene writer: objects, UVs, colours, materials
             try:
-                scene = snapshot_export_scene(self.actors)
+                scene = snapshot_export_scene(self.actors, only=chosen)
             except Exception as e:
                 self.message.emit(f"Could not read the scene for export: {e}")
                 return
@@ -590,6 +604,56 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         task.signals.failed.connect(self._export_failed)
         self._export_task = task                  # keeps the task and its signals alive
         self.message.emit("Exporting…")
+        QThreadPool.globalInstance().start(task)
+
+    def _export_separately(self, start: str, kind: str, binary: bool, ext: str, want_mats: bool, chosen, origin: str):
+        """Every part (or every selected part) to its own file in a folder: no simplifying, full-size textures."""
+        folder = QFileDialog.getExistingDirectory(self.window(), "Save each part into this folder", start)
+        if not folder:
+            return
+        self.settings.setValue("export_dir", folder)
+        stem = Path(self.path).stem if self.path else "model"
+        up = 2 if self.up_axis == "Z" else 1
+        ex = float(getattr(self, "explode", 0.0) or 0.0)
+        try:
+            if ex > 0:
+                self.set_explode(0.0, render=False)             # parts are saved where they belong, not where they were moved to
+            try:
+                scene = snapshot_export_scene(self.actors, only=chosen, origin=origin, up=up, full_textures=True) \
+                    if kind in ("obj", "glb") else None
+                mesh_idx = []
+                mesh_parts = snapshot_export_parts(self.actors, only=chosen, origin=origin, up=up, indices_out=mesh_idx) \
+                    if scene is None else None
+            finally:
+                if ex > 0:
+                    self.set_explode(ex, render=True)
+        except Exception as e:
+            self.message.emit(f"Could not read the parts for export: {e}")
+            return
+        if scene is not None and not scene[0]:
+            self.message.emit("There is no mesh data to export")
+            return
+        if mesh_parts is not None and not mesh_parts:
+            self.message.emit("There is no mesh data to export")
+            return
+        from exporters import part_file_stems
+        names = [p.get("name") for p in scene[0]] if scene is not None else \
+            [getattr(self.actors[i], "_name", "") for i in mesh_idx]
+        clash = [s + ext for s in part_file_stems(stem, names) if os.path.exists(os.path.join(folder, s + ext))]
+        if clash:
+            more = f" and {len(clash) - 3} more" if len(clash) > 3 else ""
+            r = QMessageBox.question(self.window(), "Replace files?",
+                                     f"{len(clash)} file{'s' if len(clash) != 1 else ''} in this folder would be replaced "
+                                     f"({', '.join(clash[:3])}{more}). Replace them?",
+                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if r != QMessageBox.Yes:
+                return
+        task = SeparateExportTask(scene, mesh_parts, names, folder, stem, kind, binary, want_mats)
+        task.signals.done.connect(self._export_done)
+        task.signals.failed.connect(self._export_failed)
+        task.signals.progress.connect(self.message.emit)
+        self._export_task = task
+        self.message.emit("Exporting parts…")
         QThreadPool.globalInstance().start(task)
 
     def _export_done(self, msg: str):
