@@ -32,10 +32,11 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Generate UVs**: make UVs for models that have none (STL, PLY, scans), with the built-in box method or xatlas if installed, check them with the UV tests, bake vertex colours into a texture, and export to a new file.
 - **Texture audit and mesh diagnostics:** oversized or non-power-of-two textures, holes, non-manifold edges, flipped faces and more.
 - **Measurements and cross-section** for checking real-world scale.
+- **Review notes and pins:** write notes on a model, pin them to points on its parts, resolve them, and export an HTML report with a picture of each pin's view. Notes sit in a small JSON file beside the model, never inside it. See the [guide](GUIDE.md#review-notes-and-pins).
 - **LOD preview** to see how a model looks at a fraction of its faces.
 
 ### Convert and automate
-- **Export** to STL, OBJ or PLY, optionally simplified to a percentage of the faces.
+- **Export** to STL, OBJ or PLY, optionally simplified to a percentage of the faces, or one file per selected part (kitbash extraction, nothing simplified).
 - **Reference sheets** for AI 3D tools: several views of a model on one image, ready for Meshy, Tripo, Rodin and similar tools.
 - **Command-line mode** that audits whole folders and writes reports, read-only by design.
 - **Render mode** (`python main.py render model.glb --out renders`) that makes depth, normal, Canny, line and part-ID maps for AI image tools, reference sheets and screenshots from the command line, for one model or a whole folder.
@@ -75,6 +76,8 @@ On first launch the script creates a private `.venv`, installs the dependencies 
 | `Ctrl+T` | Edit tags |
 | Arrow keys | Previous / next model in the viewer |
 | `Ctrl+B` | Hide / show the side panels |
+| `F` / `Home` | Frame the selection or measurement / the whole model |
+| `Esc` | Back out one step (measure mode, pin placement, selection), then close the viewer |
 
 The complete list is under [Controls](GUIDE.md#controls).
 
