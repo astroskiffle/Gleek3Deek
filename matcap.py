@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QColorDialog, QFileDialog, QFormLayout, QGridLayout, QLineEdit, QMenu, QMessageBox, QPushButton, QSlider)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+import theme
 
 
 # --- Procedural MatCaps: original shaders in the spirit of ZBrush material captures.
@@ -332,7 +333,7 @@ class MatCapPreview(QLabel):
         super().__init__(parent)
         self.setFixedSize(self.SIZE, self.SIZE)
         self.setToolTip("Live preview of this MatCap on a sphere")
-        self.setStyleSheet("border:1px solid #2f3947; border-radius:6px;")
+        self.setStyleSheet(f"border:1px solid {theme.BORDER}; border-radius:6px;")
 
     def set_spec(self, spec: dict):
         try:

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 
 import comfy_client as cc
 from texture_ai import ProgressRow
+import theme
 
 SIZES = [512, 768, 1024]
 
@@ -266,7 +267,7 @@ class AIPanel(QWidget):
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setMinimumSize(240, 200)
         self.preview.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
-        self.preview.setStyleSheet("background:#14181d;color:#8a96a6;border:1px solid #2a313a;")
+        self.preview.setStyleSheet(theme.frame_style() + f"color:{theme.MUTED};")
         self.preview.setToolTip("Click for a large view")
         self.preview.clicked.connect(self.open_popup)
         rl.addWidget(self.preview, 1)

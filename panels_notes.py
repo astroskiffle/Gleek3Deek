@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QInputDialog, 
                                QMessageBox, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
 import notes as notes_mod
+import theme
 
 FILTERS = [("open", "Open"), ("resolved", "Resolved"), ("all", "All")]
 
@@ -147,7 +148,7 @@ class NotesTab(QWidget):
             r1.addWidget(b)
         root.addLayout(r1)
         self.thread_lbl = QLabel("Selected note and replies")
-        self.thread_lbl.setStyleSheet("color: #8d99a8; font-size: 11px; margin-top: 4px;")
+        self.thread_lbl.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; margin-top: 4px;")
         root.addWidget(self.thread_lbl)
         self.detail = QTextBrowser()
         self.detail.setObjectName("noteThread")
@@ -198,7 +199,7 @@ class NotesTab(QWidget):
             pk.connect(lambda *_: QTimer.singleShot(0, self._part_label))      # after the Parts list has taken the click
         self.where = QLabel("")
         self.where.setWordWrap(True)
-        self.where.setStyleSheet("color: gray; font-size: 11px;")
+        self.where.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px;")
         root.addWidget(self.where)
         root.addStretch(1)                         # spare height stays empty below the buttons instead of stretching the lists
         self.box.installEventFilter(self)

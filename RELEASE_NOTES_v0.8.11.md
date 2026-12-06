@@ -7,5 +7,6 @@
 ## Changed
 
 - Behind the scenes: every on/off setting is now read through one shared helper (`settings_util.setting_bool`) instead of 40 copies of the same line, so a saved value is always interpreted the same way.
+- The greys and borders used by the Notes, AI, Environment and MatCap panels now come from one shared `theme.py`, so the panels match each other (the preview and thumbnail frames are now the same colour).
 
 ## Fixed

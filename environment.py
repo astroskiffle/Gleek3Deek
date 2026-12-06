@@ -21,6 +21,7 @@ try:
 except Exception:  # pragma: no cover
     vtkHDRReader = None
 from matcap import _vec3
+import theme
 
 
 # ---------------------------------------------------------------------------
@@ -685,7 +686,7 @@ class EnvironmentPanel(QWidget):
         root.addLayout(row)
         self.pano_thumb = QLabel("")
         self.pano_thumb.setFixedSize(PANO_THUMB_W, PANO_THUMB_W // 2)
-        self.pano_thumb.setStyleSheet("border:1px solid #2a3140; background:#10141a;")
+        self.pano_thumb.setStyleSheet(theme.frame_style())
         self.pano_thumb.hide()
         root.addWidget(self.pano_thumb, 0, Qt.AlignLeft)
         self.pano_label = QLabel("")
