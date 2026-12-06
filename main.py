@@ -336,6 +336,13 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         hl = QHBoxLayout(holder)
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(0)
+        self.left_btn = QToolButton()                # slim edge button: hide / show the folder tree while viewing a model
+        self.left_btn.setObjectName("leftBtn")
+        self.left_btn.setFixedWidth(18)
+        self.left_btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.left_btn.clicked.connect(self._toggle_left)
+        self.left_btn.setVisible(False)
+        hl.addWidget(self.left_btn)
         hl.addWidget(split, 1)
         self.drawer_btn = QToolButton()
         self.drawer_btn.setObjectName("drawerBtn")
@@ -460,6 +467,10 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.act_drawer.setShortcut(QKeySequence("Ctrl+B"))
         self.act_drawer.triggered.connect(self._set_drawer_pref)
         pm.addAction(self.act_drawer)
+        self.act_left = QAction("Show/Hide Folder Tree", pm, checkable=True)
+        self.act_left.setShortcut(QKeySequence("Ctrl+Shift+B"))
+        self.act_left.triggered.connect(self._set_left_open)
+        pm.addAction(self.act_left)
         pm.addSeparator()
         self._panel_actions = {}
         for key, title, _factory in self.DOCK_SPECS:       # same left-to-right order as the tabs

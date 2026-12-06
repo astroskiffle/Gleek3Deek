@@ -19,6 +19,7 @@ class ViewerOpsMixin:
         name = os.path.basename(path)
         self.stack.setCurrentWidget(self.viewer)
         self._sync_shortcuts()
+        self._apply_left()
         self.viewer.show_loading(name)
         self._set_title()
         task = LoadTask(self.token, path)
@@ -213,6 +214,7 @@ class ViewerOpsMixin:
         self.viewer.clear_scene()
         self.stack.setCurrentWidget(self.gallery_page)
         self._sync_shortcuts()
+        self._apply_left()
         self.setWindowTitle(APP_NAME)
         self.gallery.setFocus()
         if self.current_path:

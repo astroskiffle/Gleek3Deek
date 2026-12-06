@@ -245,6 +245,32 @@ class DocksMixin:
         self._apply_drawer(True)
         self._layout_changed()
 
+    # ----- the folder tree: out of the way while a model is open, back in the gallery
+    def _left_open_pref(self) -> bool:
+        """Whether the folder tree stays visible in the viewer (default: it hides itself to give the model more room)."""
+        return str(self.settings.value("viewer_tree_open", "false")).lower() in ("1", "true")
+
+    def _apply_left(self):
+        in_viewer = self._in_viewer()
+        opened = (not in_viewer) or self._left_open_pref()
+        self.left_panel.setVisible(opened)
+        self.left_btn.setVisible(in_viewer)
+        self.left_btn.setArrowType(Qt.ArrowType.LeftArrow if opened else Qt.ArrowType.RightArrow)
+        self.left_btn.setToolTip(("Hide folder tree" if opened else "Show folder tree") + "  (Ctrl+Shift+B)")
+        self.act_left.blockSignals(True)
+        self.act_left.setChecked(opened)
+        self.act_left.setEnabled(in_viewer)
+        self.act_left.blockSignals(False)
+
+    def _set_left_open(self, on: bool):
+        if self._in_viewer():
+            self.settings.setValue("viewer_tree_open", "true" if on else "false")
+            self._apply_left()
+            self._layout_changed()
+
+    def _toggle_left(self):
+        self._set_left_open(not self._left_open_pref())
+
     def _toggle_drawer(self):
         if self._in_viewer():
             self._set_drawer_pref(not bool(self._drawer_open))

@@ -21,3 +21,4 @@ USD files that arrived grey now keep their colours and textures:
 - FBX: a material's normal map is now used (it was ignored), so FBX surfaces shade like their glTF twins instead of showing banded seams under the environment. Also fixed a latent bug where the mesh given to VTK's tangent filter pointed at freed memory (garbage indices, possible crash) when a normal-mapped OBJ/FBX was loaded.
 - FBX: the material's ReflectionFactor (the glTF metallicFactor) now scales the metallic map, so a non-metal such as the glowing mushroom no longer shows patchy reflections under the environment.
 - Folder tree: a horizontal scrollbar appears when deeply nested or long names are wider than the panel.
+- The folder tree hides itself while a model is open (edge button or Ctrl+Shift+B brings it back; the choice is remembered) and returns in the gallery.

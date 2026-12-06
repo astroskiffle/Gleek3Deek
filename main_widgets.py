@@ -152,6 +152,8 @@ QFrame#pane[active="true"] { border:1px solid #4da3ff; }
 QLabel#paneTitle { color:#9aa6b2; background:#0e1116; padding:3px 8px; border:none; }
 #drawerBtn { background:#10141a; border:none; border-left:1px solid #1c232c; color:#aeb8c4; }
 #drawerBtn:hover { background:#27486b; }
+#leftBtn { background:#10141a; border:none; border-right:1px solid #1c232c; color:#aeb8c4; }
+#leftBtn:hover { background:#27486b; }
 QDockWidget { color:#d5dbe3; }
 QDockWidget::title { background:#10141a; padding:6px 8px; border-bottom:1px solid #1c232c; }
 QMainWindow::separator { background:#0e1116; width:4px; height:4px; }
