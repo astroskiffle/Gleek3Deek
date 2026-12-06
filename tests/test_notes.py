@@ -156,3 +156,24 @@ def test_notes_tab_adds_replies_resolves_and_reports(tmp_path, qapp=None):
     assert tab.list.count() == 0 and tab.store.counts() == (0, 1)      # resolved notes leave the Open list
     tab.filter.setCurrentIndex(2)
     assert tab.list.count() == 1 and tab.resolve_btn.text() in ("Resolve", "Reopen")
+
+
+def test_a_note_is_added_even_if_about_selected_part_is_ticked_with_no_part(tmp_path):
+    import pytest, types
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QSettings
+    from panels_notes import NotesTab
+    if type(QApplication).__name__ == "MagicMock":
+        pytest.skip("needs real Qt")
+    app = QApplication.instance() or QApplication([])
+    m = _model(tmp_path)
+    heard = []
+    viewer = types.SimpleNamespace(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat), path=m, actors=[object()],
+                                   sel_parts=[], message=types.SimpleNamespace(emit=heard.append))
+    tab = NotesTab(viewer)
+    tab.sync()
+    tab.part_btn.setChecked(True)
+    tab.box.setPlainText("no part selected")
+    tab.add_note()
+    assert tab.store.notes and tab.store.notes[0]["part"] is None and heard

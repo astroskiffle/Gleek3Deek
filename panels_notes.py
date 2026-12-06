@@ -92,6 +92,7 @@ class NotesTab(QWidget):
         self.part_btn = QPushButton("About selected part")
         self.part_btn.setCheckable(True)
         self.part_btn.setToolTip("Attach the note to the part selected in the Parts list (clicking the note selects it again)")
+        self.part_btn.toggled.connect(lambda on: self.part_btn.setText("\u2713 About selected part" if on else "About selected part"))
         for b in (self.add_btn, self.reply_btn, self.part_btn):
             r1.addWidget(b)
         root.addLayout(r1)
@@ -321,9 +322,8 @@ class NotesTab(QWidget):
         if self.store is None:
             return
         part = self._selected_part() if self.part_btn.isChecked() else None
-        if self.part_btn.isChecked() and part is None:
-            self.viewer.message.emit("Select a part in the Parts list first, or untick 'About selected part'")
-            return
+        if self.part_btn.isChecked() and part is None and self.box.toPlainText().strip():
+            self.viewer.message.emit("No part is selected, so the note was added without one")     # never block adding a note
         n = self.store.add(self.box.toPlainText(), self._author(), part)
         if n is None:
             return
