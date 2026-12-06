@@ -11,7 +11,7 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-from pt_core import PtMesh, srgb_decode, write_obj
+from pt_core import PtMesh, bsdf_dict, srgb_decode, write_obj
 
 _PROBE = None
 INSTALL_HINT = ("The path-traced view needs an NVIDIA RTX graphics card and the Mitsuba package. "
@@ -46,7 +46,7 @@ class PathTracer:
         self.dir = tempfile.mkdtemp(prefix="g3d_pt_")
         self._denoisers = {}
         self.denoise_ok = True
-        d = {"type": "scene", "integrator": {"type": "path", "max_depth": 8}}
+        d = {"type": "scene", "integrator": {"type": "path", "max_depth": 12}}
         d["env"] = self._env(env_image, env_rgb)
         if sun is not None:
             d["sun"] = {"type": "directional", "direction": [float(x) for x in sun["direction"]],
@@ -76,23 +76,8 @@ class PathTracer:
     def _shape(self, i, m: PtMesh):
         obj = os.path.join(self.dir, f"part{i}.obj")
         write_obj(obj, m)
-        tex = lambda arr, name, mode, raw=False: {"type": "bitmap", "raw": raw, "filename": self._png(arr, name, mode)}
-        bsdf = {"type": "principled",
-                "base_color": tex(m.base_tex, f"b{i}.png", "RGB") if m.base_tex is not None
-                else {"type": "rgb", "value": [float(x) for x in srgb_decode(np.array(m.base_rgb))]}}      # colours are display values
-        if m.orm_tex is not None:
-            a = np.asarray(m.orm_tex)
-            bsdf["roughness"] = tex(a[..., 1], f"r{i}.png", "L", True)
-            bsdf["metallic"] = tex(a[..., 2], f"m{i}.png", "L", True)
-        else:
-            bsdf["roughness"] = float(m.rough)
-            bsdf["metallic"] = float(m.metal)
-        if m.normal_tex is not None:
-            bsdf = {"type": "normalmap", "normalmap": tex(m.normal_tex, f"n{i}.png", "RGB", True), "bsdf": bsdf}
-        if m.two_sided:
-            bsdf = {"type": "twosided", "bsdf": bsdf}
-        if m.opacity < 0.999:
-            bsdf = {"type": "mask", "opacity": float(m.opacity), "material": bsdf}
+        tex = lambda arr, name, mode, raw=False: {"type": "bitmap", "raw": raw, "filename": self._png(arr, f"{name}{i}.png", mode)}
+        bsdf = bsdf_dict(m, tex)
         d = {"type": "obj", "filename": obj, "bsdf": bsdf, "flip_tex_coords": False,      # glTF coordinates, v runs down the picture
              "to_world": self.mi.ScalarTransform4f(np.asarray(m.matrix, np.float32).tolist())}
         if m.emissive_tex is not None:

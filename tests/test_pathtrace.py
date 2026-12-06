@@ -366,3 +366,70 @@ def test_despeckle_removes_fireflies_but_keeps_real_detail():
     red[4, 4, :3] = (60.0, 10.0, 0.0)
     o = pt_core.despeckle(red)[4, 4, :3]
     assert o[0] > o[1] > o[2] and np.isclose(o[1] / o[0], 1 / 6, atol=1e-3)          # the colour of the speck is kept
+
+
+# ----- glass and cut-outs
+def _cube():
+    v = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], float)
+    f = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    return v, f
+
+
+def test_closed_shell_versus_single_sheet():
+    v, f = _cube()
+    assert pt_core.is_closed(v, f)
+    assert not pt_core.is_closed(v, f[:-2])                                      # a face missing: open
+    assert not pt_core.is_closed(np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], float), np.array([[0, 1, 2], [1, 3, 2]]))
+    split = np.concatenate([v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]])                 # every corner split off (texture seams everywhere)
+    n = len(f)
+    assert pt_core.is_closed(split, np.stack([np.arange(n), np.arange(n) + n, np.arange(n) + 2 * n], 1))
+
+
+def _tex(arr, name, mode, raw=False):
+    return {"type": "bitmap", "name": name, "raw": raw}
+
+
+def test_material_descriptions_for_glass_cutouts_and_plain_parts():
+    v, f = _cube()
+    plain = pt_core.bsdf_dict(PtMesh("p", v, f, rough=0.4, metal=0.2), _tex)
+    assert plain["type"] == "principled" and plain["roughness"] == 0.4 and plain["metallic"] == 0.2
+    veil = pt_core.bsdf_dict(PtMesh("p", v, f, opacity=0.5), _tex)
+    assert veil["type"] == "mask" and veil["opacity"] == 0.5 and veil["material"]["type"] == "principled"
+    leaf = pt_core.bsdf_dict(PtMesh("p", v, f, alpha_tex=np.zeros((2, 2), np.uint8)), _tex)
+    assert leaf["type"] == "mask" and leaf["opacity"]["type"] == "bitmap" and leaf["opacity"]["raw"]
+    pane = pt_core.bsdf_dict(PtMesh("g", v, f, glass=True, glass_closed=False, opacity=0.2, rough=0.0), _tex)
+    assert pane["type"] == "thindielectric"
+    bottle = pt_core.bsdf_dict(PtMesh("g", v, f, glass=True, glass_closed=True, opacity=0.2, rough=0.0), _tex)
+    assert bottle["type"] == "dielectric" and bottle["int_ior"] == 1.5
+    frosted = pt_core.bsdf_dict(PtMesh("g", v, f, glass=True, glass_closed=True, opacity=0.2, rough=0.8), _tex)
+    assert frosted["type"] == "roughdielectric" and frosted["alpha"] <= 0.3
+    clear = pt_core.bsdf_dict(PtMesh("g", v, f, glass=True, opacity=0.0, base_rgb=(0, 0, 1)), _tex)["specular_transmittance"]["value"]
+    tinted = pt_core.bsdf_dict(PtMesh("g", v, f, glass=True, opacity=1.0, base_rgb=(0, 0, 1)), _tex)["specular_transmittance"]["value"]
+    assert clear == [1.0, 1.0, 1.0] and tinted[0] < 0.01 and tinted[2] > 0.9               # opacity decides how much the colour tints
+
+
+def test_a_see_through_actor_becomes_glass_only_when_transparency_is_respected():
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    from vtkmodules.vtkFiltersSources import vtkPlaneSource
+    import viewer_pathtrace as vp
+    src = vtkPlaneSource()
+    src.Update()
+    mp = vtkPolyDataMapper()
+    mp.SetInputData(src.GetOutput())
+    a = vtkActor()
+    a.SetMapper(mp)
+    if "Mock" in type(a).__name__ or "Mock" in type(mp).__name__:
+        pytest.skip("mocked VTK")
+    a.GetProperty().SetOpacity(0.3)
+    a._tr = types.SimpleNamespace(has_effect=True, cutout=False, layers=[])
+    g = vp.mesh_from_actor(a, True)
+    assert g.glass and not g.glass_closed and abs(g.opacity - 0.3) < 1e-6                    # a single pane
+    s = vp.mesh_from_actor(a, False)
+    assert not s.glass and s.opacity == 1.0                                                   # 'Respect transparency' off: solid
+    a._glass, a._glass_op = True, 0.4                                                         # the glass edge glow keeps the real opacity aside
+    a.GetProperty().SetOpacity(1.0)
+    assert abs(vp.mesh_from_actor(a, True).opacity - 0.4) < 1e-6
+    a._tr = types.SimpleNamespace(has_effect=True, cutout=True, layers=[])
+    assert not vp.mesh_from_actor(a, True).glass                                              # a cut-out is a mask, not glass

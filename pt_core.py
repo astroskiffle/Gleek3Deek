@@ -33,6 +33,9 @@ class PtMesh:
     emissive_rgb: tuple | None = None          # a flat glow colour (no map)
     emissive_k: float = 1.0
     opacity: float = 1.0
+    alpha_tex: np.ndarray | None = None        # H x W uint8: the colour map's alpha (cut-outs such as leaves), picture order
+    glass: bool = False                        # see-through like glass: reflects, and light passes through it
+    glass_closed: bool = False                 # a closed shell (a bottle) rather than a single sheet (a window pane)
     two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
 
 
@@ -176,3 +179,62 @@ def despeckle(img: np.ndarray, k: float = 4.0, floor: float = 0.5) -> np.ndarray
     out = img.copy()
     out[..., :3] = rgb * scale[..., None]
     return out
+
+
+def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
+    """True when the triangles form a closed shell (every edge shared by exactly two triangles). Vertices that sit at the same
+    place but were split for texture seams or hard edges count as one."""
+    v = np.asarray(verts, np.float64)
+    f = np.asarray(faces, np.int64)
+    if len(f) < 4:
+        return False
+    span = float(np.ptp(v, axis=0).max()) or 1.0
+    key = np.round((v - v.min(0)) / span * 1e5).astype(np.int64)
+    _u, ids = np.unique(key, axis=0, return_inverse=True)
+    ids = np.asarray(ids).reshape(-1)
+    g = ids[f]
+    e = np.sort(np.concatenate([g[:, [0, 1]], g[:, [1, 2]], g[:, [2, 0]]]), axis=1)
+    e = e[e[:, 0] != e[:, 1]]                                  # collapsed (degenerate) edges do not count
+    if len(e) == 0:
+        return False
+    _e, counts = np.unique(e, axis=0, return_counts=True)
+    return bool(np.all(counts == 2))
+
+
+def bsdf_dict(m: PtMesh, tex) -> dict:
+    """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
+    renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
+    base = (tex(m.base_tex, "base", "RGB") if m.base_tex is not None
+            else {"type": "rgb", "value": [float(x) for x in srgb_decode(np.array(m.base_rgb))]})
+    if m.glass:
+        op = min(max(float(m.opacity), 0.0), 1.0)
+        c = srgb_decode(np.array(m.base_rgb if m.base_tex is None else (1.0, 1.0, 1.0)))
+        tint = [float(x) for x in (1 - op) * 1.0 + op * c]                # clear glass stays clear, a high opacity tints
+        rough = float(m.rough)
+        if not m.glass_closed:
+            b = {"type": "thindielectric", "int_ior": 1.5, "specular_transmittance": {"type": "rgb", "value": tint}}
+        elif rough > 0.05:
+            b = {"type": "roughdielectric", "int_ior": 1.5, "alpha": min(rough * rough, 0.3),
+                 "specular_transmittance": {"type": "rgb", "value": tint}}
+        else:
+            b = {"type": "dielectric", "int_ior": 1.5, "specular_transmittance": {"type": "rgb", "value": tint}}
+        if m.normal_tex is not None:
+            b = {"type": "normalmap", "normalmap": tex(m.normal_tex, "normal", "RGB", True), "bsdf": b}
+        return b
+    b = {"type": "principled", "base_color": base}
+    if m.orm_tex is not None:
+        a = np.asarray(m.orm_tex)
+        b["roughness"] = tex(a[..., 1], "rough", "L", True)
+        b["metallic"] = tex(a[..., 2], "metal", "L", True)
+    else:
+        b["roughness"] = float(m.rough)
+        b["metallic"] = float(m.metal)
+    if m.normal_tex is not None:
+        b = {"type": "normalmap", "normalmap": tex(m.normal_tex, "normal", "RGB", True), "bsdf": b}
+    if m.two_sided:
+        b = {"type": "twosided", "bsdf": b}
+    if m.alpha_tex is not None:
+        b = {"type": "mask", "opacity": tex(m.alpha_tex, "alpha", "L", True), "material": b}
+    elif m.opacity < 0.999:
+        b = {"type": "mask", "opacity": float(m.opacity), "material": b}
+    return b

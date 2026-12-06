@@ -38,7 +38,7 @@ def texture_array(tex):
         return None
 
 
-def mesh_from_actor(a) -> PtMesh | None:
+def mesh_from_actor(a, respect_transparency: bool = True) -> PtMesh | None:
     """One actor as a PtMesh (geometry in the part's own coordinates, its matrix, its material), or None if it has no surface."""
     from vtkmodules.util import numpy_support
     from vtkmodules.vtkFiltersCore import vtkTriangleFilter
@@ -66,6 +66,22 @@ def mesh_from_actor(a) -> PtMesh | None:
     pbr = getattr(a, "_pbr", None) or (0.0, 0.5)
     flat = getattr(a, "_emis_flat", None)
     em = p.GetTexture("emissiveTex")
+    # see-through parts: the material's own transparency (the app starts a part solid when 'Respect transparency' is off)
+    t = getattr(a, "_tr", None)
+    see = bool(respect_transparency and t is not None and getattr(t, "has_effect", False))
+    op = (float(getattr(a, "_glass_op", 1.0)) if getattr(a, "_glass", False) else float(p.GetOpacity())) if see else 1.0
+    cut = bool(see and getattr(t, "cutout", False))
+    alpha = None
+    try:
+        tex0 = a.GetTexture()
+        if see and tex0 is not None and t.layers and any(o is tex0 for o in t.layers[0][1]):
+            w, h, _ = tex0.GetInput().GetDimensions()
+            orig = np.asarray(t.layers[0][3])
+            if orig.size == w * h and (cut or float(np.mean(orig < 250)) >= 0.01):
+                alpha = np.ascontiguousarray(orig.reshape(h, w)[::-1])
+    except Exception:
+        alpha = None
+    glass = bool(see and not cut and alpha is None and op < 0.99)
     return PtMesh(
         name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
         normals=None if nrm is None else numpy_support.vtk_to_numpy(nrm).astype(np.float32),
@@ -76,7 +92,8 @@ def mesh_from_actor(a) -> PtMesh | None:
         orm_tex=texture_array(p.GetTexture("materialTex")), normal_tex=texture_array(p.GetTexture("normalTex")),
         emissive_tex=texture_array(em) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
-        opacity=float(p.GetOpacity()))
+        opacity=op, alpha_tex=alpha, glass=glass,
+        glass_closed=bool(glass and pt_core.is_closed(verts, faces)))
 
 
 class _PicLabel(QLabel):
@@ -205,7 +222,7 @@ class PathTraceMixin:
             if not a.GetVisibility():
                 continue
             try:
-                pm = mesh_from_actor(a)
+                pm = mesh_from_actor(a, bool(self.transparent))
             except Exception:
                 pm = None
             if pm is not None:
