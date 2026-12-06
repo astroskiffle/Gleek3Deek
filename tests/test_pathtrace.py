@@ -471,3 +471,13 @@ def test_screenshot_in_the_path_traced_view_captures_the_path_traced_picture(mon
         assert v.grab_pathtraced() is None
     finally:
         v.close()
+
+
+def test_final_clean_removes_dots_in_dark_areas_but_not_edges():
+    dark = np.full((9, 9, 3), 0.05, np.float32)
+    dark[4, 4] = 0.6                                           # a dot in a shadow: survives the batch pass, not this one
+    assert pt_core.final_clean(dark)[4, 4, 0] < 0.2
+    pair = dark.copy(); pair[4, 5] = 0.6
+    assert pt_core.final_clean(pair)[4, 4, 0] < 0.3
+    edge = np.zeros((8, 8, 3), np.float32); edge[:, 4:] = 1.0
+    assert np.allclose(pt_core.final_clean(edge), edge)

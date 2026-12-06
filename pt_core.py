@@ -184,6 +184,15 @@ def despeckle(img: np.ndarray, k: float = 4.0, floor: float = 0.5) -> np.ndarray
     return out
 
 
+def final_clean(img: np.ndarray) -> np.ndarray:
+    """Last clean-up of a finished screenshot. The per-batch pass uses a generous floor so live detail survives, which lets
+    stray bright dots through in dark areas (a shadow seen through glass). On the averaged picture a tight floor and a lower
+    ratio catch those; two passes also take out pairs of neighbouring dots."""
+    for _ in range(2):
+        img = despeckle(img, k=2.5, floor=0.03)
+    return img
+
+
 def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
     """True when the triangles form a closed shell (every edge shared by exactly two triangles). Vertices that sit at the same
     place but were split for texture seams or hard edges count as one."""

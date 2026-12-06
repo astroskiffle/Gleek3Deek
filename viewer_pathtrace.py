@@ -363,7 +363,7 @@ class PathTraceMixin:
                 prog.add(pt_core.despeckle(self._pt.render(params, n, 1000 + prog.spp)), n)
                 self.message.emit(f"Rendering the screenshot… {prog.spp} of {pt_core.SHOT_SPP} samples")
                 QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
-            lin = prog.mean()
+            lin = pt_core.final_clean(prog.mean())
         except Exception as e:
             self.message.emit(f"The path-traced screenshot failed: {str(e)[:140]}")
             return None
