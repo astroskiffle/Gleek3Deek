@@ -227,3 +227,16 @@ def test_ctrl_click_deselects_a_part_that_a_note_selected():
     s._selected_rows = lambda: [i for i, it in enumerate(s.parts.items) if it.sel]
     pm.MaterialsPanel._sync_list_to_view(s)                       # the note selected part 1 in the view only
     assert s._selected_rows() == [1]                              # now the list agrees, so Ctrl+click can toggle it off
+
+
+def test_ctrl_click_on_empty_space_clears_a_selection_made_by_a_note():
+    import pytest, types
+    pytest.importorskip("PySide6.QtWidgets")
+    import panels_materials as pm
+    if type(pm.MaterialsPanel).__name__ == "MagicMock" or not hasattr(pm.MaterialsPanel, "_sync_list_to_view"):
+        pytest.skip("needs the real panel")
+    calls = []
+    s = types.SimpleNamespace(parts=types.SimpleNamespace(clearSelection=lambda: calls.append("list")),
+                              viewer=types.SimpleNamespace(highlight_parts=lambda i: calls.append(("view", i))))
+    pm.MaterialsPanel._on_part_picked(s, -1, True)
+    assert calls == ["list", ("view", [])]

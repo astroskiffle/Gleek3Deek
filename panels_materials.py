@@ -620,6 +620,7 @@ class MaterialsPanel(QWidget):
     def _on_part_picked(self, idx: int, add: bool):
         if idx < 0:                                      # Ctrl+click on empty space
             self.parts.clearSelection()
+            self.viewer.highlight_parts([])              # the view may hold a selection the list does not (set by a note)
             return
         self._sync_list_to_view()
         item = self.parts.item(idx)

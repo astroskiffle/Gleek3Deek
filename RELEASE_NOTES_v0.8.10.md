@@ -41,3 +41,4 @@ USD files that arrived grey now keep their colours and textures:
 - Notes tab: the place to type is now obvious: a 'Write a note' heading, a blue-framed box (brighter when it has the cursor) straight under the list, placeholder 'Type your note here…', an accented Add note button, and the cursor is in the box when the tab opens and after each note. Clicking Add note with nothing typed puts the cursor in the box. The thread view is flat and labelled so it is not mistaken for the input.
 - Notes list: each pinned note starts with a round badge showing its pin number (orange open, green resolved), the same number as on the model; notes without a pin have no badge.
 - Fix: after clicking a pinned note (which selects its part), Ctrl+click on that part in the view now deselects it, as it does for a part you clicked yourself.
+- Fix: Ctrl+click on empty space now also clears a part selection made by clicking a note.
