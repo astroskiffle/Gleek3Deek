@@ -34,6 +34,11 @@ if exist ".venv-build\Scripts\python.exe" (
         rmdir /s /q ".venv-build"
     )
 )
+rem Never build on the Microsoft Store copy of Python (it ignores the graphics-card setting): use python.org's when it is installed.
+set "PORG="
+for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do if exist "%%D\python.exe" set "PORG=%%D\python.exe"
+if defined PORG set PY="%PORG%"
+
 if not exist ".venv-build\Scripts\python.exe" (
     echo Creating build environment...
     %PY% -m venv .venv-build || goto :fail
