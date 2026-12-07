@@ -671,3 +671,72 @@ def test_sky_view_matches_the_lighting_picture_and_blur_softens():
     soft = sky_view(big, "Y", 0.0, d, 0.8)
     assert np.abs(np.diff(soft, axis=1)).mean() < 0.5 * np.abs(np.diff(sharp, axis=1)).mean()
     assert sharp.shape == soft.shape == (120, 200, 3)
+
+
+def test_env_lookup_reads_the_lighting_picture_back():
+    from environment import mitsuba_envmap, hemisphere_envmap
+    rng = np.random.default_rng(5)
+    pano = rng.uniform(0, 1, (32, 64, 3)).astype(np.float32)
+    img = mitsuba_envmap(pano, "Z", 25.0, 64)
+    oh, ow = img.shape[:2]
+    u, v = (np.arange(ow) + 0.5) / ow, (np.arange(oh) + 0.5) / oh
+    p, t = np.meshgrid(2 * np.pi * u, np.pi * v)
+    dirs = np.stack([np.sin(t) * np.sin(p), np.cos(t), -np.sin(t) * np.cos(p)], -1)          # the directions the picture is laid out in
+    assert np.allclose(pt_core.env_lookup(img, dirs), img, atol=1e-4)                       # the pixel centres give the pixels back
+    up = pt_core.env_lookup(img, np.array([[0.0, 1.0, 0.0]]))
+    assert np.all(up[0] >= img[0].min(0) - 1e-5) and np.all(up[0] <= img[0].max(0) + 1e-5)    # straight up is on the top row
+
+
+def test_unpremultiply_takes_the_sky_off_partly_covered_pixels():
+    env = np.full((2, 2, 3), 0.5, np.float32)
+    a = np.array([[1.0, 0.0], [0.5, 0.25]], np.float32)
+    model = 0.8
+    rgb = (a[..., None] * model + (1 - a[..., None]) * env).astype(np.float32)             # what the renderer averages
+    m = pt_core.unpremultiply(rgb, a, env)
+    assert np.allclose(m[0, 0], model) and np.allclose(m[1, 0], model, atol=1e-5) and np.allclose(m[1, 1], model, atol=1e-5)
+    assert np.all(np.isfinite(m)) and m[0, 1].max() < 1e4                                  # no coverage: harmless
+
+
+class _CoverTracer(FakeTracer):
+    """Half the picture is model (coverage 1, colour 0.6), the other half only sky (coverage 0, the renderer's own sky 0.5)."""
+    def render(self, cam, spp, seed=0):
+        self.calls.append((cam["w"], cam["h"], spp))
+        img = np.full((cam["h"], cam["w"], 4), 0.5, np.float32)
+        img[:, : cam["w"] // 2, :3] = 0.6
+        img[..., 3] = 0.0
+        img[:, : cam["w"] // 2, 3] = 1.0
+        return img
+
+
+@needs_qt
+def test_the_background_replaces_the_sky_and_transparency_is_real(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", _CoverTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.env.update(enabled=False)
+        v.renderer.SetBackground(1.0, 0.0, 0.0)
+        v.renderer.SetBackground2(1.0, 0.0, 0.0)
+        v.renderer.GradientBackgroundOff()
+        v.set_pathtrace(True)
+        v._pt_moving_until = 0
+        for _ in range(60):
+            v._pt_tick()
+        img = v._pt_label.pixmap().toImage()
+        w, h = img.width(), img.height()
+        left, right = img.pixelColor(w // 4, h // 2), img.pixelColor(3 * w // 4, h // 2)
+        assert right.red() > 240 and right.green() < 15 and right.blue() < 15                 # only sky: the view's background colour
+        assert abs(left.red() - left.green()) < 12 and left.red() > 120                         # the model keeps its own colour
+        v.shot_transparent = True
+        shot = v.grab_pathtraced()
+        assert shot.hasAlphaChannel()
+        assert shot.pixelColor(shot.width() * 3 // 4, shot.height() // 2).alpha() == 0           # no model there: transparent
+        assert shot.pixelColor(shot.width() // 4, shot.height() // 2).alpha() == 255
+    finally:
+        v.close()

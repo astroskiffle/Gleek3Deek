@@ -40,6 +40,19 @@ def _copy_dict(x):
     return {k: _copy_dict(v) for k, v in x.items()} if isinstance(x, dict) else x
 
 
+def _twin_shape(v: dict) -> dict:
+    """The same part without its glow, for measuring coverage: a plain surface, keeping a cut-out or opacity mask."""
+    out = {k: x for k, x in _copy_dict(v).items() if k != "emitter"}
+    b = out.get("bsdf")
+    mat = {"type": "diffuse"}
+    while isinstance(b, dict) and b.get("type") in ("twosided", "normalmap", "mask"):
+        if b["type"] == "mask":
+            mat = {"type": "mask", "opacity": b["opacity"], "material": mat}
+        b = b.get("bsdf") or b.get("material")
+    out["bsdf"] = mat
+    return out
+
+
 class PathTracer:
     """One model prepared for rendering. Build it with the parts, then call render() as the camera moves."""
 
@@ -53,6 +66,18 @@ class PathTracer:
         self._shapes = {f"part{i}": self._shape(i, m) for i, m in enumerate(meshes)}     # files are written once
         self.scene = None
         self.relight(env_image, env_rgb, sun)
+        # Coverage (which pixels are model, which are sky). The path integrator reports every pixel as model while an
+        # environment is lit, so a second, one-bounce pass with the emitters hidden measures it. Glowing parts count as
+        # emitters there and would read as sky, so they get their own small scene (no glow, plain surface) for the same pass.
+        self.mask_ok = True
+        self._mask_int = mi.load_dict({"type": "path", "max_depth": 1, "hide_emitters": True})
+        self._twin = None
+        glow = {k: _twin_shape(v) for k, v in self._shapes.items() if "emitter" in v}
+        if glow:
+            d = {"type": "scene", "integrator": {"type": "path", "max_depth": 1, "hide_emitters": True},
+                 "env": {"type": "constant", "radiance": {"type": "rgb", "value": [0.0, 0.0, 0.0]}}}
+            d.update(glow)
+            self._twin = mi.load_dict(d)
 
     def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
         """Load the scene again with new light (sky picture and sun), reusing the part files already written. A turntable
@@ -108,8 +133,19 @@ class PathTracer:
 
     def render(self, cam: dict, spp: int, seed: int = 0) -> np.ndarray:
         """A linear float image (h x w x 4: red, green, blue, and how much of the pixel is model rather than sky) of `spp` samples."""
-        img = self.mi.render(self.scene, sensor=self._sensor(cam, spp), spp=int(spp), seed=int(seed))
-        return np.array(img, dtype=np.float32)
+        sensor = self._sensor(cam, spp)
+        out = np.array(self.mi.render(self.scene, sensor=sensor, spp=int(spp), seed=int(seed)), dtype=np.float32)
+        if self.mask_ok:
+            try:
+                a = np.array(self.mi.render(self.scene, sensor=sensor, integrator=self._mask_int, spp=int(spp), seed=int(seed)),
+                             dtype=np.float32)[..., 3]
+                if self._twin is not None:
+                    a = np.maximum(a, np.array(self.mi.render(self._twin, sensor=sensor, spp=int(spp), seed=int(seed)),
+                                               dtype=np.float32)[..., 3])
+                out[..., 3] = np.clip(a, 0.0, 1.0)
+            except Exception:
+                self.mask_ok = False                             # keep going; the sky then cannot be told apart from the model
+        return out
 
     def denoise(self, arr: np.ndarray) -> np.ndarray:
         """The OptiX AI denoiser on the colour channels (the coverage channel is kept as it is); unchanged if unavailable."""

@@ -170,6 +170,32 @@ def camera_dirs(cam: dict, rows: tuple | None = None) -> np.ndarray:
     return (d / np.linalg.norm(d, axis=-1, keepdims=True)).astype(np.float32)
 
 
+def env_lookup(img: np.ndarray, dirs: np.ndarray) -> np.ndarray:
+    """What the path tracer's environment picture (equirectangular, row 0 = up, in the layout environment.mitsuba_envmap
+    writes) shows along each of `dirs` (any shape ... x 3, unit vectors): the radiance the renderer saw there."""
+    oh, ow, _ = img.shape
+    d = np.asarray(dirs, np.float32)
+    u = (np.arctan2(d[..., 0], -d[..., 2]) / (2.0 * math.pi)) % 1.0
+    v = np.arccos(np.clip(d[..., 1], -1.0, 1.0)) / math.pi
+    col = u * ow - 0.5
+    row = np.clip(v * oh - 0.5, 0.0, oh - 1.0)
+    c0 = np.floor(col).astype(np.int64)
+    r0 = np.minimum(np.floor(row).astype(np.int64), max(oh - 2, 0))
+    fx, fy = (col - c0)[..., None], (row - r0)[..., None]
+    c0w, c1w = c0 % ow, (c0 + 1) % ow
+    r1 = np.minimum(r0 + 1, oh - 1)
+    out = (img[r0, c0w] * (1 - fx) * (1 - fy) + img[r0, c1w] * fx * (1 - fy) + img[r1, c0w] * (1 - fx) * fy + img[r1, c1w] * fx * fy)
+    return out.astype(np.float32)
+
+
+def unpremultiply(rgb: np.ndarray, alpha: np.ndarray, env: np.ndarray) -> np.ndarray:
+    """The model's own colour (linear) in pixels it only partly covers. The renderer averages the model and the sky it saw
+    there, so the sky's share (`env` x (1 - alpha)) is taken off and the rest divided by the coverage."""
+    a = np.clip(np.asarray(alpha, np.float32), 0.0, 1.0)[..., None]
+    prem = np.maximum(np.asarray(rgb, np.float32) - (1.0 - a) * np.asarray(env, np.float32), 0.0)
+    return np.minimum(prem / np.maximum(a, 1e-3), 1e4)
+
+
 def composite_over(disp: np.ndarray, alpha: np.ndarray, bg: np.ndarray) -> np.ndarray:
     """Lay the picture over a background picture of the same size (display colours) by its coverage."""
     a = np.clip(np.asarray(alpha, np.float32), 0.0, 1.0)[..., None]
