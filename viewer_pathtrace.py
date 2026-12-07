@@ -411,7 +411,7 @@ class PathTraceMixin:
         if not meshes:
             self.message.emit("Nothing to draw: every part is hidden")
             return False
-        meshes = self._pt_cut(meshes)
+        meshes = pt_core.merge_same_material(self._pt_cut(meshes))
         plan, img, sun = self._pt_lighting()
         self._pt_env = img
         if plan["floor"]:

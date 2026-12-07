@@ -564,3 +564,66 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
     elif m.opacity < 0.999:
         b = {"type": "mask", "opacity": float(m.opacity), "material": b}
     return b
+
+
+def _array_key(a, memo: dict):
+    """A value that is equal for equal images (hashed once per array object)."""
+    if a is None:
+        return None
+    k = memo.get(id(a))
+    if k is None:
+        import hashlib
+        b = np.ascontiguousarray(a)
+        k = memo[id(a)] = (hashlib.blake2b(b.tobytes(), digest_size=16).digest(), b.shape, a)[:2]
+    return k
+
+
+def merge_same_material(meshes: list) -> list:
+    """Parts that share one material become one mesh, placed in world coordinates. A model of dozens of parts that all use
+    one texture then costs the renderer one shape, one material and one texture instead of dozens of each (compiling and
+    loading those was most of the wait). Glass, glows, cut-outs, per-vertex colours and sheets are left as they are."""
+    memo, groups, order = {}, {}, []
+    for i, m in enumerate(meshes):
+        plain = (not m.glass and m.emissive_tex is None and not m.emissive_rgb and m.alpha_tex is None and m.vcol is None
+                 and not m.two_sided and m.opacity >= 0.999)
+        if not plain:
+            order.append(("one", i))
+            continue
+        key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
+               tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
+               m.normals is not None, m.uv is not None)
+        if key not in groups:
+            groups[key] = []
+            order.append(("grp", key))
+        groups[key].append(i)
+    out = []
+    for kind, ref in order:
+        if kind == "one":
+            out.append(meshes[ref])
+            continue
+        idx = groups[ref]
+        if len(idx) < 2:
+            out.append(meshes[idx[0]])
+            continue
+        vs, fs, ns, us, base = [], [], [], [], 0
+        for i in idx:
+            m = meshes[i]
+            mat = np.asarray(m.matrix, np.float64)
+            a3, t = mat[:3, :3], mat[:3, 3]
+            vs.append((np.asarray(m.verts, np.float64) @ a3.T + t).astype(np.float32))
+            if m.normals is not None:
+                try:
+                    n = np.asarray(m.normals, np.float64) @ np.linalg.inv(a3)
+                except np.linalg.LinAlgError:
+                    n = np.asarray(m.normals, np.float64)
+                ln = np.linalg.norm(n, axis=1, keepdims=True)
+                ns.append((n / np.where(ln == 0, 1.0, ln)).astype(np.float32))
+            if m.uv is not None:
+                us.append(np.asarray(m.uv, np.float32))
+            fs.append(np.asarray(m.faces, np.int64) + base)
+            base += len(m.verts)
+        first = meshes[idx[0]]
+        out.append(replace(first, verts=np.concatenate(vs), faces=np.concatenate(fs),
+                           normals=np.concatenate(ns) if ns else None, uv=np.concatenate(us) if us else None,
+                           matrix=np.eye(4), name=first.name))
+    return out

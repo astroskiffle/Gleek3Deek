@@ -1498,3 +1498,23 @@ def test_parts_sharing_one_vtk_texture_convert_it_once():
     x, y = vp.texture_array(t, cache), vp.texture_array(t, cache)
     assert x is y and x is not None and len(cache) == 1
     assert vp.texture_array(None, cache) is None
+
+
+def test_parts_with_one_material_merge_into_one_mesh_in_world_coordinates():
+    import pt_core
+    tex = (np.random.rand(8, 8, 3) * 255).astype(np.uint8)
+
+    def part(dx, scale=1.0, **kw):
+        v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32)
+        mat = np.eye(4); mat[0, 3] = dx; mat[:3, :3] *= scale
+        return pt_core.PtMesh("p", v, np.array([[0, 1, 2]]), normals=np.tile([0.0, 0.0, 1.0], (3, 1)).astype(np.float32),
+                              uv=np.array([[0, 0], [1, 0], [0, 1]], np.float32), matrix=mat, base_tex=tex.copy(), **kw)
+    glass = part(9.0, glass=True, opacity=0.4)
+    out = pt_core.merge_same_material([part(0.0), glass, part(5.0, 2.0), part(7.0, 1.0, rough=0.2)])
+    assert len(out) == 3                                        # the two alike merge; glass and the different roughness stay
+    m = out[0]
+    assert m.faces.shape == (2, 3) and m.faces.max() == 5 and np.allclose(m.matrix, np.eye(4))
+    assert np.allclose(m.verts[3], [5, 0, 0]) and np.allclose(m.verts[4], [7, 0, 0]) and np.allclose(m.verts[5], [5, 2, 0])
+    assert np.allclose(np.linalg.norm(m.normals, axis=1), 1) and m.uv.shape == (6, 2)
+    assert out[1] is glass
+    assert len(pt_core.merge_same_material([part(0.0)])) == 1
