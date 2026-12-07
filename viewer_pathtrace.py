@@ -351,8 +351,16 @@ class PathTraceMixin:
             pts = numpy_support.vtk_to_numpy(pd.GetPoints().GetData()).astype(np.float32)
             if len(pts) != 4:
                 return None
-            return PtMesh("ground", pts, np.array([[0, 1, 3], [0, 3, 2]]), base_rgb=tuple(self._floor_color()), rough=1.0, metal=0.0,
-                          two_sided=True)
+            c = pts.mean(0).astype(np.float64)
+            e1, e2 = (pts[1] - pts[0]).astype(np.float64), (pts[2] - pts[0]).astype(np.float64)
+            half = float(np.linalg.norm(pts - c, axis=1).mean())                    # how far the normal view's floor reaches
+            try:
+                lo, hi = self._model_bounds()
+                r_model = 0.5 * float(np.linalg.norm(np.asarray(hi, float) - np.asarray(lo, float)))
+            except Exception:
+                r_model = 0.0
+            radius = max(3.0 * half, 8.0 * r_model)                                 # well past the picture, then a soft rim
+            return pt_core.floor_disc(c, np.cross(e1, e2), e1, radius, tuple(self._floor_color()), rough=1.0)
         except Exception:
             return None
 

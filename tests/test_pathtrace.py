@@ -342,6 +342,8 @@ def test_the_viewer_hands_the_environment_to_the_path_tracer(monkeypatch):
         assert t.sun is not None and t.env_image is not None and t.env_image.ndim == 3
         assert np.isclose(np.linalg.norm(t.sun["direction"]), 1.0, atol=1e-4) and t.sun["rgb"].min() > 0
         assert any(m.name == "ground" and m.two_sided for m in t.meshes)                         # the floor is part of the scene
+        g = next(m for m in t.meshes if m.name == "ground")
+        assert g.alpha_tex is not None and np.ptp(g.verts[:, 0]) > 0                              # a round, soft-edged ground that reaches far
         v.env["sun_int"] = 0.9                                                                   # a lighting change rebuilds the scene
         built = FakeTracer.built
         _tick_settled(v)
@@ -622,3 +624,18 @@ def test_turntable_in_the_path_traced_view(monkeypatch, tmp_path):
         assert FakeTracer.relit == 0                                          # lighting fixed in the world: nothing to redo
     finally:
         v.close()
+
+
+def test_floor_disc_is_a_big_round_sheet_with_a_soft_rim():
+    a = pt_core.fade_alpha(256, 0.3)
+    assert a.shape == (256, 256) and a.dtype == np.uint8
+    assert a[128, 128] == 255 and a[128, 128 + 30] == 255                       # solid in the middle
+    assert a[0, 0] == 0 and a[0, 128] <= 5 and a[128, 255] <= 5                 # nothing at the rim and the corners
+    row = a[128, 128:].astype(int)
+    assert np.all(np.diff(row) <= 0) and 0 < row[int(0.65 * len(row))] < 255    # a gradual fade, not a step
+    m = pt_core.floor_disc((1, 2, 3), (0, 0, 1), (1, 0, 0), 50.0, (0.5, 0.5, 0.5))
+    assert m.name == "ground" and m.two_sided and m.alpha_tex is not None and m.uv.shape == (4, 2)
+    assert np.allclose(m.verts.mean(0), [1, 2, 3], atol=1e-4) and np.allclose(m.verts[:, 2], 3.0)
+    assert np.isclose(np.ptp(m.verts[:, 0]), 100.0) and np.isclose(np.ptp(m.verts[:, 1]), 100.0)
+    tilted = pt_core.floor_disc((0, 0, 0), (0, 0, 1), (1, 0, 1), 10.0, (0.5, 0.5, 0.5))   # an axis not in the plane is projected into it
+    assert np.allclose(tilted.verts[:, 2], 0.0, atol=1e-5)

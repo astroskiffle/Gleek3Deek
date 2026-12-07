@@ -301,6 +301,39 @@ def clip_mesh(m: PtMesh, origin, normal) -> PtMesh | None:
                    glass_closed=False if m.glass else m.glass_closed)
 
 
+_FADE_CACHE: dict = {}
+
+
+def fade_alpha(n: int = 1024, inner: float = 0.3) -> np.ndarray:
+    """A round opacity picture (n x n, uint8): fully opaque out to `inner` of the radius, then a smooth fade to nothing at
+    the rim. Used as the cut-out of the ground, so the floor ends in a soft circle instead of a hard edge."""
+    key = (n, round(inner, 4))
+    if key not in _FADE_CACHE:
+        g = (np.arange(n, dtype=np.float32) + 0.5) / n * 2.0 - 1.0
+        r = np.sqrt(g[None, :] ** 2 + g[:, None] ** 2)
+        t = np.clip((r - inner) / max(1e-6, 1.0 - inner), 0.0, 1.0)
+        a = 1.0 - t * t * (3.0 - 2.0 * t)                       # smoothstep: no visible start or end of the fade
+        _FADE_CACHE[key] = np.clip(a * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    return _FADE_CACHE[key]
+
+
+def floor_disc(center, normal, u_axis, radius: float, rgb, rough: float = 1.0) -> PtMesh:
+    """The ground for the path-traced view: a big sheet through `center` (perpendicular to `normal`) that is cut out to a
+    round disc of `radius` with a soft rim. Light, shadows and reflections all see the same fade."""
+    c = np.asarray(center, np.float64)
+    n = np.asarray(normal, np.float64)
+    n = n / (np.linalg.norm(n) or 1.0)
+    u = np.asarray(u_axis, np.float64)
+    u = u - n * float(u @ n)
+    u = u / (np.linalg.norm(u) or 1.0)
+    v = np.cross(n, u)
+    R = float(radius)
+    verts = np.array([c - u * R - v * R, c + u * R - v * R, c - u * R + v * R, c + u * R + v * R], np.float32)
+    uv = np.array([[0, 0], [1, 0], [0, 1], [1, 1]], np.float32)
+    return PtMesh("ground", verts, np.array([[0, 1, 3], [0, 3, 2]]), uv=uv, base_rgb=tuple(rgb), rough=rough, metal=0.0,
+                  two_sided=True, alpha_tex=fade_alpha())
+
+
 def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
     """True when the triangles form a closed shell (every edge shared by exactly two triangles). Vertices that sit at the same
     place but were split for texture seams or hard edges count as one."""
