@@ -639,6 +639,35 @@ def test_turntable_in_the_path_traced_view(monkeypatch, tmp_path):
         v.close()
 
 
+@needs_qt
+def test_turntable_draws_the_sky_for_mp4_and_gif_even_when_screenshots_are_transparent(monkeypatch, tmp_path):
+    """GIF and MP4 cannot hold transparency, so the screenshots' transparent-background option must not blank the sky there;
+    PNG frames keep it. Either way the option is put back."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, media_export
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        seen = []
+        orig = v.grab_image
+        v.grab_image = lambda: (seen.append(v.shot_transparent), orig())[1]
+        v.shot_transparent = True
+        opts = {"frames": 8, "fps": 24, "long_side": 120, "clockwise": True, "follow_light": True}
+        media_export.export_turntable(v, dict(opts, fmt="gif"), str(tmp_path / "a.gif"))
+        assert seen and not any(seen) and v.shot_transparent                  # opaque while drawing a GIF, then restored
+        seen.clear()
+        media_export.export_turntable(v, dict(opts, fmt="png"), str(tmp_path / "frames"))
+        assert seen and all(seen) and v.shot_transparent                      # PNG frames keep the transparency
+    finally:
+        v.shot_transparent = False
+        v.close()
+
+
 def test_floor_disc_is_a_big_round_sheet_with_a_soft_rim():
     a = pt_core.fade_alpha(256, 0.3)
     assert a.shape == (256, 256) and a.dtype == np.uint8

@@ -54,6 +54,12 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
     app = QApplication.instance()
     steps = T.frame_steps(n, 360.0, bool(opts.get("clockwise", True)))
     state = viewer.turntable_state()
+    # GIF and MP4 cannot hold transparency: with the screenshots' "transparent background" option on, the sky (and the floor's soft rim)
+    # would come out black, or as whatever lies under the transparent pixels. Those formats are drawn on the background as it looks now.
+    # PNG frames keep the transparency if that option is on.
+    was_transparent = bool(getattr(viewer, "shot_transparent", False))
+    if was_transparent and fmt != "png":
+        viewer.shot_transparent = False
     use_pt = bool(getattr(viewer, "pt_on", False)) and getattr(viewer, "_pt", None) is not None
     relight = use_pt and bool(opts.get("follow_light", True)) and bool(viewer.env.get("enabled"))
     if use_pt:
@@ -84,6 +90,7 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
             if progress:
                 progress(i + 1, n)
     finally:
+        viewer.shot_transparent = was_transparent
         viewer.turntable_restore(state)
         if use_pt:
             viewer.pt_hold(False)
@@ -170,7 +177,9 @@ class TurntableDialog(QDialog):
         secs = self.frames.value() / float(self.fps.value())
         note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
         slow = "  Path-traced frames take longer to render than normal ones." if self.pt_spp is not None else ""
-        self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}")
+        tr = ("  Transparent background is on for screenshots: PNG frames keep it, GIF and MP4 are drawn with the background."
+              if getattr(self.parent(), "shot_transparent", False) else "")
+        self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}{tr}")
 
     def values(self) -> dict:
         return {"fmt": self.fmt.currentData(), "frames": self.frames.value(), "fps": self.fps.value(),
