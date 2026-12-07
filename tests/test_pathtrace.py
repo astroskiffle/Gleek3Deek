@@ -1281,3 +1281,39 @@ def test_render_look_is_applied_to_the_viewer_and_the_path_tracer(monkeypatch):
             rl.apply_look(v, {"hdri": "/nonexistent/sky.hdr"})
     finally:
         v.close()
+
+
+@needs_qt
+def test_render_camera_options_turn_zoom_frame_and_place_the_camera():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import numpy as np
+    import render_look as rl
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(480, 360); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_view("front")
+        cam = v.renderer.GetActiveCamera()
+        fp0, pos0 = np.array(cam.GetFocalPoint()), np.array(cam.GetPosition())
+        d0 = float(np.linalg.norm(pos0 - fp0))
+        rl.apply_camera(v, {"azimuth": 90.0})
+        pos = np.array(cam.GetPosition())
+        assert abs(float(np.linalg.norm(pos - fp0)) - d0) < 1e-6 * d0                       # same distance, turned round
+        assert float(np.dot(pos - fp0, pos0 - fp0)) < 0.05 * d0 * d0                         # a quarter turn: at right angles to before
+        up = np.array(v._axes_vectors()[0])
+        rl.apply_camera(v, {"elevation": 45.0})
+        rel = np.array(cam.GetPosition()) - np.array(cam.GetFocalPoint())
+        assert float(np.dot(rel / np.linalg.norm(rel), up)) > 0.6                            # raised well above the horizon
+        before = float(np.linalg.norm(rel))
+        rl.apply_camera(v, {"zoom": 2.0})
+        assert float(np.linalg.norm(np.array(cam.GetPosition()) - np.array(cam.GetFocalPoint()))) == pytest.approx(before / 2)
+        v.set_view("iso")
+        rl.apply_camera(v, {"frame": "tight"})
+        w, h = v.rw.GetSize()
+        assert rl._max_ndc(cam, rl._model_points(v), w / h) == pytest.approx(0.94, abs=0.02)   # fills the picture, 6% margin
+        rl.apply_camera(v, {"camera_position": (5.0, 4.0, 3.0), "target": (0.0, 0.0, 0.0)})
+        assert np.allclose(cam.GetPosition(), (5.0, 4.0, 3.0)) and np.allclose(cam.GetFocalPoint(), (0.0, 0.0, 0.0))
+    finally:
+        v.close()

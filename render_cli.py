@@ -185,7 +185,7 @@ def run(argv: list) -> int:
     except ValueError as e:
         print("error: " + str(e), file=sys.stderr)
         return 2
-    from render_look import parse_look, apply_look, enable_raytrace, leave_raytrace, shot
+    from render_look import parse_look, apply_look, apply_camera, enable_raytrace, leave_raytrace, shot
     try:
         look = parse_look(args)
     except ValueError as e:
@@ -298,6 +298,8 @@ def run(argv: list) -> int:
             v.set_view(view)
             if args.ortho:
                 v.set_ortho(True)
+            pump()
+            apply_camera(v, look)
             pump()
             v.rw.Render()
             if maps:

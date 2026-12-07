@@ -28,6 +28,14 @@ def add_look_arguments(p: argparse.ArgumentParser):
     g.add_argument("--floor", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the ground floor (turns the lighting on)")
     g.add_argument("--shadow", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the blob shadow (turns the lighting on)")
     g.add_argument("--up", choices=["Y", "Z", "y", "z"], help="which axis is up for this model (default: as the app remembers or guesses)")
+    c = p.add_argument_group("Camera (after --view)")
+    c.add_argument("--azimuth", type=float, metavar="DEG", help="turn the camera around the model about the up axis (positive = counter-clockwise seen from above)")
+    c.add_argument("--elevation", type=float, metavar="DEG", help="raise (+) or lower (-) the camera, up to 88 degrees from the horizon")
+    c.add_argument("--zoom", type=float, metavar="X", help="closer (>1) or further (<1) after the framing, e.g. 1.3")
+    c.add_argument("--frame", choices=["fit", "tight"], default="fit",
+                   help="fit = the model's bounding sphere (as in the viewer); tight = as large as the picture allows, with a small margin")
+    c.add_argument("--camera-position", metavar="X,Y,Z", help="put the camera here (model units), looking at --target; replaces --view")
+    c.add_argument("--target", metavar="X,Y,Z", help="the point the camera looks at (default: the centre of the model); needs --camera-position")
     r = p.add_argument_group("Path tracing (NVIDIA RTX; needs the Mitsuba package)")
     r.add_argument("--raytrace", action="store_true", help="make screenshots, turntables and contact sheets with the path tracer")
     r.add_argument("--samples", type=int, metavar="N", help="samples per pixel (1-4096; default 256 for pictures, 128 for turntables)")
@@ -49,6 +57,16 @@ def parse_color(text: str):
         return tuple(int(t[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
     except ValueError:
         raise ValueError(f"'{text}' is not a colour (use #rrggbb)")
+
+
+def parse_xyz(text: str, what: str):
+    try:
+        v = [float(x) for x in text.replace(";", ",").split(",")]
+    except ValueError:
+        v = []
+    if len(v) != 3:
+        raise ValueError(f"{what} must look like 1.5,2,-3")
+    return tuple(v)
 
 
 def parse_look(args) -> dict:
@@ -108,6 +126,26 @@ def parse_look(args) -> dict:
             look[key] = bool(val)
     if args.up:
         look["up"] = args.up.upper()
+    if args.azimuth is not None:
+        look["azimuth"] = float(args.azimuth)
+    if args.elevation is not None:
+        if not (-88.0 <= args.elevation <= 88.0):
+            raise ValueError("--elevation must be between -88 and 88")
+        look["elevation"] = float(args.elevation)
+    if args.zoom is not None:
+        if not (0.05 <= args.zoom <= 50.0):
+            raise ValueError("--zoom must be between 0.05 and 50")
+        look["zoom"] = float(args.zoom)
+    if args.frame == "tight":
+        look["frame"] = "tight"
+    if args.camera_position:
+        look["camera_position"] = parse_xyz(args.camera_position, "--camera-position")
+        if args.target:
+            look["target"] = parse_xyz(args.target, "--target")
+        if any(k in look for k in ("azimuth", "elevation", "frame")):
+            raise ValueError("--camera-position replaces --view, --azimuth, --elevation and --frame")
+    elif args.target:
+        raise ValueError("--target needs --camera-position")
     if args.raytrace:
         look["raytrace"] = True
         if args.samples is not None and not (SAMPLE_RANGE[0] <= args.samples <= SAMPLE_RANGE[1]):
@@ -213,3 +251,116 @@ def shot(v, look: dict, size: int = 0):
             raise RuntimeError("the path-traced picture could not be made")
         return img
     return v.grab_image()
+
+
+# ----- camera
+def _model_points(v, cap: int = 20000):
+    """World-space points of the visible parts (a sample of them on a big model), for fitting the view."""
+    import numpy as np
+    from vtkmodules.util import numpy_support
+    from formats import _mapper_data
+    vis = [a for a in v.actors if a.GetVisibility()] or v.actors
+    per = max(200, cap // max(1, len(vis)))
+    out = []
+    for a in vis:
+        m = a.GetMapper()
+        pd = _mapper_data(m) if m is not None else None
+        if pd is None or pd.GetPoints() is None:
+            continue
+        pts = numpy_support.vtk_to_numpy(pd.GetPoints().GetData()).astype(np.float64)
+        if len(pts) > per:
+            pts = pts[::int(np.ceil(len(pts) / per))]
+        mat = a.GetMatrix()
+        M = np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)])
+        out.append(pts @ M[:3, :3].T + M[:3, 3])
+    if not out:
+        lo, hi = v._model_bounds()
+        return np.array([lo, hi], float)
+    return np.vstack(out)
+
+
+def _max_ndc(cam, pts, aspect: float) -> float:
+    """How far from the middle of the picture the farthest point lies (1 = the edge); large if a point is behind the camera."""
+    import numpy as np
+    mat = cam.GetCompositeProjectionTransformMatrix(aspect, -1.0, 1.0)
+    M = np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)])
+    h = np.c_[pts, np.ones(len(pts))] @ M.T
+    w = h[:, 3]
+    if np.any(w <= 1e-12):
+        return 1e9
+    ndc = h[:, :2] / w[:, None]
+    return float(np.abs(ndc).max())
+
+
+def frame_tight(v, margin: float = 0.06):
+    """Fill the picture with the model: keep the viewing direction, centre the model and move in (or scale) until its farthest
+    point is `margin` from the edge. Better than the bounding sphere for a long, low model seen end-on."""
+    import numpy as np
+    pts = _model_points(v)
+    lo, hi = pts.min(0), pts.max(0)
+    centre = (lo + hi) / 2.0
+    cam = v.renderer.GetActiveCamera()
+    d = np.array(cam.GetDirectionOfProjection())
+    w, h = v.rw.GetSize()
+    aspect = float(w) / max(float(h), 1.0)
+    target = 1.0 - margin
+    diag = float(np.linalg.norm(hi - lo)) or 1.0
+    if cam.GetParallelProjection():
+        dist = max(cam.GetDistance(), diag * 2.0)
+        cam.SetFocalPoint(*centre)
+        cam.SetPosition(*(centre - d * dist))
+        a, b = diag * 1e-4, diag * 4.0
+        for _ in range(40):
+            mid = (a + b) / 2.0
+            cam.SetParallelScale(mid)
+            if _max_ndc(cam, pts, aspect) > target:
+                a = mid
+            else:
+                b = mid
+        cam.SetParallelScale(b)
+    else:
+        a, b = diag * 0.05, diag * 60.0
+        cam.SetFocalPoint(*centre)
+        for _ in range(48):
+            mid = (a + b) / 2.0
+            cam.SetPosition(*(centre - d * mid))
+            if _max_ndc(cam, pts, aspect) > target:
+                a = mid
+            else:
+                b = mid
+        cam.SetPosition(*(centre - d * b))
+    v.renderer.ResetCameraClippingRange()
+
+
+def apply_camera(v, look: dict):
+    """After the view has been set: turn, tilt, frame, zoom, or place the camera exactly."""
+    import math
+    import numpy as np
+    from viewer_helpers import turntable_rel
+    cam = v.renderer.GetActiveCamera()
+    if "camera_position" in look:
+        lo, hi = v._model_bounds()
+        tgt = np.array(look.get("target", (np.asarray(lo, float) + np.asarray(hi, float)) / 2.0), float)
+        cam.SetFocalPoint(*tgt)
+        cam.SetPosition(*look["camera_position"])
+        v._level_horizon()
+        if cam.GetParallelProjection():
+            cam.SetParallelScale(max(cam.GetDistance(), 1e-6) * math.tan(math.radians(cam.GetViewAngle() / 2.0)))
+    if "azimuth" in look or "elevation" in look:
+        u = np.array(v._axes_vectors()[0], float)
+        fp = np.array(cam.GetFocalPoint(), float)
+        rel = turntable_rel(np.array(cam.GetPosition(), float) - fp, u, np.array(cam.GetViewUp(), float),
+                            math.radians(look.get("azimuth", 0.0)), math.radians(look.get("elevation", 0.0)))
+        cam.SetPosition(*(fp + rel))
+        v._level_horizon()
+    if look.get("frame") == "tight":
+        frame_tight(v)
+    z = look.get("zoom")
+    if z:
+        if cam.GetParallelProjection():
+            cam.SetParallelScale(cam.GetParallelScale() / z)
+        else:
+            fp = np.array(cam.GetFocalPoint(), float)
+            cam.SetPosition(*(fp + (np.array(cam.GetPosition(), float) - fp) / z))
+    v.renderer.ResetCameraClippingRange()
+    v.rw.Render()

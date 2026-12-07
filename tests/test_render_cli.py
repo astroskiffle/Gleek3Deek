@@ -88,3 +88,13 @@ def test_look_options_are_checked_and_normalised(tmp_path):
 def test_look_mistakes_are_refused(bad):
     with pytest.raises(ValueError):
         _look(*bad)
+
+
+def test_camera_options_are_checked():
+    assert _look("--azimuth", "30", "--elevation", "-10", "--zoom", "1.5", "--frame", "tight") == \
+        {"azimuth": 30.0, "elevation": -10.0, "zoom": 1.5, "frame": "tight"}
+    assert _look("--camera-position", "1,2,3", "--target", "0,0,0") == {"camera_position": (1.0, 2.0, 3.0), "target": (0.0, 0.0, 0.0)}
+    for bad in (("--elevation", "95"), ("--zoom", "0"), ("--camera-position", "1,2"), ("--target", "0,0,0"),
+                ("--camera-position", "1,2,3", "--azimuth", "10")):
+        with pytest.raises(ValueError):
+            _look(*bad)
