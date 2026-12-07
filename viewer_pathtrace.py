@@ -385,7 +385,10 @@ class PathTraceMixin:
                 self._pt.relight(img, (0.8, 0.8, 0.8), sun)
             except Exception as e:
                 self.message.emit(f"The path tracer could not follow the light: {str(e)[:120]}")
-        return self.grab_pathtraced(long_side, spp)
+        img = self.grab_pathtraced(long_side, spp)
+        if img is not None and self._pt_label is not None:        # the viewport shows each frame as it is finished
+            self._pt_label.setPixmap(QPixmap.fromImage(img))
+        return img
 
     def pt_hold(self, on: bool):
         """While a turntable is being rendered the live loop must not rebuild the scene; afterwards it rebuilds once so the
