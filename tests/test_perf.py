@@ -66,3 +66,11 @@ def test_refresh_rate_cap_is_detected():
     assert not any("refresh rate" in l for l in viewer_perf.perf_verdict(free, 10, 5000, "", 165.0))
     assert not viewer_perf.refresh_capped(rows, 0.0)              # unknown refresh rate: say nothing
     assert not viewer_perf.refresh_capped({"now": 3.0}, 60.0)     # faster than the limit cannot be a cap
+
+
+def test_store_python_is_named_when_the_card_is_integrated():
+    rows = {"now": 50.0, "far": 45.0}
+    weak = viewer_perf.perf_verdict(rows, 100, 5_000_000, "Intel(R) UHD Graphics", 0.0, True)
+    assert any("Microsoft Store" in t and "python.org" in t for t in weak)
+    assert not any("Microsoft Store" in t for t in viewer_perf.perf_verdict(rows, 100, 5_000_000, "Intel(R) UHD Graphics"))
+    assert not any("Microsoft Store" in t for t in viewer_perf.perf_verdict(rows, 100, 5_000_000, "NVIDIA GeForce RTX 4060", 0.0, True))

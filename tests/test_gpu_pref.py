@@ -46,3 +46,16 @@ def test_writes_and_reads_the_high_performance_value(monkeypatch):
 def test_other_systems_write_nothing(monkeypatch):
     monkeypatch.setitem(sys.modules, "winreg", None)             # import fails like on Linux
     assert gpu_pref.set_high_performance(["x"]) == [] and not gpu_pref.already_high(["x"])
+
+
+def test_store_python_is_recognised(monkeypatch):
+    monkeypatch.setattr(gpu_pref.os, "name", "nt")
+    monkeypatch.setattr(gpu_pref, "running_exe", lambda: r"C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_x64__q\python3.13.exe")
+    monkeypatch.setattr(sys, "executable", r"D:\app\.venv\Scripts\python.exe")
+    assert gpu_pref.is_store_python()
+    monkeypatch.setattr(gpu_pref, "running_exe", lambda: r"C:\Users\me\AppData\Local\Programs\Python\Python313\python.exe")
+    monkeypatch.setattr(sys, "_base_executable", r"C:\Users\me\AppData\Local\Programs\Python\Python313\python.exe", raising=False)
+    assert not gpu_pref.is_store_python()
+    monkeypatch.setattr(gpu_pref.os, "name", "posix")
+    monkeypatch.setattr(gpu_pref, "running_exe", lambda: r"C:\WindowsApps\python.exe")
+    assert not gpu_pref.is_store_python()                                                  # only Windows has this problem

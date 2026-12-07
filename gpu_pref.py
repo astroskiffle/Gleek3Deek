@@ -68,3 +68,19 @@ def current_preference(path: str) -> str:
 
 def already_high(paths: list) -> bool:
     return bool(paths) and all("GpuPreference=2" in current_preference(p) for p in paths)
+
+
+STORE_NOTE = ("This copy of Python comes from the Microsoft Store. Windows often ignores the graphics-card setting for Store "
+              "programs, so Gleek3Deek can stay on the integrated card even though the setting is saved. The fix is to run it "
+              "on Python from python.org: install it from https://www.python.org/downloads/, then run use_pythonorg.bat in "
+              "the Gleek3Deek folder (or delete the .venv folder and start run.bat again with that Python first on your PATH).")
+
+
+def is_store_python() -> bool:
+    """True when this program runs on the Microsoft Store's Python (a packaged app, which Windows treats apart from ordinary programs)."""
+    if os.name != "nt":
+        return False
+    for p in (running_exe(), sys.executable, getattr(sys, "_base_executable", "")):
+        if p and "\\windowsapps\\" in p.lower().replace("/", "\\"):
+            return True
+    return False

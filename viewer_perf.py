@@ -23,7 +23,7 @@ def refresh_capped(rows: dict, refresh: float) -> bool:
     return 0.93 * interval <= min(times) <= 1.08 * interval
 
 
-def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "", refresh: float = 0.0) -> list:
+def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "", refresh: float = 0.0, store_python: bool = False) -> list:
     """Plain-language findings from the timed variants (milliseconds per frame, keyed by variant)."""
     out = []
     base = rows.get("now", 0.0)
@@ -55,6 +55,9 @@ def perf_verdict(rows: dict, n_actors: int, tris: int, gpu: str = "", refresh: f
     weak = any(k in gpu.lower() for k in ("intel", "uhd", "iris", "llvmpipe", "microsoft basic"))
     if tris > 2_000_000 and weak:
         out.append(f"{tris:,} triangles is a lot for an integrated graphics card.")
+    if weak and store_python:
+        import gpu_pref
+        out.append(gpu_pref.STORE_NOTE)
     if weak:
         out.append("If this computer also has a dedicated graphics card (NVIDIA or AMD), Windows may be running Gleek3Deek on the "
                    "integrated one: choose Tools → Use the high-performance graphics card…, then restart the program.")
@@ -145,7 +148,8 @@ class PerfMixin:
                 ms = rows[key]
                 lines.append(f"{label}: {ms:.1f} ms per frame ({1000.0 / ms:.0f} fps)" if ms > 0 else f"{label}: not measured")
         lines.append("")
-        lines += perf_verdict(rows, n, tris, gpu, self._perf_refresh())
+        import gpu_pref
+        lines += perf_verdict(rows, n, tris, gpu, self._perf_refresh(), gpu_pref.is_store_python())
         QMessageBox.information(self.window(), "Performance check", "\n".join(lines))
 
     def gpu_prefer_high_performance(self):
@@ -159,6 +163,14 @@ class PerfMixin:
                                     "__NV_PRIME_RENDER_OFFLOAD=1 for NVIDIA).")
             return
         paths = gpu_pref.candidate_paths()
+        store = gpu_pref.is_store_python()
+        if store and gpu_pref.already_high(paths):                  # saved, yet not honoured: the Store copy of Python is the likely reason
+            QMessageBox.information(self.window(), "High-performance graphics card",
+                                    "Windows holds the high-performance setting for this program, but " + gpu_pref.STORE_NOTE[0].lower()
+                                    + gpu_pref.STORE_NOTE[1:])
+            return
+        if store:
+            QMessageBox.information(self.window(), "High-performance graphics card", gpu_pref.STORE_NOTE)
         if gpu_pref.already_high(paths):
             QMessageBox.information(self.window(), "High-performance graphics card",
                                     "Windows is already set to use the high-performance graphics card for this program. If the "
