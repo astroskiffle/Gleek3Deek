@@ -1,12 +1,14 @@
 """Probe for the path-traced sky: what does Mitsuba put in the alpha (coverage) channel, with and without hide_emitters,
 for the environment, a solid sphere, a glowing sphere and a half-transparent (mask) sheet? Results: diag_ptalpha_out.txt"""
+import os
 import sys
 import traceback
 
 import numpy as np
 
-OUT = "diag_ptalpha_out.txt"
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "diag_ptalpha_out.txt")
 lines = []
+print("diag_ptalpha starting; results will be written to", OUT)
 
 
 def say(s=""):
