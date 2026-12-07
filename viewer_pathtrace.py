@@ -249,6 +249,7 @@ class PathTraceMixin:
             rgb = np.pi * pt_core.srgb_decode(np.array(self.env["sun_color"], np.float32) * k)        # a Lambert surface then returns albedo x colour x intensity
             sun = {"direction": [-float(x) for x in to_sun], "rgb": rgb}
         try:
+            self._pt_has_glass = any(m.glass for m in meshes)
             self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=(0.8, 0.8, 0.8), sun=sun)
         except Exception as e:
             self.message.emit(f"The path tracer could not start: {str(e)[:160]}")
@@ -357,13 +358,14 @@ class PathTraceMixin:
         w, h = pt_core.render_size(W, H, 1.0, cap=pt_core.MAX_SHOT_SIDE)
         pos, foc, up, fov = cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle()
         params = pt_core.camera_params(pos, foc, up, fov, w, h)
+        total = pt_core.SHOT_SPP_GLASS if getattr(self, "_pt_has_glass", False) else pt_core.SHOT_SPP
         prog = ProgressiveImage()
         self._pt_capturing = True
         try:
-            while prog.spp < pt_core.SHOT_SPP:
-                n = min(pt_core.SHOT_BATCH, pt_core.SHOT_SPP - prog.spp)
+            while prog.spp < total:
+                n = min(pt_core.SHOT_BATCH, total - prog.spp)
                 prog.add(pt_core.despeckle(self._pt.render(params, n, 1000 + prog.spp)), n)
-                self.message.emit(f"Rendering the screenshot… {prog.spp} of {pt_core.SHOT_SPP} samples")
+                self.message.emit(f"Rendering the screenshot… {prog.spp} of {total} samples")
                 QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             lin = pt_core.final_clean(prog.mean())
             ok = getattr(self._pt, "denoise_ok", True)

@@ -13,6 +13,7 @@ MAX_SPP = 512                      # a still camera stops refining here
 MOVING_SECONDS = 0.30              # after the last camera change the view counts as moving for this long
 MAX_SHOT_SIDE = 4096               # the longest side of a screenshot
 SHOT_SPP = 256                     # samples per pixel in a screenshot
+SHOT_SPP_GLASS = 512               # ... of a scene with glass, whose shadows converge slowly
 SHOT_BATCH = 32                    # samples per pass while it renders (the window stays alive between passes)
 MAX_SIDE = 1600                    # the longest side of the rendered image, in pixels
 
@@ -211,7 +212,7 @@ def blend_denoised(orig: np.ndarray, den: np.ndarray) -> np.ndarray:
     mean = _box(lum, 1)
     var = np.maximum(_box(lum * lum, 1) - mean * mean, 0.0)
     rel = np.sqrt(var) / (mean + 0.02)
-    wgt = _box(np.clip((rel - 0.12) / 0.30, 0.0, 1.0), 2)[..., None]
+    wgt = _box(np.clip((rel - 0.05) / 0.20, 0.0, 1.0), 3)[..., None]
     out = o.copy()
     out[..., :3] = o[..., :3] * (1.0 - wgt) + d[..., :3] * wgt
     return out
