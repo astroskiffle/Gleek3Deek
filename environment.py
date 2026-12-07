@@ -435,6 +435,11 @@ def mitsuba_envmap(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = 1024)
     k = max(1, disp.shape[1] // out_w)
     if k > 1:
         disp = _block_mean(disp, k)
+    return _bilinear_equirect(disp, us, vs)
+
+
+def _bilinear_equirect(disp: np.ndarray, us: np.ndarray, vs: np.ndarray) -> np.ndarray:
+    """The panorama (display values, row 0 = up) read at equirect coordinates, smoothly (wrapping sideways)."""
     sh, sw, _ = disp.shape
     col = us * sw - 0.5
     row = np.clip((1.0 - vs) * sh - 0.5, 0, sh - 1)
@@ -445,6 +450,21 @@ def mitsuba_envmap(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = 1024)
     out = (disp[r0, c0w] * (1 - fx) * (1 - fy) + disp[r0, c1w] * fx * (1 - fy)
            + disp[r0 + 1, c0w] * (1 - fx) * fy + disp[r0 + 1, c1w] * fx * fy)
     return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
+def sky_view(disp: np.ndarray, up: str, yaw_deg: float, dirs: np.ndarray, blur: float = 0.0) -> np.ndarray:
+    """What the sky shows along each of `dirs` (h x w x 3 world directions): the panorama at its own resolution, so a large
+    one stays sharp. `blur` is the Environment panel's *Sky blur*: the same smaller-picture-smoothly-enlarged softening the
+    normal view applies to its skybox (a width of SKY_TEX_W x (1 - 0.94 x blur)); 0 means no softening at all."""
+    sw = disp.shape[1]
+    if blur > 0.0:
+        target = min(sw, max(64, int(SKY_TEX_W * (1.0 - 0.94 * float(blur))) // 2 * 2))
+        k = max(1, sw // target)
+        if k > 1:
+            disp = _block_mean(disp, k)
+    d = _rot_y(world_to_frame(dirs, up), -math.radians(yaw_deg))
+    us, vs = dir_to_equirect(d)
+    return _bilinear_equirect(disp, us, vs)
 
 
 def hemisphere_envmap(env: dict, up: str, ambient: float = 1.0, out_w: int = 128) -> np.ndarray:

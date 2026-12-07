@@ -151,6 +151,31 @@ def composite_background(disp: np.ndarray, alpha: np.ndarray, bottom, top) -> np
     return disp * a + bg * (1 - a)
 
 
+def camera_dirs(cam: dict, rows: tuple | None = None) -> np.ndarray:
+    """The world direction of the ray through the centre of every pixel (h x w x 3, unit length) for a camera as given to
+    camera_params: looking from `origin` at `target`, `up` up, vertical angle fov_y. `rows` = (first, last+1) gives only
+    those picture rows (a big picture is worked on in strips)."""
+    w, h = int(cam["w"]), int(cam["h"])
+    o, t, up = (np.asarray(cam[k], np.float64) for k in ("origin", "target", "up"))
+    f = t - o
+    f = f / (np.linalg.norm(f) or 1.0)
+    r = np.cross(f, up)
+    r = r / (np.linalg.norm(r) or 1.0)
+    u = np.cross(r, f)
+    th = math.tan(math.radians(float(cam["fov_y"])) / 2.0)
+    x = ((np.arange(w) + 0.5) / w * 2.0 - 1.0) * th * (w / float(h))
+    r0, r1 = (0, h) if rows is None else (int(rows[0]), int(rows[1]))
+    y = (1.0 - (np.arange(r0, r1) + 0.5) / h * 2.0) * th
+    d = f[None, None, :] + x[None, :, None] * r[None, None, :] + y[:, None, None] * u[None, None, :]
+    return (d / np.linalg.norm(d, axis=-1, keepdims=True)).astype(np.float32)
+
+
+def composite_over(disp: np.ndarray, alpha: np.ndarray, bg: np.ndarray) -> np.ndarray:
+    """Lay the picture over a background picture of the same size (display colours) by its coverage."""
+    a = np.clip(np.asarray(alpha, np.float32), 0.0, 1.0)[..., None]
+    return disp * a + np.asarray(bg, np.float32) * (1 - a)
+
+
 def plan_lighting(env: dict, has_pano: bool) -> dict:
     """How the path tracer is lit, from the Environment panel's settings.
     - Environment on with lighting: the ambient colours (sky, equator, ground) or, when a panorama is loaded and used for

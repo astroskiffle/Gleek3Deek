@@ -639,3 +639,35 @@ def test_floor_disc_is_a_big_round_sheet_with_a_soft_rim():
     assert np.isclose(np.ptp(m.verts[:, 0]), 100.0) and np.isclose(np.ptp(m.verts[:, 1]), 100.0)
     tilted = pt_core.floor_disc((0, 0, 0), (0, 0, 1), (1, 0, 1), 10.0, (0.5, 0.5, 0.5))   # an axis not in the plane is projected into it
     assert np.allclose(tilted.verts[:, 2], 0.0, atol=1e-5)
+
+
+def test_camera_dirs_look_where_the_camera_looks():
+    cam = pt_core.camera_params((0, 0, 0), (1, 0, 0), (0, 1, 0), 60.0, 40, 30)
+    d = pt_core.camera_dirs(cam)
+    assert d.shape == (30, 40, 3) and np.allclose(np.linalg.norm(d, axis=-1), 1.0, atol=1e-5)
+    mid = d[15, 20]
+    assert mid[0] > 0.99                                                  # the middle looks along the view direction
+    assert d[15, 38, 2] > 0 and d[15, 1, 2] < 0                           # right of the picture is +z here (forward x up = +z)
+    assert d[1, 20, 1] > 0 and d[28, 20, 1] < 0                           # the top rows look up
+    assert np.allclose(pt_core.camera_dirs(cam, (10, 20)), d[10:20])      # strips give the same rays
+
+
+def test_sky_view_matches_the_lighting_picture_and_blur_softens():
+    from environment import mitsuba_envmap, sky_view
+    rng = np.random.default_rng(3)
+    pano = rng.uniform(0, 1, (32, 64, 3)).astype(np.float32)
+    out_w = 64
+    oh, ow = out_w // 2, out_w
+    u, v = (np.arange(ow) + 0.5) / ow, (np.arange(oh) + 0.5) / oh
+    p, t = np.meshgrid(2 * np.pi * u, np.pi * v)
+    dirs = np.stack([np.sin(t) * np.sin(p), np.cos(t), -np.sin(t) * np.cos(p)], -1)         # the directions the lighting picture is laid out in
+    for up in ("Y", "Z"):
+        ref = mitsuba_envmap(pano, up, 40.0, out_w)
+        assert np.allclose(sky_view(pano, up, 40.0, dirs, 0.0), ref, atol=1e-5)               # one convention for the light and the sky
+    big = rng.uniform(0, 1, (512, 1024, 3)).astype(np.float32)
+    cam = pt_core.camera_params((0, 0, 0), (1, 0, 0), (0, 1, 0), 50.0, 200, 120)
+    d = pt_core.camera_dirs(cam)
+    sharp = sky_view(big, "Y", 0.0, d, 0.0)
+    soft = sky_view(big, "Y", 0.0, d, 0.8)
+    assert np.abs(np.diff(soft, axis=1)).mean() < 0.5 * np.abs(np.diff(sharp, axis=1)).mean()
+    assert sharp.shape == soft.shape == (120, 200, 3)

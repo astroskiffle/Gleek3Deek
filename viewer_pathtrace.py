@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 from formats import _mapper_data
 import pt_core
 from pt_core import PtMesh, ProgressiveImage
-from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap
+from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap, sky_view
 
 
 def texture_array(tex):
@@ -367,17 +367,47 @@ class PathTraceMixin:
     def _pt_post_key(self):
         plan = pt_core.plan_lighting(self.env, self._pano is not None)
         return (plan["ev"], plan["tone"], tuple(self.renderer.GetBackground()), tuple(self.renderer.GetBackground2()),
-                bool(self.renderer.GetGradientBackground()))
+                bool(self.renderer.GetGradientBackground()), bool(plan["show_sky"]), round(float(self.env.get("sky_blur", 0.0)), 3),
+                round(float(self.env.get("yaw", 0.0)), 3))
+
+    def _pt_sky_picture(self, plan: dict, cam: dict):
+        """The panorama as the sky behind the model, in display colours, read straight from the panorama at the picture's own
+        resolution (not from the smaller picture the lighting uses) and softened by *Sky blur*. Cached per view."""
+        key = (self._pano_path, self.up_axis, round(float(self.env.get("yaw", 0.0)), 3), round(float(self.env.get("sky_blur", 0.0)), 3),
+               round(plan["ambient"], 3), round(plan["ev"], 3), str(plan["tone"]), pt_core.camera_key(
+                   cam["origin"], cam["target"], cam["up"], cam["fov_y"], False, cam["w"], cam["h"]))
+        hit = getattr(self, "_pt_sky_cache", None)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        strips = []
+        for r0 in range(0, int(cam["h"]), 256):                      # strips keep the memory use small on a big screenshot
+            d = pt_core.camera_dirs(cam, (r0, min(int(cam["h"]), r0 + 256)))
+            strips.append(sky_view(self._pano["disp"], self.up_axis, float(self.env.get("yaw", 0.0)), d,
+                                   float(self.env.get("sky_blur", 0.0))))
+        sky = np.concatenate(strips, 0)
+        lin = pt_core.srgb_decode(np.clip(sky * plan["ambient"], 0.0, None))
+        out = pt_core.to_display(lin, plan["ev"], plan["tone"])
+        self._pt_sky_cache = (key, out)
+        return out
+
+    def _pt_background(self, plan: dict, disp: np.ndarray, alpha: np.ndarray, cam: dict):
+        """The finished picture laid over what is behind the model: the panorama sky, or the view's background colour."""
+        if plan["show_sky"] and self._pano is not None:
+            return pt_core.composite_over(disp, alpha, self._pt_sky_picture(plan, cam))
+        bottom = self.renderer.GetBackground()
+        top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
+        return pt_core.composite_background(disp, alpha, bottom, top)
 
     def _pt_show(self, lin: np.ndarray):
         """Finish a linear picture the way the shaded view does (exposure, tone curve) and lay it over the background."""
         self._pt_last, self._pt_post = lin, self._pt_post_key()
         plan = pt_core.plan_lighting(self.env, self._pano is not None)
         disp = pt_core.to_display(lin[..., :3], plan["ev"], plan["tone"])
-        if lin.shape[2] > 3 and not plan["show_sky"]:
-            bottom = self.renderer.GetBackground()
-            top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
-            disp = pt_core.composite_background(disp, lin[..., 3], bottom, top)
+        if lin.shape[2] > 3:
+            cam = self.renderer.GetActiveCamera()
+            h, w = lin.shape[:2]
+            params = pt_core.camera_params(cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle(), w, h)
+            disp = self._pt_background(plan, disp, lin[..., 3], params)
         rgb = np.ascontiguousarray(pt_core.to_uint8(disp))
         h, w = rgb.shape[:2]
         qi = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
@@ -448,10 +478,7 @@ class PathTraceMixin:
             rgba = np.ascontiguousarray(np.concatenate(
                 [pt_core.to_uint8(disp), pt_core.to_uint8(np.clip(lin[..., 3:4], 0.0, 1.0))], -1))
             return QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
-        if not plan["show_sky"]:
-            bottom = self.renderer.GetBackground()
-            top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
-            disp = pt_core.composite_background(disp, lin[..., 3], bottom, top)
+        disp = self._pt_background(plan, disp, lin[..., 3], params)
         rgb = np.ascontiguousarray(pt_core.to_uint8(disp))
         self.message.emit("Path-traced screenshot ready")
         return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
