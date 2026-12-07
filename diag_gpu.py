@@ -56,7 +56,8 @@ try:
     p("  vendor:", f.glGetString(0x1F00), "| renderer:", f.glGetString(0x1F01))
 except Exception as e:
     p("   (could not ask:", e, ")")
-path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "diag_gpu_out.txt")
+suffix = sys.argv[1] if len(sys.argv) > 1 else ""
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"diag_gpu_out{suffix}.txt")
 with open(path, "w", encoding="utf-8") as fh:
     fh.write("\n".join(out) + "\n")
 print("\n".join(out))
