@@ -300,8 +300,10 @@ class PathTraceMixin:
             n = prog.next_batch()
             img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1)
             prog.add(pt_core.despeckle(img), n)
-            mean = prog.mean()
-            self._pt_show(self._pt.denoise(mean) if prog.spp < 256 else mean)
+            mean = pt_core.final_clean(prog.mean())
+            den = self._pt.denoise(mean)
+            # early on the denoised picture; later only where grain is left (shadows seen through glass), so detail stays
+            self._pt_show(den if prog.spp < 256 or den is mean else pt_core.blend_denoised(mean, den))
         except Exception as e:
             self.message.emit(f"The path tracer stopped: {str(e)[:160]}")
             self.set_pathtrace(False)
