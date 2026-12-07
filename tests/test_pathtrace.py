@@ -879,7 +879,7 @@ def test_quality_level_in_the_viewport_and_the_turntable_dialog(monkeypatch):
         v.show(); v.resize(400, 300); app.processEvents()
         v.show_model([_box_actor()], "x", "")
         v.set_pathtrace(True)
-        assert [a.text().split()[0] for a in v.m_ptq.actions()] == ["Draft", "Good", "High", "Best"]
+        assert [a.text().split()[0] for a in v.m_ptq.actions() if a.text() and a is not v.act_ptdn] == ["Draft", "Good", "High", "Best"]
         v.set_pt_quality("draft")
         assert v._pt_q_actions["draft"].isChecked() and v._pt_prog.max_spp == 64 and v.settings.value("pt_quality") == "draft"
         v._pt_tick()                                                                    # moving: one sample at 0.35 of the size
@@ -1005,3 +1005,35 @@ def test_backend_changes_the_light_in_place_or_reloads(monkeypatch):
     monkeypatch.setenv("GLEEK_PT_SLOW_LIGHT", "1")
     t5 = make(keys, ((4, 8, 3), True))
     assert t5.set_light(env, (0.8,) * 3, sun) is False and t5.relit == 1           # the switch forces a reload
+
+
+
+@needs_qt
+def test_denoiser_switch_and_failure_notice(monkeypatch):
+    """The Denoise menu item bypasses the denoiser and is remembered; a denoiser that cannot run is reported once."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_pathtrace(True)
+        seen = []
+        v.message.connect(seen.append)
+        img = np.zeros((4, 4, 4), np.float32)
+        v._pt.denoise = lambda a: a + 1
+        assert float(v._pt_den(img)[0, 0, 0]) == 1.0                  # on by default
+        v.act_ptdn.setChecked(False)
+        assert not v.pt_denoise and v._pt_den(img) is img             # off: the picture passes through untouched
+        assert str(v.settings.value("pt_denoise")).lower() == "false"
+        v.act_ptdn.setChecked(True)
+        v._pt.denoise_ok, v._pt.denoise_error = False, "no OptiX"
+        v._pt_den(img); v._pt_den(img)
+        assert sum("denoiser could not run" in m and "no OptiX" in m for m in seen) == 1
+    finally:
+        v.settings.setValue("pt_denoise", "true")
+        v.close()

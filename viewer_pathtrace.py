@@ -144,6 +144,8 @@ class PathTraceMixin:
         self.pt_quality = k if k in pt_core.PT_QUALITY else pt_core.PT_QUALITY_DEFAULT
         q = pt_core.PT_QUALITY[self.pt_quality]
         self._pt_prog = ProgressiveImage(q["spp"], q["batch"])
+        self.pt_denoise = str(self.settings.value("pt_denoise", "true")).lower() not in ("false", "0", "no")
+        self._pt_dn_told = False
         self._pt_capturing = False
         self._pt_last = None                        # the latest linear picture (to redo exposure and tone without rendering)
         self._pt_plan = None
@@ -169,6 +171,37 @@ class PathTraceMixin:
             grp.addAction(a)
             self.m_ptq.addAction(a)
             self._pt_q_actions[k] = a
+        self.m_ptq.addSeparator()
+        self.act_ptdn = QAction("Denoise (OptiX AI denoiser)", self.m_ptq, checkable=True)
+        self.act_ptdn.setChecked(self.pt_denoise)
+        self.act_ptdn.setToolTip("Smooths the grain of a rough picture. Turn it off to see the raw samples, or if it makes fine detail look soft.")
+        self.act_ptdn.toggled.connect(self.set_pt_denoise)
+        self.m_ptq.addAction(self.act_ptdn)
+
+    def set_pt_denoise(self, on: bool):
+        self.pt_denoise = bool(on)
+        try:
+            self.settings.setValue("pt_denoise", "true" if on else "false")
+        except Exception:
+            pass
+        a = getattr(self, "act_ptdn", None)
+        if a is not None and a.isChecked() != self.pt_denoise:
+            a.setChecked(self.pt_denoise)
+        self._pt_prog.reset()                                  # start refining again so the change shows
+        self._pt_key = None
+        if getattr(self, "pt_on", False):
+            self.message.emit("Path-traced denoiser " + ("on" if on else "off"))
+
+    def _pt_den(self, arr):
+        """The denoised picture, or the picture itself when the denoiser is switched off or cannot run (said once)."""
+        if not self.pt_denoise or self._pt is None:
+            return arr
+        out = self._pt.denoise(arr)
+        if getattr(self._pt, "denoise_ok", True) is False and not self._pt_dn_told:
+            self._pt_dn_told = True
+            why = getattr(self._pt, "denoise_error", "") or "OptiX is not available"
+            self.message.emit(f"The denoiser could not run, so the picture stays grainy: {why}")
+        return out
 
     def set_pt_quality(self, key: str):
         """Choose a quality level for the path-traced view; it takes effect at once (the picture starts refining again)."""
@@ -415,7 +448,7 @@ class PathTraceMixin:
             if now < self._pt_moving_until:                       # moving: small, noisy, denoised
                 w, h = pt_core.render_size(W, H, q["move_scale"])
                 img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), q["move_spp"], int(now * 1000) & 0xFFFF)
-                self._pt_show(self._pt.denoise(pt_core.despeckle(img)))
+                self._pt_show(self._pt_den(pt_core.despeckle(img)))
                 return
             prog = self._pt_prog
             if prog.done():
@@ -425,7 +458,7 @@ class PathTraceMixin:
             img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1)
             prog.add(pt_core.despeckle(img), n)
             mean = pt_core.final_clean(prog.mean())
-            den = self._pt.denoise(mean)
+            den = self._pt_den(mean)
             # early on the denoised picture; later only where grain is left (shadows seen through glass), so detail stays
             self._pt_show(den if prog.spp < 256 or den is mean else pt_core.blend_denoised(mean, den))
             if prog.done():
@@ -590,7 +623,7 @@ class PathTraceMixin:
                 QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             lin = pt_core.final_clean(prog.mean())
             ok = getattr(self._pt, "denoise_ok", True)
-            den = self._pt.denoise(lin)                        # grain left in shadows and glass; mixed in only where grainy
+            den = self._pt.denoise(lin) if self.pt_denoise else lin      # grain left in shadows and glass; mixed in only where grainy
             if hasattr(self._pt, "denoise_ok"):
                 self._pt.denoise_ok = ok                       # a failure on a very large shot must not switch off the live one
             if den is not lin:

@@ -67,6 +67,7 @@ class PathTracer:
         self.dir = tempfile.mkdtemp(prefix="g3d_pt_")
         self._denoisers = {}
         self.denoise_ok = True
+        self.denoise_error = ""                                 # why the denoiser switched itself off, if it did
         self._shapes = {f"part{i}": self._shape(i, m) for i, m in enumerate(meshes)}     # files are written once
         self.scene = None
         self.relight(env_image, env_rgb, sun)
@@ -207,8 +208,9 @@ class PathTracer:
                 den = self._denoisers[(w, h)] = self.mi.OptixDenoiser(input_size=[w, h], albedo=False, normals=False, temporal=False)
             rgb = np.array(den(self.mi.TensorXf(np.ascontiguousarray(arr[..., :3]))), dtype=np.float32)
             return np.concatenate([rgb, arr[..., 3:]], -1) if arr.shape[2] > 3 else rgb
-        except Exception:
+        except Exception as e:
             self.denoise_ok = False
+            self.denoise_error = str(e)[:160]
             return arr
 
     def close(self):
