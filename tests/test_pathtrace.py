@@ -1518,3 +1518,28 @@ def test_parts_with_one_material_merge_into_one_mesh_in_world_coordinates():
     assert np.allclose(np.linalg.norm(m.normals, axis=1), 1) and m.uv.shape == (6, 2)
     assert out[1] is glass
     assert len(pt_core.merge_same_material([part(0.0)])) == 1
+
+
+@needs_qt
+def test_a_part_keeps_only_the_points_it_uses():
+    pytest.importorskip("PySide6")
+    from vtkmodules.vtkCommonCore import vtkFloatArray, vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    import viewer_pathtrace as vp
+    pts = vtkPoints()
+    for i in range(10):                                   # 10 points in the list, the part's one triangle uses 3 of them
+        pts.InsertNextPoint(float(i), 0.0, 0.0)
+    pts.SetPoint(7, 0.0, 1.0, 0.0); pts.SetPoint(9, 1.0, 1.0, 0.0)
+    tris = vtkCellArray()
+    tris.InsertNextCell(3); [tris.InsertCellPoint(i) for i in (3, 7, 9)]
+    pd = vtkPolyData(); pd.SetPoints(pts); pd.SetPolys(tris)
+    t = vtkFloatArray(); t.SetNumberOfComponents(2)
+    for i in range(10):
+        t.InsertNextTuple2(i / 10.0, 0.5)
+    pd.GetPointData().SetTCoords(t)
+    mp = vtkPolyDataMapper(); mp.SetInputData(pd)
+    a = vtkActor(); a.SetMapper(mp)
+    m = vp.mesh_from_actor(a)
+    assert len(m.verts) == 3 and m.faces.tolist() == [[0, 1, 2]]
+    assert np.allclose(m.verts[:, 0], [3.0, 0.0, 1.0]) and np.allclose(m.uv[:, 0], [0.3, 0.7, 0.9])

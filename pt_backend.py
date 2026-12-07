@@ -154,7 +154,7 @@ class PathTracer:
             return cache[key]
         p = os.path.join(self.dir, name)
         from PIL import Image
-        Image.fromarray(a).convert(mode).save(p)
+        Image.fromarray(a).convert(mode).save(p, compress_level=1)         # quick to write; the file only lives for this scene
         cache[key] = p
         return p
 

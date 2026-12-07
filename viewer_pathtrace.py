@@ -75,6 +75,16 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
     uv_a = None if uvs is None else numpy_support.vtk_to_numpy(uvs).astype(np.float32)
     if uv_a is not None and not uv_v_down(pd):
         uv_a[:, 1] = 1.0 - uv_a[:, 1]                    # OBJ, PLY and the rest run V up; the path tracer takes glTF's V down
+    keep = None
+    used = np.zeros(len(verts), bool)
+    used[faces.reshape(-1)] = True
+    if not used.all():                                   # the importer gives every part of an OBJ the whole point list: keep only the points this part uses
+        keep = used
+        remap = np.cumsum(used) - 1
+        verts = verts[used]
+        nrm_a = None if nrm_a is None else nrm_a[used]
+        uv_a = None if uv_a is None else uv_a[used]
+        faces = remap[faces]
     vcol = None
     try:
         if m.GetScalarVisibility() and a.GetTexture() is None and a.GetProperty().GetTexture("albedoTex") is None:
@@ -86,6 +96,8 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
                     verts, nrm_a, uv_a = verts[faces.reshape(-1)], None if nrm_a is None else nrm_a[faces.reshape(-1)], None if uv_a is None else uv_a[faces.reshape(-1)]
                     faces = np.arange(len(verts), dtype=np.int64).reshape(-1, 3)
                     vcol = np.repeat(c, 3, axis=0)
+                elif not cell and keep is not None and len(c) == len(keep):
+                    vcol = c[keep]
                 elif not cell and len(c) == len(verts):
                     vcol = c
     except Exception:
