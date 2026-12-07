@@ -1076,3 +1076,39 @@ def test_environment_off_is_explained_once(monkeypatch):
         assert seen and "samples" in seen[-1] and "Environment is off" in seen[-1]     # the finishing message keeps the reminder
     finally:
         v.close()
+
+
+@needs_qt
+def test_n_key_toggles_denoiser_only_in_the_path_traced_view(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        seen = []
+        v.message.connect(seen.append)
+        v.toggle_pt_denoise()                                     # not in the path-traced view: it says how to get there
+        assert v.pt_denoise and seen and "F9" in seen[-1]
+        v.toggle_pathtrace()                                      # F9
+        assert v.pt_on
+        v.toggle_pt_denoise()
+        assert not v.pt_denoise
+        v.toggle_pt_denoise()
+        assert v.pt_denoise
+    finally:
+        v.settings.setValue("pt_denoise", "true")
+        v.close()
+
+
+def test_viewer_hotkeys_are_unique_and_include_the_path_trace_keys():
+    import re
+    src = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "main.py"), encoding="utf-8").read()
+    block = src[src.index("bindings = ["):src.index("for i, key in enumerate")]
+    keys = re.findall(r'\("([^"]+)",\s*(?:lambda|v\.|self\.)', block)
+    assert len(keys) == len(set(keys)), sorted(k for k in set(keys) if keys.count(k) > 1)
+    assert "F9" in keys and "N" in keys

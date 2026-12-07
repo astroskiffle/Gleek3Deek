@@ -365,6 +365,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
             ("R", v.reset_camera), ("O", v.toggle_orbit), ("B", v.cycle_background),
             ("A", v.act_axes.toggle), ("C", v.act_ortho.toggle), ("U", v.toggle_up_axis),
             ("T", v.toggle_transparency),
+            ("F9", v.toggle_pathtrace), ("N", v.toggle_pt_denoise),
             ("F12", v.save_screenshot), ("Shift+F12", v.open_reference_sheet_dialog),
             ("Ctrl+F12", v.open_control_maps_dialog), ("Ctrl+Shift+F12", v.open_ai_panel), ("Ctrl+C", v.copy_screenshot),
             ("K", self._toggle_compare), ("Shift+K", v.act_link.toggle),

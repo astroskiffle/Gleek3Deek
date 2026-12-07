@@ -172,11 +172,18 @@ class PathTraceMixin:
             self.m_ptq.addAction(a)
             self._pt_q_actions[k] = a
         self.m_ptq.addSeparator()
-        self.act_ptdn = QAction("Denoise (OptiX AI denoiser)", self.m_ptq, checkable=True)
+        self.act_ptdn = QAction("Denoise (OptiX AI denoiser)\tN", self.m_ptq, checkable=True)
         self.act_ptdn.setChecked(self.pt_denoise)
         self.act_ptdn.setToolTip("Smooths the grain of a rough picture. Turn it off to see the raw samples, or if it makes fine detail look soft.")
         self.act_ptdn.toggled.connect(self.set_pt_denoise)
         self.m_ptq.addAction(self.act_ptdn)
+
+    def toggle_pt_denoise(self):
+        """The N key: denoiser on or off while the path-traced view is showing."""
+        if not self.pt_on:
+            self.message.emit("The denoiser is part of the path-traced view: press F9 to turn that on first")
+            return
+        self.act_ptdn.toggle()
 
     def set_pt_denoise(self, on: bool):
         self.pt_denoise = bool(on)
