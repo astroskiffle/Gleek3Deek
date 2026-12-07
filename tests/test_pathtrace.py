@@ -1471,6 +1471,7 @@ def test_path_traced_screenshot_carries_the_pins(monkeypatch):
 
 
 def test_a_texture_shared_by_many_parts_is_written_once(tmp_path):
+    pytest.importorskip("PIL")
     import pt_backend
     from PIL import Image
     tr = pt_backend.PathTracer.__new__(pt_backend.PathTracer)
