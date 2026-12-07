@@ -258,6 +258,7 @@ class HudMixin:
         for a in (self.act_transp, self.act_edges, self.act_sharp):
             menu.addAction(a)
         menu.addAction(self.act_pt)
+        menu.addMenu(self.m_ptq)
         menu.addAction(self.act_emissive)
         menu.addMenu(self.m_emissive)
         menu.addAction(self.act_bloom)

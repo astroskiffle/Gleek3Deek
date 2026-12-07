@@ -145,7 +145,9 @@ class TurntableDialog(QDialog):
             self.pt_spp = QComboBox()
             for label, n in (("Draft (64 samples per frame)", 64), ("Good (128)", 128), ("High (256)", 256), ("Best (512)", 512)):
                 self.pt_spp.addItem(label, n)
-            self.pt_spp.setCurrentIndex(1)
+            import pt_core
+            q = getattr(parent, "pt_quality", "good")                                       # starts on the viewport's level
+            self.pt_spp.setCurrentIndex(max(0, list(pt_core.PT_QUALITY).index(q) if q in pt_core.PT_QUALITY else 1))
             form.addRow("Path-traced quality", self.pt_spp)
         root.addLayout(form)
         self.follow = QCheckBox("Lighting turns with the camera (like a model spinning under fixed lights)")

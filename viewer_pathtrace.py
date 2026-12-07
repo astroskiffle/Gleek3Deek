@@ -139,7 +139,10 @@ class PathTraceMixin:
         self._pt_sig = None
         self._pt_key = None
         self._pt_moving_until = 0.0
-        self._pt_prog = ProgressiveImage()
+        k = str(self.settings.value("pt_quality", pt_core.PT_QUALITY_DEFAULT))
+        self.pt_quality = k if k in pt_core.PT_QUALITY else pt_core.PT_QUALITY_DEFAULT
+        q = pt_core.PT_QUALITY[self.pt_quality]
+        self._pt_prog = ProgressiveImage(q["spp"], q["batch"])
         self._pt_capturing = False
         self._pt_last = None                        # the latest linear picture (to redo exposure and tone without rendering)
         self._pt_plan = None
@@ -147,6 +150,43 @@ class PathTraceMixin:
         self._pt_timer = QTimer(self)
         self._pt_timer.setInterval(15)
         self._pt_timer.timeout.connect(self._pt_tick)
+        self._pt_build_quality_menu()
+
+    # ----- quality levels
+    def _pt_build_quality_menu(self):
+        from PySide6.QtGui import QAction, QActionGroup
+        from PySide6.QtWidgets import QMenu
+        self.m_ptq = QMenu("Path-traced quality", self)
+        self.m_ptq.setToolTip("How many samples per pixel the path-traced view refines to when you stop, and how small it draws while you move. "
+                              "Draft keeps a slower card responsive; Best gives the cleanest picture. The same sample counts as the turntable export.")
+        grp = QActionGroup(self.m_ptq)
+        self._pt_q_actions = {}
+        for k, q in pt_core.PT_QUALITY.items():
+            a = QAction(f"{q['label']}  ({q['spp']} samples)", self.m_ptq, checkable=True)
+            a.setChecked(k == self.pt_quality)
+            a.triggered.connect(lambda _=False, k=k: self.set_pt_quality(k))
+            grp.addAction(a)
+            self.m_ptq.addAction(a)
+            self._pt_q_actions[k] = a
+
+    def set_pt_quality(self, key: str):
+        """Choose a quality level for the path-traced view; it takes effect at once (the picture starts refining again)."""
+        if key not in pt_core.PT_QUALITY:
+            return
+        self.pt_quality = key
+        try:
+            self.settings.setValue("pt_quality", key)
+        except Exception:
+            pass
+        q = pt_core.PT_QUALITY[key]
+        self._pt_prog.max_spp, self._pt_prog.max_batch = q["spp"], q["batch"]
+        self._pt_prog.reset()                                  # the picture size changes with the level
+        self._pt_key = None
+        a = getattr(self, "_pt_q_actions", {}).get(key)
+        if a is not None and not a.isChecked():
+            a.setChecked(True)
+        if self.pt_on:
+            self.message.emit(f"Path-traced quality: {q['label']} ({q['spp']} samples)")
 
     # ----- switching it on and off
     def toggle_pathtrace(self):
@@ -338,15 +378,16 @@ class PathTraceMixin:
             self._pt_moving_until = now + pt_core.MOVING_SECONDS
             self._pt_place()
         try:
+            q = pt_core.PT_QUALITY[self.pt_quality]
             if now < self._pt_moving_until:                       # moving: small, noisy, denoised
-                w, h = pt_core.render_size(W, H, 0.5)
-                img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), 2, int(now * 1000) & 0xFFFF)
+                w, h = pt_core.render_size(W, H, q["move_scale"])
+                img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), q["move_spp"], int(now * 1000) & 0xFFFF)
                 self._pt_show(self._pt.denoise(pt_core.despeckle(img)))
                 return
             prog = self._pt_prog
             if prog.done():
                 return
-            w, h = pt_core.render_size(W, H, 1.0)
+            w, h = pt_core.render_size(W, H, q["scale"])
             n = prog.next_batch()
             img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1)
             prog.add(pt_core.despeckle(img), n)
@@ -354,6 +395,8 @@ class PathTraceMixin:
             den = self._pt.denoise(mean)
             # early on the denoised picture; later only where grain is left (shadows seen through glass), so detail stays
             self._pt_show(den if prog.spp < 256 or den is mean else pt_core.blend_denoised(mean, den))
+            if prog.done():
+                self.message.emit(f"Path-traced ({q['label']}): {prog.spp} samples")
         except Exception as e:
             self.message.emit(f"The path tracer stopped: {str(e)[:160]}")
             self.set_pathtrace(False)

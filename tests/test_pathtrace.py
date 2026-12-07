@@ -835,3 +835,55 @@ def test_mesh_from_actor_keeps_vertex_colours():
     m.ScalarVisibilityOn()
     pc = __import__("viewer_pathtrace").mesh_from_actor(a)                                 # a colour per face: every face gets its own corners
     assert pc.vcol.shape == (6, 3) and len(pc.verts) == 6 and tuple(pc.vcol[3]) == (0, 0, 255)
+
+
+def test_quality_levels_match_the_turntable_and_limit_the_passes():
+    q = pt_core.PT_QUALITY
+    assert list(q) == ["draft", "good", "high", "best"] and [q[k]["spp"] for k in q] == [64, 128, 256, 512]
+    assert q[pt_core.PT_QUALITY_DEFAULT]["spp"] == pt_core.MAX_SPP                      # the default is how the view behaved before
+    assert all(q[a]["spp"] < q[b]["spp"] and q[a]["scale"] <= q[b]["scale"] for a, b in zip(list(q), list(q)[1:]))
+    prog = ProgressiveImage(64, 8)
+    seen = 0
+    while not prog.done():
+        n = prog.next_batch()
+        assert 1 <= n <= 8
+        prog.add(np.zeros((2, 2, 4), np.float32), n)
+        seen += n
+    assert seen == prog.spp == 64                                                       # stops exactly at the level's limit
+    assert ProgressiveImage().max_spp == pt_core.MAX_SPP and ProgressiveImage().next_batch() == 4
+
+
+@needs_qt
+def test_quality_level_in_the_viewport_and_the_turntable_dialog(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, media_export
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_pathtrace(True)
+        assert [a.text().split()[0] for a in v.m_ptq.actions()] == ["Draft", "Good", "High", "Best"]
+        v.set_pt_quality("draft")
+        assert v._pt_q_actions["draft"].isChecked() and v._pt_prog.max_spp == 64 and v.settings.value("pt_quality") == "draft"
+        v._pt_tick()                                                                    # moving: one sample at 0.35 of the size
+        w, h = pt_core.render_size(v.vtk_widget.width(), v.vtk_widget.height(), 0.35)
+        assert v._pt.calls[-1][2] == 1 and v._pt.calls[-1][0] <= w + 2
+        v._pt_moving_until = 0
+        for _ in range(40):
+            v._pt_tick()
+        assert v._pt_prog.done() and v._pt_prog.spp == 64                               # a Draft picture stops at 64 samples
+        assert v._pt.calls[-1][0] <= pt_core.render_size(v.vtk_widget.width(), v.vtk_widget.height(), 0.5)[0] + 2   # a still Draft picture is half size
+        dlg = media_export.TurntableDialog(v, "x", True)
+        assert dlg.pt_spp.currentData() == 64                                           # the dialog starts on the viewport's level
+        v.set_pt_quality("best")
+        assert v._pt_prog.max_spp == 512 and not v._pt_prog.done()
+        assert media_export.TurntableDialog(v, "x", True).pt_spp.currentData() == 512
+        v.set_pt_quality("nonsense")
+        assert v.pt_quality == "best"
+    finally:
+        v.set_pt_quality("best")
+        v.close()

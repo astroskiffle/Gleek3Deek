@@ -16,6 +16,15 @@ SHOT_SPP = 256                     # samples per pixel in a screenshot
 SHOT_SPP_GLASS = 512               # ... of a scene with glass, whose shadows converge slowly
 SHOT_BATCH = 32                    # samples per pass while it renders (the window stays alive between passes)
 MAX_SIDE = 1600                    # the longest side of the rendered image, in pixels
+# Viewport quality levels (the turntable offers the same sample counts): samples when the camera is still, the size of that
+# picture relative to the view, samples and size while the camera moves, and the most samples in one pass (a long pass freezes the window).
+PT_QUALITY = {
+    "draft": {"label": "Draft", "spp": 64, "scale": 0.5, "move_spp": 1, "move_scale": 0.35, "batch": 8},
+    "good": {"label": "Good", "spp": 128, "scale": 0.75, "move_spp": 2, "move_scale": 0.5, "batch": 16},
+    "high": {"label": "High", "spp": 256, "scale": 1.0, "move_spp": 2, "move_scale": 0.5, "batch": 32},
+    "best": {"label": "Best", "spp": 512, "scale": 1.0, "move_spp": 2, "move_scale": 0.5, "batch": 32},
+}
+PT_QUALITY_DEFAULT = "best"        # what the viewport did before there was a choice
 
 
 @dataclass
@@ -123,7 +132,9 @@ def write_ply(path: str, mesh: PtMesh):
 class ProgressiveImage:
     """Adds up the passes of a still camera: mean of everything rendered so far, and how many samples that is."""
 
-    def __init__(self):
+    def __init__(self, max_spp: int = MAX_SPP, max_batch: int = 32):
+        self.max_spp = int(max_spp)
+        self.max_batch = int(max_batch)
         self.reset()
 
     def reset(self):
@@ -141,11 +152,11 @@ class ProgressiveImage:
         return None if self.sum is None or not self.spp else self.sum / float(self.spp)
 
     def done(self) -> bool:
-        return self.spp >= MAX_SPP
+        return self.spp >= self.max_spp
 
     def next_batch(self) -> int:
         """Samples for the next pass: small first (quick first picture), larger later (less overhead)."""
-        return 4 if self.spp < 16 else 16 if self.spp < 64 else 32
+        return min(4 if self.spp < 16 else 16 if self.spp < 64 else 32, self.max_batch, max(1, self.max_spp - self.spp))
 
 
 # ----- colour: the app works in display values (what you see), the path tracer in linear light
