@@ -1317,3 +1317,28 @@ def test_render_camera_options_turn_zoom_frame_and_place_the_camera():
         assert np.allclose(cam.GetPosition(), (5.0, 4.0, 3.0)) and np.allclose(cam.GetFocalPoint(), (0.0, 0.0, 0.0))
     finally:
         v.close()
+
+
+@needs_qt
+def test_render_look_sets_the_cross_section_and_explode():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import render_look as rl
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        a, b = _box_actor(), _box_actor()
+        b.SetPosition(0.2, 0.0, 0.0)                                    # two overlapping boxes
+        v.show_model([a, b], "x", "")
+        rl.apply_look(v, {"section": (1, 0.25), "section_flip": True})
+        assert v.section_on and v.section_axis == 1 and v.section_pos == 0.25 and v.section_flip
+        lo0, hi0 = v._model_bounds()
+        rl.apply_look(v, {"explode": 1.0, "explode_style": "x"})
+        lo1, hi1 = v._model_bounds()
+        assert v.explode == 1.0 and (hi1[0] - lo1[0]) > (hi0[0] - lo0[0])       # the parts moved apart along x
+        v.show_model([_box_actor()], "one", "")
+        with pytest.raises(RuntimeError):
+            rl.apply_look(v, {"explode": 0.5})                                   # one piece, nothing to explode
+    finally:
+        v.close()

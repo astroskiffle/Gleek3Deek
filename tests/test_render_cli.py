@@ -98,3 +98,13 @@ def test_camera_options_are_checked():
                 ("--camera-position", "1,2,3", "--azimuth", "10")):
         with pytest.raises(ValueError):
             _look(*bad)
+
+
+def test_section_and_explode_options_are_checked():
+    assert _look("--section", "y:0.4", "--section-flip") == {"section": (1, 0.4), "section_flip": True}
+    assert _look("--section", "Z") == {"section": (2, 0.5)}
+    assert _look("--explode", "0.6", "--explode-style", "x") == {"explode": 0.6, "explode_style": "x"}
+    for bad in (("--section", "w:0.5"), ("--section", "x:2"), ("--section", "x:abc"), ("--section-flip",), ("--explode", "1.5"),
+                ("--explode-style", "x")):
+        with pytest.raises(ValueError):
+            _look(*bad)

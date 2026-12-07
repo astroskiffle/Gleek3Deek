@@ -28,6 +28,12 @@ def add_look_arguments(p: argparse.ArgumentParser):
     g.add_argument("--floor", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the ground floor (turns the lighting on)")
     g.add_argument("--shadow", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the blob shadow (turns the lighting on)")
     g.add_argument("--up", choices=["Y", "Z", "y", "z"], help="which axis is up for this model (default: as the app remembers or guesses)")
+    x = p.add_argument_group("Cut and explode")
+    x.add_argument("--section", metavar="AXIS[:POS]", help="cut the model open along x, y or z at POS (0 to 1 across the model, default 0.5), "
+                   "as the Measure panel's cross-section does; e.g. y:0.4")
+    x.add_argument("--section-flip", action="store_true", help="keep the other side of the cut")
+    x.add_argument("--explode", type=float, metavar="X", help="move the parts apart, 0 (together) to 1 (fully apart)")
+    x.add_argument("--explode-style", choices=["radial", "x", "y", "z"], help="explode direction (default: as the app remembers, radial)")
     c = p.add_argument_group("Camera (after --view)")
     c.add_argument("--azimuth", type=float, metavar="DEG", help="turn the camera around the model about the up axis (positive = counter-clockwise seen from above)")
     c.add_argument("--elevation", type=float, metavar="DEG", help="raise (+) or lower (-) the camera, up to 88 degrees from the horizon")
@@ -126,6 +132,29 @@ def parse_look(args) -> dict:
             look[key] = bool(val)
     if args.up:
         look["up"] = args.up.upper()
+    if args.section:
+        head, _sep, tail = args.section.partition(":")
+        if head.lower() not in ("x", "y", "z"):
+            raise ValueError("--section must start with x, y or z (for example y:0.4)")
+        try:
+            pos = float(tail) if tail else 0.5
+        except ValueError:
+            pos = -1.0
+        if not (0.0 <= pos <= 1.0):
+            raise ValueError("--section position must be a number from 0 to 1 (for example y:0.4)")
+        look["section"] = ("xyz".index(head.lower()), pos)
+        if args.section_flip:
+            look["section_flip"] = True
+    elif args.section_flip:
+        raise ValueError("--section-flip needs --section")
+    if args.explode is not None:
+        if not (0.0 <= args.explode <= 1.0):
+            raise ValueError("--explode must be between 0 and 1")
+        look["explode"] = float(args.explode)
+    if args.explode_style:
+        if args.explode is None:
+            raise ValueError("--explode-style needs --explode")
+        look["explode_style"] = args.explode_style
     if args.azimuth is not None:
         look["azimuth"] = float(args.azimuth)
     if args.elevation is not None:
@@ -199,6 +228,18 @@ def apply_look(v, look: dict):
         r, g, b = look["bg_color"]
         v.settings.setValue("bg_custom", QColor.fromRgbF(r, g, b).name())
         v.set_background(CUSTOM_BG)
+    if "explode" in look:                                       # first: it changes where the parts are, and so the cut and the framing
+        if look.get("explode_style"):
+            v.set_explode_style(look["explode_style"])
+        if look["explode"] > 0 and not v.can_explode():
+            raise RuntimeError("this model has one piece, so there is nothing to explode")
+        v.set_explode(look["explode"])
+    if "section" in look:
+        ax, pos = look["section"]
+        v.set_section_axis(ax)
+        v.set_section_pos(pos)
+        v.set_section_flip(bool(look.get("section_flip")))
+        v.set_section(True)
     v.shot_transparent = bool(look.get("transparent", False))
     if "axes" in look:
         v.set_axes(look["axes"])
