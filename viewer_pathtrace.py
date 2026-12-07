@@ -217,6 +217,23 @@ class PathTraceMixin:
             sig.append((id(a), a.GetVisibility(), a.GetMTime(), 0 if pd is None else pd.GetMTime()))
         return tuple(sig)
 
+    def _pt_lighting(self):
+        """(plan, sky picture, sun) from the Environment panel, in the form the path tracer takes."""
+        self._ensure_pano()
+        plan = pt_core.plan_lighting(self.env, self._pano is not None)
+        amb = plan["ambient"]
+        if plan["source"] == "pano":
+            img = pt_core.srgb_decode(np.clip(mitsuba_envmap(self._pano["disp"], self.up_axis, float(self.env.get("yaw", 0.0))) * amb, 0, None))
+        else:
+            img = pt_core.srgb_decode(hemisphere_envmap(self.env, self.up_axis, amb))
+        sun = None
+        if plan["sun"]:
+            to_sun = frame_to_world(self._sun_frame_dir(), self.up_axis)
+            k = float(self.env["sun_int"])
+            rgb = np.pi * pt_core.srgb_decode(np.array(self.env["sun_color"], np.float32) * k)        # a Lambert surface then returns albedo x colour x intensity
+            sun = {"direction": [-float(x) for x in to_sun], "rgb": rgb}
+        return plan, img, sun
+
     def _pt_cut(self, meshes):
         """The Measure panel's cross-section applied to the parts the path tracer gets."""
         if not (getattr(self, "section_on", False) and self.actors):
@@ -249,23 +266,11 @@ class PathTraceMixin:
             self.message.emit("Nothing to draw: every part is hidden")
             return False
         meshes = self._pt_cut(meshes)
-        self._ensure_pano()
-        plan = pt_core.plan_lighting(self.env, self._pano is not None)
+        plan, img, sun = self._pt_lighting()
         if plan["floor"]:
             fl = self._pt_floor()
             if fl is not None:
                 meshes.append(fl)
-        amb = plan["ambient"]
-        if plan["source"] == "pano":
-            img = pt_core.srgb_decode(np.clip(mitsuba_envmap(self._pano["disp"], self.up_axis, float(self.env.get("yaw", 0.0))) * amb, 0, None))
-        else:
-            img = pt_core.srgb_decode(hemisphere_envmap(self.env, self.up_axis, amb))
-        sun = None
-        if plan["sun"]:
-            to_sun = frame_to_world(self._sun_frame_dir(), self.up_axis)
-            k = float(self.env["sun_int"])
-            rgb = np.pi * pt_core.srgb_decode(np.array(self.env["sun_color"], np.float32) * k)        # a Lambert surface then returns albedo x colour x intensity
-            sun = {"direction": [-float(x) for x in to_sun], "rgb": rgb}
         try:
             self._pt_has_glass = any(m.glass for m in meshes)
             self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=(0.8, 0.8, 0.8), sun=sun)
@@ -280,7 +285,7 @@ class PathTraceMixin:
 
     # ----- the render loop
     def _pt_tick(self):
-        if not self.pt_on or self._pt is None or self._pt_capturing:
+        if not self.pt_on or self._pt is None or self._pt_capturing or getattr(self, "_pt_hold", False):
             return
         if not self.actors:
             return self.set_pathtrace(False)
@@ -370,8 +375,27 @@ class PathTraceMixin:
         qi = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self._pt_label.setPixmap(QPixmap.fromImage(qi))
 
+    # ----- turntable frames
+    def pt_frame(self, long_side: int, spp: int, relight: bool):
+        """One turntable frame in the path-traced view. With `relight` the sky and sun are taken from the Environment panel
+        again first (the turntable turns them with the camera)."""
+        if relight and self._pt is not None:
+            try:
+                plan, img, sun = self._pt_lighting()
+                self._pt.relight(img, (0.8, 0.8, 0.8), sun)
+            except Exception as e:
+                self.message.emit(f"The path tracer could not follow the light: {str(e)[:120]}")
+        return self.grab_pathtraced(long_side, spp)
+
+    def pt_hold(self, on: bool):
+        """While a turntable is being rendered the live loop must not rebuild the scene; afterwards it rebuilds once so the
+        light is the panel's again."""
+        self._pt_hold = bool(on)
+        if not on:
+            self._pt_sig, self._pt_pending = None, None
+
     # ----- screenshots
-    def grab_pathtraced(self):
+    def grab_pathtraced(self, long_side: int = 0, spp: int | None = None):
         """A screenshot of the path-traced view: the same camera, rendered at the screenshot scale to PT_SHOT_SPP samples per
         pixel (the denoiser is mixed in only where the picture is grainy), finished like the live picture. Transparent background if that is set."""
         if not (self.pt_on and self._pt is not None):
@@ -380,10 +404,13 @@ class PathTraceMixin:
         dpr = float(self.devicePixelRatioF())
         W = int(self.vtk_widget.width() * dpr) * max(1, int(self.shot_scale))
         H = int(self.vtk_widget.height() * dpr) * max(1, int(self.shot_scale))
+        if long_side:                                            # a given picture size (the turntable), same shape as the view
+            k = float(long_side) / max(W, H)
+            W, H = max(16, int(round(W * k))), max(16, int(round(H * k)))
         w, h = pt_core.render_size(W, H, 1.0, cap=pt_core.MAX_SHOT_SIDE)
         pos, foc, up, fov = cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle()
         params = pt_core.camera_params(pos, foc, up, fov, w, h)
-        total = pt_core.SHOT_SPP_GLASS if getattr(self, "_pt_has_glass", False) else pt_core.SHOT_SPP
+        total = int(spp) if spp else (pt_core.SHOT_SPP_GLASS if getattr(self, "_pt_has_glass", False) else pt_core.SHOT_SPP)
         prog = ProgressiveImage()
         self._pt_capturing = True
         try:

@@ -152,6 +152,11 @@ class FakeTracer:
     def denoise(self, arr):
         return arr
 
+    relit = 0
+
+    def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
+        FakeTracer.relit += 1
+
     def close(self):
         self.closed = True
 
@@ -578,5 +583,42 @@ def test_cross_section_reaches_the_path_tracer(monkeypatch):
         v.set_section(False)
         _tick_settled(v)
         assert np.isclose(width(v), before)
+    finally:
+        v.close()
+
+
+@needs_qt
+def test_turntable_in_the_path_traced_view(monkeypatch, tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, media_export
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.env.update(enabled=True, lighting=True, sun_int=0.5)
+        v.set_pathtrace(True)
+        FakeTracer.relit = 0
+        img = v.pt_frame(160, 8, False)                                       # a picture of a given size, the view's shape
+        assert max(img.width(), img.height()) == 160 and abs(img.width() / img.height() - 400 / 300) < 0.05
+        assert FakeTracer.relit == 0
+        calls = len(v._pt.calls)
+        out = str(tmp_path / "frames")
+        media_export.export_turntable(v, {"fmt": "png", "frames": 8, "fps": 24, "long_side": 120, "clockwise": True,
+                                          "follow_light": True, "pt_spp": 8}, out)
+        assert len(list((tmp_path / "frames").glob("*.png"))) == 8
+        assert FakeTracer.relit == 8                                          # the sun turned with the camera, once per frame
+        assert len(v._pt.calls) > calls and all(c[2] <= 8 for c in v._pt.calls[calls:])
+        assert not v._pt_hold and v._pt_sig is None                           # the live view rebuilds once afterwards
+        built = FakeTracer.built
+        _tick_settled(v)
+        assert FakeTracer.built == built + 1
+        FakeTracer.relit = 0
+        media_export.export_turntable(v, {"fmt": "png", "frames": 8, "fps": 24, "long_side": 120, "clockwise": True,
+                                          "follow_light": False, "pt_spp": 8}, str(tmp_path / "fixed"))
+        assert FakeTracer.relit == 0                                          # lighting fixed in the world: nothing to redo
     finally:
         v.close()

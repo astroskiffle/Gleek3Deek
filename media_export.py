@@ -54,6 +54,10 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
     app = QApplication.instance()
     steps = T.frame_steps(n, 360.0, bool(opts.get("clockwise", True)))
     state = viewer.turntable_state()
+    use_pt = bool(getattr(viewer, "pt_on", False)) and getattr(viewer, "_pt", None) is not None
+    relight = use_pt and bool(opts.get("follow_light", True)) and bool(viewer.env.get("enabled"))
+    if use_pt:
+        viewer.pt_hold(True)
     tmpdir = tempfile.mkdtemp(prefix="gleek_turntable_") if fmt != "gif" else ""
     frames, size = [], None
     try:
@@ -63,7 +67,10 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
             viewer.turntable_step(step, bool(opts.get("follow_light", True)))
             if app is not None:
                 app.processEvents()
-            img = viewer.grab_image()
+            if use_pt:
+                img = viewer.pt_frame(int(opts.get("long_side", 0)), int(opts.get("pt_spp", 128)), relight)
+            else:
+                img = viewer.grab_image()
             if img is None or img.isNull():
                 raise RuntimeError("the viewport could not be captured")
             if size is None:
@@ -78,6 +85,8 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
                 progress(i + 1, n)
     finally:
         viewer.turntable_restore(state)
+        if use_pt:
+            viewer.pt_hold(False)
     try:
         if fmt == "gif":
             data = T.encode_gif(frames, fps)
@@ -101,7 +110,7 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
 
 
 class TurntableDialog(QDialog):
-    def __init__(self, parent=None, model_name: str = "model"):
+    def __init__(self, parent=None, model_name: str = "model", path_traced: bool = False):
         super().__init__(parent)
         self.setWindowTitle("Export turntable")
         root = QVBoxLayout(self)
@@ -131,6 +140,13 @@ class TurntableDialog(QDialog):
         self.direction = QComboBox()
         self.direction.addItems(["Default direction", "Reverse direction"])
         form.addRow("Turn", self.direction)
+        self.pt_spp = None
+        if path_traced:
+            self.pt_spp = QComboBox()
+            for label, n in (("Draft (64 samples per frame)", 64), ("Good (128)", 128), ("High (256)", 256), ("Best (512)", 512)):
+                self.pt_spp.addItem(label, n)
+            self.pt_spp.setCurrentIndex(1)
+            form.addRow("Path-traced quality", self.pt_spp)
         root.addLayout(form)
         self.follow = QCheckBox("Lighting turns with the camera (like a model spinning under fixed lights)")
         self.follow.setChecked(True)
@@ -151,18 +167,20 @@ class TurntableDialog(QDialog):
     def _update(self):
         secs = self.frames.value() / float(self.fps.value())
         note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
-        self.info.setText(f"About {secs:.1f} seconds long.{note}")
+        slow = "  Path-traced frames take longer to render than normal ones." if self.pt_spp is not None else ""
+        self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}")
 
     def values(self) -> dict:
         return {"fmt": self.fmt.currentData(), "frames": self.frames.value(), "fps": self.fps.value(),
                 "long_side": self.size.value(), "clockwise": self.direction.currentIndex() == 0,
-                "follow_light": self.follow.isChecked()}
+                "follow_light": self.follow.isChecked(),
+                "pt_spp": self.pt_spp.currentData() if self.pt_spp is not None else 0}
 
 
 def run_turntable_dialog(viewer):
     """Ask for the options and a file name, then export with a progress bar. Called from the File menu."""
     name = Path(viewer.path).stem if getattr(viewer, "path", "") else "turntable"
-    dlg = TurntableDialog(viewer, name)
+    dlg = TurntableDialog(viewer, name, bool(getattr(viewer, "pt_on", False)))
     if dlg.exec() != QDialog.Accepted:
         return
     opts = dlg.values()

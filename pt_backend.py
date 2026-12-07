@@ -36,6 +36,10 @@ def probe() -> tuple:
     return _PROBE
 
 
+def _copy_dict(x):
+    return {k: _copy_dict(v) for k, v in x.items()} if isinstance(x, dict) else x
+
+
 class PathTracer:
     """One model prepared for rendering. Build it with the parts, then call render() as the camera moves."""
 
@@ -46,14 +50,21 @@ class PathTracer:
         self.dir = tempfile.mkdtemp(prefix="g3d_pt_")
         self._denoisers = {}
         self.denoise_ok = True
+        self._shapes = {f"part{i}": self._shape(i, m) for i, m in enumerate(meshes)}     # files are written once
+        self.scene = None
+        self.relight(env_image, env_rgb, sun)
+
+    def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
+        """Load the scene again with new light (sky picture and sun), reusing the part files already written. A turntable
+        whose lighting turns with the camera does this once per frame."""
         d = {"type": "scene", "integrator": {"type": "path", "max_depth": 12}}
         d["env"] = self._env(env_image, env_rgb)
         if sun is not None:
             d["sun"] = {"type": "directional", "direction": [float(x) for x in sun["direction"]],
                         "irradiance": {"type": "rgb", "value": [float(x) for x in sun["rgb"]]}}
-        for i, m in enumerate(meshes):
-            d[f"part{i}"] = self._shape(i, m)
-        self.scene = mi.load_dict(d)
+        d.update({k: _copy_dict(v) for k, v in self._shapes.items()})            # in case the loader consumes what it is given
+        self.scene = None
+        self.scene = self.mi.load_dict(d)
 
     # ----- scene building
     def _png(self, arr, name, mode):
