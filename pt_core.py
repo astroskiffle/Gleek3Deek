@@ -280,6 +280,87 @@ def section_plane(lo, hi, axis: int, frac: float, flip: bool):
     return o, n
 
 
+def section_segments(meshes, origin, normal) -> np.ndarray:
+    """Where the plane cuts the parts' surfaces: line segments (n x 2 x 3, world coordinates), the same line the normal view
+    draws as the yellow cross-section outline."""
+    out = []
+    o = np.asarray(origin, float)
+    nrm = np.asarray(normal, float)
+    for m in meshes:
+        M = np.asarray(m.matrix, float)
+        v = np.asarray(m.verts, np.float64) @ M[:3, :3].T + M[:3, 3]
+        d = (v - o) @ nrm
+        f = np.asarray(m.faces, np.int64)
+        df = d[f]                                                   # (F, 3)
+        mixed = (df.min(axis=1) < 0.0) & (df.max(axis=1) > 0.0)
+        if not mixed.any():
+            continue
+        f, df = f[mixed], df[mixed]
+        pts, ok = [], []
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            da, db = df[:, a], df[:, b]
+            c = (da * db) < 0.0
+            t = np.where(c, da / np.where(c, da - db, 1.0), 0.0)
+            pts.append(v[f[:, a]] + (v[f[:, b]] - v[f[:, a]]) * t[:, None])
+            ok.append(c)
+        ok = np.stack(ok)                                           # (3, F)
+        pts = np.stack(pts)                                         # (3, F, 3)
+        good = ok.sum(axis=0) == 2
+        if not good.any():
+            continue
+        order = np.argsort(~ok, axis=0, kind="stable")[:2]          # the two crossed edges of each triangle
+        cols = np.arange(ok.shape[1])
+        seg = np.stack([pts[order[0], cols], pts[order[1], cols]], axis=1)
+        out.append(seg[good])
+    return np.concatenate(out) if out else np.zeros((0, 2, 3))
+
+
+def draw_segments(disp: np.ndarray, segs: np.ndarray, cam: dict, color=(1.0, 0.8, 0.1), radius: int = 1) -> np.ndarray:
+    """Lines laid over a display picture (h x w x 3, 0..1): world segments projected through the camera as given to
+    camera_params, about 2 x radius + 1 pixels wide. Returns a new picture."""
+    if len(segs) == 0:
+        return disp
+    w, h = int(cam["w"]), int(cam["h"])
+    o, t, up = (np.asarray(cam[k], np.float64) for k in ("origin", "target", "up"))
+    f = t - o
+    f = f / (np.linalg.norm(f) or 1.0)
+    r = np.cross(f, up)
+    r = r / (np.linalg.norm(r) or 1.0)
+    u = np.cross(r, f)
+    th = math.tan(math.radians(float(cam["fov_y"])) / 2.0)
+    q = np.asarray(segs, np.float64).reshape(-1, 3) - o
+    z = q @ f
+    zc = np.maximum(z, 1e-6)
+    px = ((q @ r) / zc / (th * w / float(h)) + 1.0) * 0.5 * w
+    py = (1.0 - (q @ u) / zc / th) * 0.5 * h
+    P = np.stack([px, py], axis=1).reshape(-1, 2, 2)
+    keep = (z.reshape(-1, 2) > 1e-4).all(axis=1)                     # a segment behind the camera is not drawn
+    P = P[keep]
+    if len(P) == 0:
+        return disp
+    ln = np.hypot(*(P[:, 1] - P[:, 0]).T)
+    ln = np.where(np.isfinite(ln), ln, 0.0)
+    cnt = np.clip(np.ceil(ln).astype(np.int64) + 1, 1, 400)
+    idx = np.repeat(np.arange(len(P)), cnt)
+    k = np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+    tt = k / np.maximum(np.repeat(cnt - 1, cnt), 1)
+    xy = P[idx, 0] + (P[idx, 1] - P[idx, 0]) * tt[:, None]
+    ix, iy = np.round(xy[:, 0]).astype(np.int64), np.round(xy[:, 1]).astype(np.int64)
+    inside = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+    mask = np.zeros((h, w), bool)
+    mask[iy[inside], ix[inside]] = True
+    if radius > 0:
+        grown = mask.copy()
+        for dy in range(-radius, radius + 1):
+            for dx in range(-radius, radius + 1):
+                if dx or dy:
+                    grown[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)] |= mask[max(-dy, 0):h + min(-dy, 0), max(-dx, 0):w + min(-dx, 0)]
+        mask = grown
+    out = np.array(disp, np.float32, copy=True)
+    out[mask] = np.asarray(color, np.float32)
+    return out
+
+
 def clip_mesh(m: PtMesh, origin, normal) -> PtMesh | None:
     """A part cut by a plane given in world coordinates: triangles on the positive side stay, triangles across it are
     split, the rest go. Positions, normals and uv are interpolated at the cut. Returns the part unchanged when the plane

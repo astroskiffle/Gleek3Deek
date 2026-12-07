@@ -756,3 +756,19 @@ def test_coverage_twin_covers_glass_and_glowing_parts():
     assert g["bsdf"] == {"type": "diffuse"}                                              # the glass becomes a solid sheet for the count
     cut = {"type": "obj", "filename": "d.obj", "bsdf": {"type": "mask", "opacity": 0.4, "material": {"type": "twosided", "bsdf": {"type": "principled"}}}}
     assert pt_backend._twin_shape(cut)["bsdf"] == {"type": "mask", "opacity": 0.4, "material": {"type": "diffuse"}}   # a cut-out keeps its holes
+
+
+def test_section_outline_segments_and_drawing():
+    verts = np.array([[x, y, z] for x in (0.0, 1.0) for y in (0.0, 1.0) for z in (0.0, 1.0)])
+    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    faces = np.array([t for q in quads for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3]))])
+    m = PtMesh("box", verts, faces)
+    segs = pt_core.section_segments([m], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0])
+    assert len(segs) > 0 and np.allclose(segs[..., 0], 0.5)                       # every cut point lies on the plane
+    assert np.allclose(pt_core.section_segments([m], [5.0, 0, 0], [1.0, 0, 0]).shape, (0, 2, 3))   # a plane that misses draws nothing
+    cam = pt_core.camera_params((-3.0, 0.5, 0.5), (0.5, 0.5, 0.5), (0, 1, 0), 40.0, 80, 60)
+    img = pt_core.draw_segments(np.zeros((60, 80, 3), np.float32), segs, cam)
+    yellow = (img[..., 0] > 0.9) & (img[..., 2] < 0.2)
+    assert yellow.sum() > 20 and not yellow[:3].any()                              # a ring in the middle, not the edges
+    behind = pt_core.camera_params((3.0, 0.5, 0.5), (-1.0, 0.5, 0.5), (0, 1, 0), 40.0, 80, 60)
+    assert pt_core.draw_segments(np.zeros((60, 80, 3), np.float32), segs, behind).shape == (60, 80, 3)

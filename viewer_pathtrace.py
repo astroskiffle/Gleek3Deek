@@ -236,11 +236,13 @@ class PathTraceMixin:
 
     def _pt_cut(self, meshes):
         """The Measure panel's cross-section applied to the parts the path tracer gets."""
+        self._pt_outline = None
         if not (getattr(self, "section_on", False) and self.actors):
             return meshes
         try:
             lo, hi = self._model_bounds()
             o, n = pt_core.section_plane(lo, hi, int(self.section_axis), float(self.section_pos), bool(self.section_flip))
+            self._pt_outline = (o, n, pt_core.section_segments(meshes, o, n))
             cut = [c for c in (pt_core.clip_mesh(m, o, n) for m in meshes) if c is not None]
         except Exception:
             return meshes
@@ -409,10 +411,26 @@ class PathTraceMixin:
         if keep_alpha:
             return disp, a
         if sky is not None:
-            return pt_core.composite_over(disp, a, sky), a
-        bottom = self.renderer.GetBackground()
-        top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
-        return pt_core.composite_background(disp, a, bottom, top), a
+            out = pt_core.composite_over(disp, a, sky)
+        else:
+            bottom = self.renderer.GetBackground()
+            top = self.renderer.GetBackground2() if self.renderer.GetGradientBackground() else bottom
+            out = pt_core.composite_background(disp, a, bottom, top)
+        return self._pt_draw_outline(out, cam), a
+
+    def _pt_draw_outline(self, disp: np.ndarray, cam: dict) -> np.ndarray:
+        """The yellow line where the cross-section cuts the model, as in the normal view. Drawn only when the camera looks at
+        the cut face (from the removed side): from the other side the plane is behind the model and the line would show through."""
+        ol = getattr(self, "_pt_outline", None)
+        if not ol or not getattr(self, "section_on", False):
+            return disp
+        try:
+            o, n, segs = ol
+            if float((np.asarray(cam["origin"], float) - o) @ n) >= 0.0:
+                return disp
+            return pt_core.draw_segments(disp, segs, cam, radius=1 if max(disp.shape[:2]) <= 1600 else 2)
+        except Exception:
+            return disp
 
     def _pt_show(self, lin: np.ndarray):
         """Finish a linear picture the way the shaded view does (exposure, tone curve) and lay it over the background."""
