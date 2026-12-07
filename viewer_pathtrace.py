@@ -137,6 +137,7 @@ class PathTraceMixin:
         self._pt = None                             # the PathTracer
         self._pt_label = None
         self._pt_sig = None
+        self._pt_lsig = None
         self._pt_key = None
         self._pt_moving_until = 0.0
         k = str(self.settings.value("pt_quality", pt_core.PT_QUALITY_DEFAULT))
@@ -259,11 +260,16 @@ class PathTraceMixin:
                     w.raise_()
 
     # ----- building the scene
+    def _pt_light_signature(self):
+        """What the light of the scene depends on: the sky and the sun. These change in place, without reloading the parts."""
+        keys = ("enabled", "lighting", "pbr", "pano_light", "ambient", "sun_az", "sun_el", "sun_int", "yaw")
+        return (self._pano_path, self.up_axis, tuple(str(self.env.get(k)) for k in keys),
+                tuple(tuple(self.env.get(k, ())) for k in ("sky", "equator", "ground", "sun_color")))
+
     def _pt_signature(self):
-        keys = ("enabled", "lighting", "pbr", "pano_light", "ambient", "skybox", "floor", "floor_size", "sun_az", "sun_el",
-                "sun_int", "yaw")
-        sig = [self._pano_path, self.up_axis, tuple(str(self.env.get(k)) for k in keys),
-               tuple(tuple(self.env.get(k, ())) for k in ("sky", "equator", "ground", "sun_color")),
+        """What the parts of the scene depend on (the parts, the cut, the floor); a change rebuilds the scene."""
+        keys = ("enabled", "skybox", "floor", "floor_size")
+        sig = [self.up_axis, tuple(str(self.env.get(k)) for k in keys),
                (bool(getattr(self, "section_on", False)), int(getattr(self, "section_axis", 0)),
                 round(float(getattr(self, "section_pos", 0.5)), 4), bool(getattr(self, "section_flip", False))),
                ]
@@ -339,7 +345,23 @@ class PathTraceMixin:
             return False
         self._pt_plan = plan
         self._pt_sig = self._pt_signature()
+        self._pt_lsig = self._pt_light_signature()
         self._pt_prog.reset()
+        return True
+
+    def _pt_apply_light(self, lsig) -> bool:
+        """The sky or sun changed: give the scene the new light without reading the parts again (or, where the renderer cannot,
+        by loading the scene again with the same part files)."""
+        try:
+            plan, img, sun = self._pt_lighting()
+            setter = getattr(self._pt, "set_light", None) or self._pt.relight
+            setter(img, (0.8, 0.8, 0.8), sun)
+            self._pt_env, self._pt_plan = img, plan
+        except Exception:
+            return self._pt_build()                                  # the light could not be changed: start the scene afresh
+        self._pt_lsig = lsig
+        self._pt_prog.reset()
+        self._pt_moving_until = time.monotonic() + pt_core.MOVING_SECONDS   # a quick small picture first
         return True
 
     # ----- the render loop
@@ -359,6 +381,17 @@ class PathTraceMixin:
             if not self._pt_build():
                 return self.set_pathtrace(False)
             self._pt_key = None
+        else:
+            lsig = self._pt_light_signature()
+            if lsig != getattr(self, "_pt_lsig", None):
+                if not getattr(self._pt, "fast_light", False):       # a reload: wait for a slider to settle (a change in place does not)
+                    if lsig != getattr(self, "_pt_lpending", None):
+                        self._pt_lpending, self._pt_lpending_t = lsig, now
+                        return
+                    if now - self._pt_lpending_t < 0.15:
+                        return
+                if not self._pt_apply_light(lsig):
+                    return self.set_pathtrace(False)
         if self._pt_last is not None and self._pt_post_key() != self._pt_post:       # exposure, tone curve or background changed
             self._pt_show(self._pt_last)
         cam = self.renderer.GetActiveCamera()
@@ -514,7 +547,7 @@ class PathTraceMixin:
         if relight and self._pt is not None:
             try:
                 plan, img, sun = self._pt_lighting()
-                self._pt.relight(img, (0.8, 0.8, 0.8), sun)
+                (getattr(self._pt, "set_light", None) or self._pt.relight)(img, (0.8, 0.8, 0.8), sun)
                 self._pt_env = img
             except Exception as e:
                 self.message.emit(f"The path tracer could not follow the light: {str(e)[:120]}")

@@ -153,9 +153,19 @@ class FakeTracer:
         return arr
 
     relit = 0
+    fast = True                              # does the light change in place?
+    set_calls = 0
 
     def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
         FakeTracer.relit += 1
+
+    def set_light(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
+        FakeTracer.set_calls += 1
+        self.env_image, self.sun = env_image, sun
+        self.fast_light = FakeTracer.fast
+        if not FakeTracer.fast:
+            self.relight(env_image, env_rgb, sun)
+        return FakeTracer.fast
 
     def close(self):
         self.closed = True
@@ -164,7 +174,9 @@ class FakeTracer:
 def _tick_settled(v):
     """A scene change waits a moment before the rebuild (a slider may still be moving); let that moment pass."""
     v._pt_tick()
-    v._pt_pending_t -= 1.0
+    for name in ("_pt_pending_t", "_pt_lpending_t"):
+        if hasattr(v, name):
+            setattr(v, name, getattr(v, name) - 1.0)
     v._pt_tick()
 
 
@@ -344,10 +356,11 @@ def test_the_viewer_hands_the_environment_to_the_path_tracer(monkeypatch):
         assert any(m.name == "ground" and m.two_sided for m in t.meshes)                         # the floor is part of the scene
         g = next(m for m in t.meshes if m.name == "ground")
         assert g.alpha_tex is not None and np.ptp(g.verts[:, 0]) > 0                              # a round, soft-edged ground that reaches far
-        v.env["sun_int"] = 0.9                                                                   # a lighting change rebuilds the scene
+        before = float(t.sun["rgb"].max())
+        v.env["sun_int"] = 0.9                                                                   # a lighting change reaches the scene without rebuilding it
         built = FakeTracer.built
         _tick_settled(v)
-        assert FakeTracer.built == built + 1
+        assert FakeTracer.built == built and v._pt is t and float(t.sun["rgb"].max()) > before
         v.env["enabled"] = False                                                                 # environment off: no sun, no ground
         _tick_settled(v)
         assert v._pt.sun is None and not any(m.name == "ground" for m in v._pt.meshes)
@@ -603,25 +616,25 @@ def test_turntable_in_the_path_traced_view(monkeypatch, tmp_path):
         v.show_model([_box_actor()], "x", "")
         v.env.update(enabled=True, lighting=True, sun_int=0.5)
         v.set_pathtrace(True)
-        FakeTracer.relit = 0
+        FakeTracer.relit = FakeTracer.set_calls = 0
         img = v.pt_frame(160, 8, False)                                       # a picture of a given size, the view's shape
         assert max(img.width(), img.height()) == 160 and abs(img.width() / img.height() - 400 / 300) < 0.05
-        assert FakeTracer.relit == 0
+        assert FakeTracer.set_calls == 0
         calls = len(v._pt.calls)
         out = str(tmp_path / "frames")
         media_export.export_turntable(v, {"fmt": "png", "frames": 8, "fps": 24, "long_side": 120, "clockwise": True,
                                           "follow_light": True, "pt_spp": 8}, out)
         assert len(list((tmp_path / "frames").glob("*.png"))) == 8
-        assert FakeTracer.relit == 8                                          # the sun turned with the camera, once per frame
+        assert FakeTracer.set_calls == 8                                      # the sun turned with the camera, once per frame
         assert len(v._pt.calls) > calls and all(c[2] <= 8 for c in v._pt.calls[calls:])
         assert not v._pt_hold and v._pt_sig is None                           # the live view rebuilds once afterwards
         built = FakeTracer.built
         _tick_settled(v)
         assert FakeTracer.built == built + 1
-        FakeTracer.relit = 0
+        FakeTracer.relit = FakeTracer.set_calls = 0
         media_export.export_turntable(v, {"fmt": "png", "frames": 8, "fps": 24, "long_side": 120, "clockwise": True,
                                           "follow_light": False, "pt_spp": 8}, str(tmp_path / "fixed"))
-        assert FakeTracer.relit == 0                                          # lighting fixed in the world: nothing to redo
+        assert FakeTracer.relit == 0 and FakeTracer.set_calls == 0                                          # lighting fixed in the world: nothing to redo
     finally:
         v.close()
 
@@ -887,3 +900,108 @@ def test_quality_level_in_the_viewport_and_the_turntable_dialog(monkeypatch):
     finally:
         v.set_pt_quality("best")
         v.close()
+
+
+@needs_qt
+def test_moving_the_sun_changes_the_light_without_rebuilding(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_pathtrace(True)
+        v._pt_moving_until = 0
+        for _ in range(60):
+            v._pt_tick()
+        built, calls, relit = FakeTracer.built, FakeTracer.set_calls, FakeTracer.relit
+        FakeTracer.fast = False                                                  # not tried yet / reloads: the first change waits for the slider
+        v.env["sun_az"] = float(v.env.get("sun_az", 0.0)) + 30.0
+        v._pt_tick()
+        assert FakeTracer.set_calls == calls                                     # still settling
+        v._pt_lpending_t -= 1.0
+        v._pt_tick()
+        assert FakeTracer.set_calls == calls + 1 and FakeTracer.built == built and FakeTracer.relit == relit + 1   # a reload of the light, not of the parts
+        assert v._pt_prog.spp == 0 and v._pt_moving_until > 0                    # refining starts again, with a quick picture first
+        FakeTracer.fast = True
+        v.env["sun_az"] += 10.0
+        _tick_settled(v)                                                         # the first change finds out that it works in place
+        assert v._pt.fast_light is True
+        k = FakeTracer.set_calls
+        v.env["sun_az"] += 10.0
+        v._pt_tick()
+        v.env["sun_el"] = float(v.env.get("sun_el", 30.0)) + 5.0                 # now no waiting while dragging: every step goes through
+        v._pt_tick()
+        assert FakeTracer.set_calls == k + 2 and FakeTracer.built == built
+        v.env["sun_az"] += 1.0
+        v._pt_tick()
+        n = FakeTracer.set_calls
+        v._pt_tick()
+        assert FakeTracer.set_calls == n                                         # nothing changed: nothing to do
+        v.actors[0].GetProperty().SetOpacity(0.5)                                # a part changed: still a full rebuild
+        _tick_settled(v)
+        assert FakeTracer.built == built + 1
+        def boom(*a, **k):
+            raise RuntimeError("nope")
+        v._pt.set_light = boom                                                   # a light that cannot be changed rebuilds the scene
+        v.env["sun_az"] += 7.0
+        v._pt_lpending = None
+        v._pt_tick()
+        v._pt_lpending_t -= 1.0
+        v._pt_tick()
+        assert FakeTracer.built == built + 2
+    finally:
+        FakeTracer.fast = True
+        v.close()
+
+
+def test_backend_changes_the_light_in_place_or_reloads(monkeypatch):
+    import pt_backend
+
+    class Params(dict):
+        updated = 0
+
+        def update(self):
+            Params.updated += 1
+
+    class Mi:
+        TensorXf = staticmethod(lambda a: ("tensor", a.shape))
+        Color3f = staticmethod(lambda r, g, b: ("rgb", r, g, b))
+
+        class Transform4f:
+            def look_at(self, origin, target, up):
+                return ("look", tuple(target))
+
+        def __init__(self, keys):
+            self.keys_ = keys
+
+        def traverse(self, scene):
+            return Params({k: None for k in self.keys_})
+
+    def make(keys, state):
+        t = object.__new__(pt_backend.PathTracer)
+        t.mi, t.scene, t._params, t._light_state = Mi(keys), object(), None, state
+        t.relit = 0
+        t.relight = lambda *a, **k: setattr(t, "relit", t.relit + 1)
+        return t
+    keys = ["env.data", "sun.to_world", "sun.irradiance.value", "env.scale"]
+    env = np.zeros((4, 8, 3), np.float32)
+    sun = {"direction": [0.0, -1.0, 0.0], "rgb": [1.0, 0.9, 0.8]}
+    monkeypatch.delenv("GLEEK_PT_SLOW_LIGHT", raising=False)
+    t = make(keys, ((4, 8, 3), True))
+    assert t.set_light(env, (0.8, 0.8, 0.8), sun) is True and t.fast_light is True and t.relit == 0
+    assert t._params["env.data"] == ("tensor", (4, 8, 3)) and t._params["sun.to_world"][0] == "look" and Params.updated == 1
+    assert t._params["sun.irradiance.value"] == ("rgb", 1.0, 0.9, 0.8)
+    t2 = make(keys, ((4, 8, 3), True))                                             # a sky of another size: the scene is loaded again
+    assert t2.set_light(np.zeros((2, 4, 3), np.float32), (0.8,) * 3, sun) is False and t2.fast_light is False and t2.relit == 1
+    t3 = make(keys, ((4, 8, 3), False))                                            # the sun was not in the scene
+    assert t3.set_light(env, (0.8,) * 3, sun) is False and t3.relit == 1
+    t4 = make(["env.data"], ((4, 8, 3), True))                                     # a renderer without these names
+    assert t4.set_light(env, (0.8,) * 3, sun) is False and t4.relit == 1
+    monkeypatch.setenv("GLEEK_PT_SLOW_LIGHT", "1")
+    t5 = make(keys, ((4, 8, 3), True))
+    assert t5.set_light(env, (0.8,) * 3, sun) is False and t5.relit == 1           # the switch forces a reload

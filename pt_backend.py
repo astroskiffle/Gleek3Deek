@@ -94,7 +94,47 @@ class PathTracer:
                         "irradiance": {"type": "rgb", "value": [float(x) for x in sun["rgb"]]}}
         d.update({k: _copy_dict(v) for k, v in self._shapes.items()})            # in case the loader consumes what it is given
         self.scene = None
+        self._params = None
+        self._light_state = (None if env_image is None else tuple(np.shape(env_image)), sun is not None)
         self.scene = self.mi.load_dict(d)
+
+    fast_light = None                 # None: not tried yet, True: the light changes in place, False: it needs a reload
+
+    def set_light(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None) -> bool:
+        """Change the sky and the sun of the loaded scene. Where the renderer allows it this happens in place (no part is read
+        again, so dragging the sun is quick); otherwise the scene is loaded again with the new light, as relight does. Returns
+        True when it was done in place. GLEEK_PT_SLOW_LIGHT=1 always reloads."""
+        if not os.environ.get("GLEEK_PT_SLOW_LIGHT"):
+            try:
+                self._light_in_place(env_image, sun)
+                self.fast_light = True
+                return True
+            except Exception:
+                pass
+        self.fast_light = False
+        self.relight(env_image, env_rgb, sun)
+        return False
+
+    def _light_in_place(self, env_image, sun):
+        mi = self.mi
+        arr = None if env_image is None else np.ascontiguousarray(env_image, dtype=np.float32)
+        state = (None if arr is None else tuple(arr.shape), sun is not None)
+        if arr is None or sun is None or state != self._light_state:             # a different kind of light needs a different scene
+            raise ValueError("the light changed shape")
+        if self._params is None:
+            self._params = mi.traverse(self.scene)
+        p = self._params
+        for k in ("env.data", "sun.to_world", "sun.irradiance.value"):
+            if k not in p.keys():
+                raise KeyError(k)
+        d = np.asarray(sun["direction"], np.float64)
+        d = d / (np.linalg.norm(d) or 1.0)
+        up = [0.0, 1.0, 0.0] if abs(d[1]) < 0.9 else [1.0, 0.0, 0.0]
+        p["env.data"] = mi.TensorXf(arr)
+        p["sun.to_world"] = mi.Transform4f().look_at(origin=[0.0, 0.0, 0.0], target=[float(x) for x in d], up=up)
+        r, g, b = (float(x) for x in sun["rgb"])
+        p["sun.irradiance.value"] = mi.Color3f(r, g, b)
+        p.update()
 
     # ----- scene building
     def _png(self, arr, name, mode):
