@@ -5,7 +5,7 @@ viewer's camera into the renderer's, and `ProgressiveImage` adds up the noisy pa
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -216,6 +216,89 @@ def blend_denoised(orig: np.ndarray, den: np.ndarray) -> np.ndarray:
     out = o.copy()
     out[..., :3] = o[..., :3] * (1.0 - wgt) + d[..., :3] * wgt
     return out
+
+
+def section_plane(lo, hi, axis: int, frac: float, flip: bool):
+    """The cross-section plane of the Measure panel as (origin, normal): through the middle of the model, moved along `axis`
+    to `frac` of its extent. Geometry on the side the normal points to is kept (the same side the normal view keeps)."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    o = (lo + hi) / 2.0
+    o[axis] = lo[axis] + (hi[axis] - lo[axis]) * min(1.0, max(0.0, float(frac)))
+    n = np.zeros(3)
+    n[axis] = -1.0 if flip else 1.0
+    return o, n
+
+
+def clip_mesh(m: PtMesh, origin, normal) -> PtMesh | None:
+    """A part cut by a plane given in world coordinates: triangles on the positive side stay, triangles across it are
+    split, the rest go. Positions, normals and uv are interpolated at the cut. Returns the part unchanged when the plane
+    misses it, None when nothing is left. The cut is open (like the normal view), so the part is made two-sided to show its
+    inner skin, and a closed glass shell becomes a sheet."""
+    M = np.asarray(m.matrix, float)
+    Mi = np.linalg.inv(M)
+    n = M[:3, :3].T @ np.asarray(normal, float)                 # the plane in the part's own coordinates
+    o = (Mi @ np.append(np.asarray(origin, float), 1.0))[:3]
+    v = np.asarray(m.verts, np.float64)
+    d = (v - o) @ n
+    f = np.asarray(m.faces, np.int64)
+    df = d[f] >= 0.0
+    k = df.sum(1)
+    if np.all(k == 3):
+        return m
+    if np.all(k == 0):
+        return None
+    attrs = [v.astype(np.float32)]
+    if m.normals is not None:
+        attrs.append(np.asarray(m.normals, np.float32))
+    if m.uv is not None:
+        attrs.append(np.asarray(m.uv, np.float32))
+    cat = np.concatenate(attrs, axis=1)                         # one array so a cut point interpolates everything at once
+    new_pts, tris = [], [f[k == 3]]
+    base = len(cat)
+
+    def cutpoints(a, b):                                        # point where edge a-b crosses the plane
+        t = (d[a] / (d[a] - d[b]))[:, None]
+        return cat[a] * (1.0 - t) + cat[b] * t
+
+    one = f[k == 1]
+    if len(one):
+        rot = np.argmax(df[k == 1], axis=1)                     # the inside corner, then the next two in order
+        idx = np.stack([(rot + i) % 3 for i in range(3)], 1)
+        a, b, c = (np.take_along_axis(one, idx[:, i:i + 1], 1)[:, 0] for i in range(3))
+        pb, pc = cutpoints(a, b), cutpoints(a, c)
+        n0 = base + sum(len(x) for x in new_pts)
+        new_pts += [pb, pc]
+        cnt = len(a)
+        tris.append(np.stack([a, n0 + np.arange(cnt), n0 + cnt + np.arange(cnt)], 1))
+    two = f[k == 2]
+    if len(two):
+        rot = np.argmin(df[k == 2], axis=1)                     # the outside corner, then the next two in order
+        idx = np.stack([(rot + i) % 3 for i in range(3)], 1)
+        o_, p, q = (np.take_along_axis(two, idx[:, i:i + 1], 1)[:, 0] for i in range(3))
+        xp, xq = cutpoints(o_, p), cutpoints(q, o_)
+        n0 = base + sum(len(x) for x in new_pts)
+        new_pts += [xp, xq]
+        cnt = len(p)
+        ixp, ixq = n0 + np.arange(cnt), n0 + cnt + np.arange(cnt)
+        tris.append(np.stack([ixp, p, q], 1))
+        tris.append(np.stack([ixp, q, ixq], 1))
+    allp = np.concatenate([cat] + new_pts, axis=0) if new_pts else cat
+    faces = np.concatenate(tris, axis=0)
+    used, faces = np.unique(faces, return_inverse=True)         # drop the corners that were cut away
+    faces = faces.reshape(-1, 3)
+    allp = allp[used]
+    col = 3
+    verts = allp[:, :3].astype(np.float32)
+    normals = uv = None
+    if m.normals is not None:
+        normals = allp[:, col:col + 3].astype(np.float32)
+        ln = np.linalg.norm(normals, axis=1, keepdims=True)
+        normals = normals / np.maximum(ln, 1e-9)
+        col += 3
+    if m.uv is not None:
+        uv = allp[:, col:col + 2].astype(np.float32)
+    return replace(m, verts=verts, faces=faces, normals=normals, uv=uv, two_sided=True,
+                   glass_closed=False if m.glass else m.glass_closed)
 
 
 def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:

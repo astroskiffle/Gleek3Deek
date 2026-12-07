@@ -156,6 +156,13 @@ class FakeTracer:
         self.closed = True
 
 
+def _tick_settled(v):
+    """A scene change waits a moment before the rebuild (a slider may still be moving); let that moment pass."""
+    v._pt_tick()
+    v._pt_pending_t -= 1.0
+    v._pt_tick()
+
+
 def _box_actor():
     from vtkmodules.vtkFiltersSources import vtkCubeSource
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
@@ -193,7 +200,7 @@ def test_path_traced_view_runs_refines_and_leaves(monkeypatch):
         assert len(v._pt.calls) == n
         built = FakeTracer.built
         v.actors[0].GetProperty().SetOpacity(0.5)                     # a material changed: the scene is rebuilt
-        v._pt_tick()
+        _tick_settled(v)
         assert FakeTracer.built == built + 1
         tracer = v._pt
         v.set_pathtrace(False)
@@ -332,17 +339,17 @@ def test_the_viewer_hands_the_environment_to_the_path_tracer(monkeypatch):
         assert any(m.name == "ground" and m.two_sided for m in t.meshes)                         # the floor is part of the scene
         v.env["sun_int"] = 0.9                                                                   # a lighting change rebuilds the scene
         built = FakeTracer.built
-        v._pt_tick()
+        _tick_settled(v)
         assert FakeTracer.built == built + 1
         v.env["enabled"] = False                                                                 # environment off: no sun, no ground
-        v._pt_tick()
+        _tick_settled(v)
         assert v._pt.sun is None and not any(m.name == "ground" for m in v._pt.meshes)
         v._pt_moving_until = 0
         v._pt_tick()
         shown = v._pt_label.pixmap().toImage().pixelColor(5, 5)
         v.env.update(enabled=True, exposure=-2.0)                                                # exposure: the picture is finished again, not re-rendered
         calls = len(v._pt.calls)
-        v._pt_tick()
+        _tick_settled(v)
         assert v._pt_label.pixmap().toImage().pixelColor(5, 5) != shown
     finally:
         v.close()
@@ -492,3 +499,84 @@ def test_blend_denoised_only_where_grainy():
     assert np.abs(out[:, 2:8, :3] - 0.3).mean() < np.abs(orig[:, 2:8, :3] - 0.3).mean() * 0.5
     assert np.allclose(out[:, 16:, :3], orig[:, 16:, :3])
     assert np.array_equal(out[..., 3], orig[..., 3])
+
+
+def _cube_mesh():
+    v = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float32)
+    f = []
+    for a, b, c, d in [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]:
+        f += [[a, b, c], [a, c, d]]
+    return pt_core.PtMesh("cube", v, np.array(f), uv=v[:, :2] * 0.5 + 0.5, normals=v / np.linalg.norm(v, axis=1, keepdims=True))
+
+
+def test_section_plane_matches_the_measure_panel():
+    o, n = pt_core.section_plane((0, 0, 0), (10, 4, 2), 0, 0.25, False)
+    assert np.allclose(o, [2.5, 2, 1]) and np.allclose(n, [1, 0, 0])
+    assert np.allclose(pt_core.section_plane((0, 0, 0), (10, 4, 2), 2, 0.5, True)[1], [0, 0, -1])
+
+
+def test_clip_mesh_keeps_the_positive_side_and_interpolates():
+    m = _cube_mesh()
+    out = pt_core.clip_mesh(m, (0, 0, 0), (1, 0, 0))
+    assert out is not None and out.two_sided and out is not m
+    assert out.verts[:, 0].min() >= -1e-5 and out.verts[:, 0].max() <= 1.0 + 1e-5
+    assert np.isclose(out.verts[:, 0].min(), 0.0, atol=1e-5)               # the cut lies on the plane
+    assert len(out.normals) == len(out.verts) == len(out.uv)
+    assert np.allclose(np.linalg.norm(out.normals, axis=1), 1.0, atol=1e-4)
+    assert out.faces.max() < len(out.verts)
+    flipped = pt_core.clip_mesh(m, (0, 0, 0), (-1, 0, 0))
+    assert flipped.verts[:, 0].max() <= 1e-5
+    assert pt_core.clip_mesh(m, (5, 0, 0), (1, 0, 0)) is None             # plane beyond the part: nothing left
+    assert pt_core.clip_mesh(m, (-5, 0, 0), (1, 0, 0)) is m               # plane misses the part: unchanged
+
+
+def test_clip_mesh_area_is_right_and_follows_the_part_matrix():
+    m = _cube_mesh()
+
+    def area(x):
+        t = x.verts[x.faces]
+        return float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2)
+    half = pt_core.clip_mesh(m, (0, 0, 0), (0, 0, 1))
+    assert np.isclose(area(half), 4 + 4 * 2, atol=1e-4)                   # the top (2x2) and four half-sides (2x1); the cut is open
+    mat = np.eye(4); mat[0, 3] = 10.0                                      # the part sits at x = 10: the plane is in world coordinates
+    moved = pt_core.clip_mesh(pt_core.PtMesh("c", m.verts, m.faces, matrix=mat), (10, 0, 0), (1, 0, 0))
+    assert np.isclose(moved.verts[:, 0].min(), 0.0, atol=1e-5) and moved.verts[:, 0].max() <= 1.0 + 1e-5
+    glass = pt_core.PtMesh("g", m.verts, m.faces, glass=True, glass_closed=True)
+    assert pt_core.clip_mesh(glass, (0, 0, 0), (1, 0, 0)).glass_closed is False
+
+
+@needs_qt
+def test_cross_section_reaches_the_path_tracer(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+
+    def width(v):
+        return max(float(m.verts[:, 0].max() - m.verts[:, 0].min()) for m in v._pt.meshes if m.name != "ground")
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_pathtrace(True)
+        before = width(v)
+        v.set_section(True)
+        v.set_section_axis(0)
+        v.set_section_pos(0.5)
+        _tick_settled(v)
+        assert width(v) < before * 0.75                                   # half of the box is gone
+        built = FakeTracer.built
+        for pos in (0.4, 0.45, 0.5, 0.55):                                # dragging the slider does not rebuild on every step
+            v.set_section_pos(pos)
+            v._pt_tick()
+        assert FakeTracer.built == built
+        v._pt_pending_t -= 1.0
+        v._pt_tick()
+        assert FakeTracer.built == built + 1
+        v.set_section(False)
+        _tick_settled(v)
+        assert np.isclose(width(v), before)
+    finally:
+        v.close()

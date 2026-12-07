@@ -208,12 +208,29 @@ class PathTraceMixin:
                 "sun_int", "yaw")
         sig = [self._pano_path, self.up_axis, tuple(str(self.env.get(k)) for k in keys),
                tuple(tuple(self.env.get(k, ())) for k in ("sky", "equator", "ground", "sun_color")),
+               (bool(getattr(self, "section_on", False)), int(getattr(self, "section_axis", 0)),
+                round(float(getattr(self, "section_pos", 0.5)), 4), bool(getattr(self, "section_flip", False))),
                ]
         for a in self.actors:
             m = a.GetMapper()
             pd = _mapper_data(m) if m is not None else None
             sig.append((id(a), a.GetVisibility(), a.GetMTime(), 0 if pd is None else pd.GetMTime()))
         return tuple(sig)
+
+    def _pt_cut(self, meshes):
+        """The Measure panel's cross-section applied to the parts the path tracer gets."""
+        if not (getattr(self, "section_on", False) and self.actors):
+            return meshes
+        try:
+            lo, hi = self._model_bounds()
+            o, n = pt_core.section_plane(lo, hi, int(self.section_axis), float(self.section_pos), bool(self.section_flip))
+            cut = [c for c in (pt_core.clip_mesh(m, o, n) for m in meshes) if c is not None]
+        except Exception:
+            return meshes
+        if not cut:
+            self.message.emit("The cross-section removes every part")
+            return meshes
+        return cut
 
     def _pt_build(self) -> bool:
         import pt_backend
@@ -231,6 +248,7 @@ class PathTraceMixin:
         if not meshes:
             self.message.emit("Nothing to draw: every part is hidden")
             return False
+        meshes = self._pt_cut(meshes)
         self._ensure_pano()
         plan = pt_core.plan_lighting(self.env, self._pano is not None)
         if plan["floor"]:
@@ -266,7 +284,14 @@ class PathTraceMixin:
             return
         if not self.actors:
             return self.set_pathtrace(False)
-        if self._pt_signature() != self._pt_sig:                 # a part was hidden, moved or changed, or the environment
+        sig = self._pt_signature()
+        now = time.monotonic()
+        if sig != self._pt_sig:                                  # a part was hidden, moved or changed, or the environment
+            if sig != getattr(self, "_pt_pending", None):        # still changing (a slider being dragged): wait until it settles
+                self._pt_pending, self._pt_pending_t = sig, now
+                return
+            if now - self._pt_pending_t < 0.25:
+                return
             if not self._pt_build():
                 return self.set_pathtrace(False)
             self._pt_key = None
