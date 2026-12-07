@@ -108,3 +108,18 @@ def test_section_and_explode_options_are_checked():
                 ("--explode-style", "x")):
         with pytest.raises(ValueError):
             _look(*bad)
+
+
+def test_render_mode_has_verbose_and_answers_version(capsys):
+    import render_cli as rc
+    assert rc.build_parser().parse_args(["m.glb", "--out", "x", "--verbose"]).verbose
+    assert rc.run(["--version"]) == 0
+    assert "Gleek3Deek" in capsys.readouterr().out
+
+
+def test_main_py_answers_version_without_opening_the_app():
+    import subprocess, sys, os
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, os.path.join(here, "main.py"), "render", "--version"], capture_output=True, text=True,
+                       timeout=60, cwd=here)
+    assert r.returncode == 0 and r.stdout.startswith("Gleek3Deek ")

@@ -109,3 +109,20 @@ def test_nothing_is_modified(folder):
 def test_isolated_mode_survives_a_failing_child(folder):
     code, out, _ = go([str(folder), "--mesh", "--timeout", "60"])
     assert code == 3 and "ERROR" in out                         # every child fails to load these fake files
+
+
+def test_version_and_list_formats_answer_at_once(folder):
+    from app_info import ABOUT
+    code, out, _ = go(["--version"])
+    assert code == 0 and out.strip() == f"Gleek3Deek {ABOUT['version']}"
+    code, out, _ = go(["--list-formats"])
+    assert code == 0 and ".glb" in out and ".step" in out and ".usdz" in out and ".blend" in out
+
+
+def test_verbose_goes_to_the_error_stream_and_leaves_the_result_alone(folder):
+    code, out, err = go([str(folder / "a.glb"), "--json", "--verbose"])
+    assert code == 0
+    assert json.loads(out)["files"][0]["file"].endswith("a.glb")          # stdout is still plain JSON
+    assert "[verbose] Gleek3Deek" in err and "a.glb: ok" in err and "graphics log" in err
+    code, out2, err2 = go([str(folder / "a.glb"), "--json"])
+    assert "[verbose]" not in err2 and json.loads(out2) == json.loads(out)

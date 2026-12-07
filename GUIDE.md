@@ -655,6 +655,8 @@ python cli.py ./assets -r --all --report audit.csv      # one row per file, for 
 python cli.py ./assets -r --all --report audit.html     # one self-contained web page
 ```
 
+**Information options.** `python main.py --version` prints the version and `python main.py --list-formats` lists every file type that can be opened (grouped: built in, USD, CAD, Assimp, Blender, motion only, not readable). Both work on their own or after `render`, answer at once without loading the 3D libraries, and need no model. `--verbose` (audit and render) writes a short log to the error stream (stderr): versions, graphics card, the files found, the time each took and anything the graphics library complained about. Normal output, including `--json`, is unchanged, so `--verbose` is safe in scripts. The packaged windowed program has no console, so these print nothing there; run `python main.py` from the source folder.
+
 | Option | What it adds |
 |---|---|
 | *(none)* | triangles, vertices, parts, materials, textures, UVs present, size |

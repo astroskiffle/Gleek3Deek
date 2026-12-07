@@ -535,6 +535,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-size-mb", type=float, default=1024.0, metavar="MB", help="skip files larger than this (default 1024)")
     p.add_argument("--timeout", type=int, default=300, metavar="SEC", help="per-file time limit in folder mode (default 300)")
     p.add_argument("--no-isolate", action="store_true", help="folder mode: load files in this process (faster, but a crash stops the run)")
+    p.add_argument("--verbose", action="store_true", help="print more detail (versions, timings, the graphics log) to the error stream; the result on stdout is unchanged")
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing except errors (use with --report or the exit code)")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     return p
@@ -584,6 +585,9 @@ def _setup_streams():
 
 def run(argv: list) -> int:
     _setup_streams()
+    import cli_info
+    if cli_info.handle_info_flags(argv):
+        return 0
     ap = build_parser()
     try:
         args = ap.parse_args(argv)
@@ -648,6 +652,10 @@ def run(argv: list) -> int:
               file=sys.stderr)
         return 2
     batch = os.path.isdir(args.path)
+    import cli_info
+    vb = cli_info.Verbose(args.verbose and not args.worker)
+    vb.header(f"{len(files)} file(s) from {os.path.abspath(args.path)}", "sections: " + ", ".join(sorted(want)),
+              "folder mode: " + ("each file in its own process" if (batch and not args.no_isolate) else "in this process"))
     results = []
     # options handed to child processes: only the ones that change the audit itself
     child = ["--units", args.units] + [f"--{s}" for s in sorted(want) if s != "info"]
@@ -665,6 +673,8 @@ def run(argv: list) -> int:
         if res["status"] == "ok" and checking:
             res["failed_checks"] = run_checks(res, fail_on, lim)
         results.append(res)
+        vb.say(f"{os.path.basename(f)}: {res['status']} in {float(res.get('seconds') or 0):.1f}s"
+               + (f" ({res['error']})" if res["status"] != "ok" else ""))
         if console_fmt == "text" and not args.quiet:         # text appears file by file; the others at the end
             block = format_text(res, want | ({"checks"} if checking else set())) if res["status"] == "ok" \
                 else f"{os.path.basename(f)}\n  ERROR: {res['error']}"
@@ -692,6 +702,7 @@ def run(argv: list) -> int:
             print(f"error: could not write the report: {e}", file=sys.stderr)
             return 2
 
+    vb.finish()
     if any(r.get("failed_checks") for r in results):
         return 1
     if any(r["status"] != "ok" for r in results):

@@ -24,6 +24,15 @@ if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))
 
+if any(a in ("--version", "--list-formats") for a in sys.argv[1:]):   # answers at once, in any mode, without opening anything
+    import cli_info
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    print(cli_info.version_text() if "--version" in sys.argv[1:] else cli_info.formats_text())
+    sys.exit(0)
+
 if len(sys.argv) > 3 and sys.argv[1] == "cad-worker":          # the CAD (OpenCASCADE) reader's separate process: no window, no Qt
     from formats import cad_worker
     sys.exit(cad_worker(sys.argv[2], sys.argv[3]))

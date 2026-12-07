@@ -96,6 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     from render_look import add_look_arguments
     add_look_arguments(p)
     p.add_argument("--max-files", type=int, default=500, metavar="N", help="stop after this many models in a folder (default 500)")
+    p.add_argument("--verbose", action="store_true", help="print more detail (versions, graphics card, timings, the graphics log) to the error stream")
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing except errors")
     return p
 
@@ -174,6 +175,9 @@ def _models(path: str, recursive: bool, limit: int):
 def run(argv: list) -> int:
     from cli import _setup_streams
     _setup_streams()
+    import cli_info
+    if cli_info.handle_info_flags(argv):
+        return 0
     ap = build_parser()
     try:
         args = ap.parse_args(argv)
@@ -256,6 +260,9 @@ def run(argv: list) -> int:
     from formats import load_scene
     from viewer import Viewer
 
+    import time
+    import cli_info
+    vb = cli_info.Verbose(args.verbose)
     app = QApplication(sys.argv[:1])
     v = Viewer()
     v.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
@@ -263,6 +270,8 @@ def run(argv: list) -> int:
     v.move(0, 0)
     v.show()
     v.shot_scale = 1
+    vb.header(f"graphics: {v._perf_gpu()}", f"window {win[0]}x{win[1]}, output {out_dir}", f"{len(models)} model(s)",
+              "look: " + (", ".join(f"{k}={look[k]}" for k in look) if look else "defaults"))
 
     def pump(n=6):
         for _ in range(n):
@@ -287,8 +296,10 @@ def run(argv: list) -> int:
     failed = 0
     for path, stem in zip(models, unique_stems(models)):
         _say(args, os.path.basename(path))
+        t_model = time.monotonic()
         try:
             actors = load_scene(path)
+            vb.say(f"loaded {os.path.basename(path)}: {len(actors)} part(s) in {time.monotonic() - t_model:.1f}s")
             v.show_model(actors, os.path.basename(path), path)
             pump()
             apply_look(v, look)
@@ -372,8 +383,10 @@ def run(argv: list) -> int:
         except Exception as e:
             failed += 1
             print(f"  failed: {e}", file=sys.stderr)
+            vb.say(f"failed after {time.monotonic() - t_model:.1f}s: {e!r}")
         finally:
             leave_raytrace(v)
+            vb.say(f"{os.path.basename(path)} done in {time.monotonic() - t_model:.1f}s")
     if args.contact_sheet and sheet_items:
         from media_export import contact_sheet_image
         fn = os.path.join(out_dir, "contact_sheet.png")
@@ -387,4 +400,5 @@ def run(argv: list) -> int:
     except Exception:
         pass
     v.close()
+    vb.finish()
     return 3 if failed else 0
