@@ -11,14 +11,14 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QEventLoop, QTimer, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel
 
 from formats import _mapper_data
 import pt_core
 from viewer_helpers import PT_FLOOR_DROP
 from pt_core import PtMesh, ProgressiveImage
-from pt_overlay import MARK_COLS, AnnoOverlay
+from pt_overlay import MARK_COLS, paint_items
 from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap, sky_view
 
 
@@ -119,11 +119,27 @@ class _PicLabel(QLabel):
     """The ray-traced picture. It sits over the 3D view, so it passes every mouse event on to the view underneath
     (orbit, pan, zoom, picking) instead of swallowing them."""
 
-    def __init__(self, parent, target):
+    def __init__(self, parent, target, items=None):
         super().__init__(parent)
         self._target = target
+        self._items = items                          # callable: what to draw over the picture (pins, measure points)
         self.setMouseTracking(True)
         self.setScaledContents(True)
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if self._items is None:
+            return
+        try:
+            items = self._items()
+        except Exception:
+            return
+        if items:
+            p = QPainter(self)
+            try:
+                paint_items(p, items)
+            finally:
+                p.end()
 
     def _pass(self, ev):
         QApplication.sendEvent(self._target, ev)
@@ -260,13 +276,10 @@ class PathTraceMixin:
             if not self._pt_build():
                 return self._pt_sync_action(False)
             if self._pt_label is None:
-                self._pt_label = _PicLabel(self.stage, self.vtk_widget)
-            if getattr(self, "_pt_anno", None) is None:
-                self._pt_anno = AnnoOverlay(self.stage, self)
+                self._pt_label = _PicLabel(self.stage, self.vtk_widget, self.annotation_items)
             self.pt_on = True
             self._pt_place()
             self._pt_label.show()
-            self._pt_anno.show()
             self._pt_key = None
             self._pt_timer.start()
             self._pt_sync_action(True)
@@ -278,8 +291,6 @@ class PathTraceMixin:
             self._pt_timer.stop()
             if self._pt_label is not None:
                 self._pt_label.hide()
-            if getattr(self, "_pt_anno", None) is not None:
-                self._pt_anno.hide()
             self._pt_free()
             self._pt_last = None
             self._pt_sync_action(False)
@@ -313,9 +324,6 @@ class PathTraceMixin:
         if self._pt_label is not None:
             self._pt_label.setGeometry(self.vtk_widget.geometry())
             self._pt_label.raise_()
-            if getattr(self, "_pt_anno", None) is not None:
-                self._pt_anno.setGeometry(self.vtk_widget.geometry())
-                self._pt_anno.raise_()
             self._place_hud()                       # the buttons and info stay above the picture
             for w in (getattr(self, "info_panel", None), getattr(self, "overlay", None)):
                 if w is not None and w.isVisible():
@@ -651,9 +659,9 @@ class PathTraceMixin:
         return out
 
     def _pt_anno_update(self):
-        a = getattr(self, "_pt_anno", None)
-        if a is not None and self.pt_on:
-            a.update()
+        lab = self._pt_label
+        if lab is not None and self.pt_on:
+            lab.update()
 
     # ----- turntable frames
     def pt_frame(self, long_side: int, spp: int, relight: bool):

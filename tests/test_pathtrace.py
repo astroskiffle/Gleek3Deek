@@ -1347,6 +1347,7 @@ def test_render_look_sets_the_cross_section_and_explode():
 @needs_qt
 def test_pins_and_measure_are_drawn_over_the_path_traced_picture(monkeypatch):
     pytest.importorskip("PySide6")
+    from PySide6.QtGui import QColor, QPixmap
     from PySide6.QtWidgets import QApplication
     import pt_backend
     app = QApplication.instance() or QApplication([])
@@ -1367,13 +1368,52 @@ def test_pins_and_measure_are_drawn_over_the_path_traced_picture(monkeypatch):
         v.rw.Render()
         kinds = [k for k, _ in v.annotation_items()]
         assert kinds.count("dot") == 3 and kinds.count("line") == 1 and kinds.count("text") == 2
-        assert v._pt_anno.isVisible() and v._pt_anno.geometry() == v.vtk_widget.geometry()
-        pix = v._pt_anno.grab().toImage()
-        assert any(pix.pixelColor(x, y).alpha() > 0 for x in range(0, pix.width(), 3) for y in range(0, pix.height(), 3))
+        assert not hasattr(v, "_pt_anno")                                # no extra widget over the picture: the mouse reaches the view
+        v._pt_label.setPixmap(QPixmap(500, 400))
+        v._pt_label.pixmap().fill(QColor(0, 0, 0))
+        img = v._pt_label.grab().toImage()
+        assert any(img.pixelColor(x, y).red() > 60 for x in range(0, img.width(), 2) for y in range(0, img.height(), 2))
         v.set_pins_visible(False)
         assert [k for k, _ in v.annotation_items()].count("dot") == 2   # the pin follows the Pins switch
         v.set_pins_visible(True)                                        # the switch is a saved setting: put it back
         v.set_pathtrace(False)
-        assert not v._pt_anno.isVisible() and v.annotation_items() == []
+        assert v.annotation_items() == []
+    finally:
+        v.close()
+
+
+@needs_qt
+def test_mouse_drags_over_the_path_traced_picture_reach_the_view(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QEvent, QObject, QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(500, 400); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_pins([("n1", 1, {"part": "x", "index": 0, "local": [0, 0, 0]}, False)])
+        v.set_pathtrace(True)
+        app.processEvents()
+        seen = []
+
+        class F(QObject):
+            def eventFilter(self, o, e):
+                if e.type() in (QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease):
+                    seen.append(int(e.type()))
+                return False
+        f = F()
+        v.vtk_widget.installEventFilter(f)
+        lab = v._pt_label
+        assert v.stage.childAt(lab.width() // 2, lab.height() // 2) is lab
+        p = QPoint(lab.width() // 2, lab.height() // 2)
+        QTest.mousePress(lab, Qt.LeftButton, Qt.NoModifier, p)
+        QTest.mouseMove(lab, p + QPoint(30, 0))
+        QTest.mouseRelease(lab, Qt.LeftButton, Qt.NoModifier, p + QPoint(30, 0))
+        assert len(seen) >= 3
     finally:
         v.close()
