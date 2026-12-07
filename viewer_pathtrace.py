@@ -476,7 +476,8 @@ class PathTraceMixin:
             # early on the denoised picture; later only where grain is left (shadows seen through glass), so detail stays
             self._pt_show(den if prog.spp < 256 or den is mean else pt_core.blend_denoised(mean, den))
             if prog.done():
-                self.message.emit(f"Path-traced ({q['label']}): {prog.spp} samples")
+                tail = "  ·  Environment is off: default sky, no sun" if not bool(self.env.get("enabled", True)) else ""
+                self.message.emit(f"Path-traced ({q['label']}): {prog.spp} samples{tail}")
         except Exception as e:
             self.message.emit(f"The path tracer stopped: {str(e)[:160]}")
             self.set_pathtrace(False)

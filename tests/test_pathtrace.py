@@ -1068,5 +1068,11 @@ def test_environment_off_is_explained_once(monkeypatch):
         v.env["enabled"] = False
         v.set_pathtrace(True)
         assert seen and "Environment is off" in seen[-1]          # the last word is the note, after "view on"
+        seen.clear()
+        _tick_settled(v)
+        v._pt_moving_until = 0
+        for _ in range(80):
+            v._pt_tick()
+        assert seen and "samples" in seen[-1] and "Environment is off" in seen[-1]     # the finishing message keeps the reminder
     finally:
         v.close()
