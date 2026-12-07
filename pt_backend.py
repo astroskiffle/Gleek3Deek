@@ -40,8 +40,13 @@ def _copy_dict(x):
     return {k: _copy_dict(v) for k, v in x.items()} if isinstance(x, dict) else x
 
 
+def _needs_twin(shape: dict, mesh) -> bool:
+    """True for a part the coverage pass would miss: one that glows (a hidden emitter) or is glass."""
+    return "emitter" in shape or bool(getattr(mesh, "glass", False))
+
+
 def _twin_shape(v: dict) -> dict:
-    """The same part without its glow, for measuring coverage: a plain surface, keeping a cut-out or opacity mask."""
+    """The same part without its glow or glass, for measuring coverage: a plain surface, keeping a cut-out or opacity mask."""
     out = {k: x for k, x in _copy_dict(v).items() if k != "emitter"}
     b = out.get("bsdf")
     mat = {"type": "diffuse"}
@@ -68,11 +73,12 @@ class PathTracer:
         self.relight(env_image, env_rgb, sun)
         # Coverage (which pixels are model, which are sky). The path integrator reports every pixel as model while an
         # environment is lit, so a second, one-bounce pass with the emitters hidden measures it. Glowing parts count as
-        # emitters there and would read as sky, so they get their own small scene (no glow, plain surface) for the same pass.
+        # emitters there and would read as sky, and glass lets the first bounce through, so these parts get their own small
+        # scene (no glow, no transparency, a plain surface) for the same pass.
         self.mask_ok = True
         self._mask_int = mi.load_dict({"type": "path", "max_depth": 1, "hide_emitters": True})
         self._twin = None
-        glow = {k: _twin_shape(v) for k, v in self._shapes.items() if "emitter" in v}
+        glow = {k: _twin_shape(v) for (k, v), m in zip(self._shapes.items(), meshes) if _needs_twin(v, m)}
         if glow:
             d = {"type": "scene", "integrator": {"type": "path", "max_depth": 1, "hide_emitters": True},
                  "env": {"type": "constant", "radiance": {"type": "rgb", "value": [0.0, 0.0, 0.0]}}}

@@ -740,3 +740,19 @@ def test_the_background_replaces_the_sky_and_transparency_is_real(monkeypatch):
         assert shot.pixelColor(shot.width() // 4, shot.height() // 2).alpha() == 255
     finally:
         v.close()
+
+
+def test_coverage_twin_covers_glass_and_glowing_parts():
+    import pt_backend
+    plain = {"type": "obj", "filename": "a.obj", "bsdf": {"type": "principled"}}
+    glow = {"type": "obj", "filename": "b.obj", "bsdf": {"type": "principled"}, "emitter": {"type": "area"}}
+    glass = {"type": "obj", "filename": "c.obj", "bsdf": {"type": "normalmap", "bsdf": {"type": "thindielectric"}}}
+    assert not pt_backend._needs_twin(plain, PtMesh("p", np.zeros((3, 3)), np.array([[0, 1, 2]])))
+    assert pt_backend._needs_twin(glow, PtMesh("g", np.zeros((3, 3)), np.array([[0, 1, 2]])))
+    assert pt_backend._needs_twin(glass, PtMesh("w", np.zeros((3, 3)), np.array([[0, 1, 2]]), glass=True))
+    t = pt_backend._twin_shape(glow)
+    assert "emitter" not in t and t["bsdf"] == {"type": "diffuse"} and t["filename"] == "b.obj"
+    g = pt_backend._twin_shape(glass)
+    assert g["bsdf"] == {"type": "diffuse"}                                              # the glass becomes a solid sheet for the count
+    cut = {"type": "obj", "filename": "d.obj", "bsdf": {"type": "mask", "opacity": 0.4, "material": {"type": "twosided", "bsdf": {"type": "principled"}}}}
+    assert pt_backend._twin_shape(cut)["bsdf"] == {"type": "mask", "opacity": 0.4, "material": {"type": "diffuse"}}   # a cut-out keeps its holes
