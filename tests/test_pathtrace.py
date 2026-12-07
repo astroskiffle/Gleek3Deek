@@ -1468,3 +1468,33 @@ def test_path_traced_screenshot_carries_the_pins(monkeypatch):
         v.set_pins_visible(True)
     finally:
         v.close()
+
+
+def test_a_texture_shared_by_many_parts_is_written_once(tmp_path):
+    import pt_backend
+    from PIL import Image
+    tr = pt_backend.PathTracer.__new__(pt_backend.PathTracer)
+    tr.dir = str(tmp_path)
+    a = (np.random.rand(64, 64, 3) * 255).astype(np.uint8)
+    p0 = tr._png(a, "base0.png", "RGB")
+    p1 = tr._png(a.copy(), "base1.png", "RGB")                      # another part with the same picture
+    p2 = tr._png(a[..., 1], "rough2.png", "L")                      # a different picture (and mode)
+    p3 = tr._png(a + 1, "base3.png", "RGB")
+    assert p0 == p1 and p2 != p0 and p3 not in (p0, p2)
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["base0.png", "base3.png", "rough2.png"]
+    assert np.array_equal(np.asarray(Image.open(p0)), a)
+
+
+@needs_qt
+def test_parts_sharing_one_vtk_texture_convert_it_once():
+    pytest.importorskip("PySide6")
+    from vtkmodules.vtkIOImage import vtkPNGReader
+    from vtkmodules.vtkRenderingCore import vtkTexture
+    from vtkmodules.vtkCommonDataModel import vtkImageData
+    import viewer_pathtrace as vp
+    from environment import numpy_to_vtk_image
+    t = vtkTexture(); t.SetInputData(numpy_to_vtk_image((np.random.rand(8, 8, 3) * 255).astype(np.uint8)))
+    cache = {}
+    x, y = vp.texture_array(t, cache), vp.texture_array(t, cache)
+    assert x is y and x is not None and len(cache) == 1
+    assert vp.texture_array(None, cache) is None

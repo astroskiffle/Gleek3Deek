@@ -22,10 +22,19 @@ from pt_overlay import MARK_COLS, paint_items
 from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap, sky_view
 
 
-def texture_array(tex):
+def texture_array(tex, cache=None):
     """A vtkTexture's image as an H x W x 3 uint8 array in picture order (top row first), or None."""
     if tex is None:
         return None
+    if cache is not None and id(tex) in cache:
+        return cache[id(tex)][1]
+    arr = _texture_array(tex)
+    if cache is not None:
+        cache[id(tex)] = (tex, arr)                              # keeps the texture alive so its id stays its own
+    return arr
+
+
+def _texture_array(tex):
     try:
         from vtkmodules.util import numpy_support
         img = tex.GetInput() or tex.GetInputDataObject(0, 0)
@@ -41,7 +50,7 @@ def texture_array(tex):
         return None
 
 
-def mesh_from_actor(a, respect_transparency: bool = True) -> PtMesh | None:
+def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh | None:
     """One actor as a PtMesh (geometry in the part's own coordinates, its matrix, its material), or None if it has no surface."""
     from vtkmodules.util import numpy_support
     from vtkmodules.vtkFiltersCore import vtkTriangleFilter
@@ -109,9 +118,9 @@ def mesh_from_actor(a, respect_transparency: bool = True) -> PtMesh | None:
         normals=nrm_a, uv=uv_a, vcol=vcol,
         matrix=np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)], np.float64),
         base_rgb=(float(r), float(g), float(b)) if albedo is None else (1.0, 1.0, 1.0),
-        base_tex=texture_array(albedo), rough=float(pbr[1]), metal=float(pbr[0]),
-        orm_tex=texture_array(p.GetTexture("materialTex")), normal_tex=texture_array(p.GetTexture("normalTex")),
-        emissive_tex=texture_array(em) if em is not None else None,
+        base_tex=texture_array(albedo, cache), rough=float(pbr[1]), metal=float(pbr[0]),
+        orm_tex=texture_array(p.GetTexture("materialTex"), cache), normal_tex=texture_array(p.GetTexture("normalTex"), cache),
+        emissive_tex=texture_array(em, cache) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
         opacity=op, alpha_tex=alpha, glass=glass,
         glass_closed=bool(glass and pt_core.is_closed(verts, faces)))
@@ -389,11 +398,12 @@ class PathTraceMixin:
         import pt_backend
         self._pt_free()
         meshes = []
+        tex_cache = {}                                   # parts that share a texture convert it once
         for a in self.actors:
             if not a.GetVisibility():
                 continue
             try:
-                pm = mesh_from_actor(a, bool(self.transparent))
+                pm = mesh_from_actor(a, bool(self.transparent), tex_cache)
             except Exception:
                 pm = None
             if pm is not None:

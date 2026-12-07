@@ -18,6 +18,7 @@
 
 ## Fixed
 
+- **Path-traced view builds faster for models of many parts that share a texture.** Each distinct texture is now converted and written once instead of once per part (a 40-part model with one 2048 px texture was re-encoding it 40 times).
 - **Path-traced view: textures on OBJ, PLY and other V-up models were scrambled** (the texture atlas was sampled upside down; glTF models were right). Path-traced screenshots now include the pins, measure points and size labels.
 
 - **Textures lost after a UV heatmap or test grid.** Putting the colour map and emissive map back after the heatmap or test grid failed silently (VTK only accepts them flagged sRGB at that moment), so DamagedHelmet lost its glow ("no emissive map") and its colour texture until it was reopened. They are now restored correctly, and the same fix covers undoing an AI texture change. A glow wrongly marked as rejected by the GPU while a heatmap is up is also given another try.

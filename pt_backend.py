@@ -139,9 +139,18 @@ class PathTracer:
 
     # ----- scene building
     def _png(self, arr, name, mode):
+        """A PNG file of the image, written once however many parts use the same picture (a model of many parts often
+        shares one texture; encoding it again for each part was most of the time spent building such a scene)."""
+        import hashlib
+        a = np.ascontiguousarray(arr)
+        key = (hashlib.blake2b(a.tobytes(), digest_size=16).digest(), a.shape, a.dtype.str, mode)
+        cache = self.__dict__.setdefault("_png_cache", {})
+        if key in cache:
+            return cache[key]
         p = os.path.join(self.dir, name)
         from PIL import Image
-        Image.fromarray(arr).convert(mode).save(p)
+        Image.fromarray(a).convert(mode).save(p)
+        cache[key] = p
         return p
 
     def _env(self, img, rgb):
