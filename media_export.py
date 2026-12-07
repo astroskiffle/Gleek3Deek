@@ -56,10 +56,10 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
     state = viewer.turntable_state()
     # GIF and MP4 cannot hold transparency: with the screenshots' "transparent background" option on, the sky (and the floor's soft rim)
     # would come out black, or as whatever lies under the transparent pixels. Those formats are drawn on the background as it looks now.
-    # PNG frames keep the transparency if that option is on.
+    # PNG frames keep the transparency if the dialog's own box (which starts from that option) is ticked.
     was_transparent = bool(getattr(viewer, "shot_transparent", False))
-    if was_transparent and fmt != "png":
-        viewer.shot_transparent = False
+    want_transparent = bool(opts.get("transparent", was_transparent)) and fmt == "png"
+    viewer.shot_transparent = want_transparent
     use_pt = bool(getattr(viewer, "pt_on", False)) and getattr(viewer, "_pt", None) is not None
     relight = use_pt and bool(opts.get("follow_light", True)) and bool(viewer.env.get("enabled"))
     if use_pt:
@@ -160,6 +160,11 @@ class TurntableDialog(QDialog):
         self.follow = QCheckBox("Lighting turns with the camera (like a model spinning under fixed lights)")
         self.follow.setChecked(True)
         root.addWidget(self.follow)
+        self.transparent = QCheckBox("Transparent background (PNG frames only)")
+        self.transparent.setChecked(bool(getattr(parent, "shot_transparent", False)))      # starts from the screenshots' option
+        self._transparent_choice = self.transparent.isChecked()
+        self.transparent.toggled.connect(lambda on: setattr(self, "_transparent_choice", bool(on)) if self.transparent.isEnabled() else None)
+        root.addWidget(self.transparent)
         self.info = QLabel("")
         self.info.setWordWrap(True)
         root.addWidget(self.info)
@@ -177,14 +182,19 @@ class TurntableDialog(QDialog):
         secs = self.frames.value() / float(self.fps.value())
         note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
         slow = "  Path-traced frames take longer to render than normal ones." if self.pt_spp is not None else ""
-        tr = ("  Transparent background is on for screenshots: PNG frames keep it, GIF and MP4 are drawn with the background."
-              if getattr(self.parent(), "shot_transparent", False) else "")
-        self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}{tr}")
+        png = self.fmt.currentData() == "png"
+        self.transparent.setEnabled(png)                       # GIF and MP4 cannot hold transparency: they show the background
+        self.transparent.setToolTip("" if png else "GIF and MP4 cannot hold transparency, so they are drawn with the background")
+        self.transparent.blockSignals(True)
+        self.transparent.setChecked(self._transparent_choice and png)
+        self.transparent.blockSignals(False)
+        self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}")
 
     def values(self) -> dict:
         return {"fmt": self.fmt.currentData(), "frames": self.frames.value(), "fps": self.fps.value(),
                 "long_side": self.size.value(), "clockwise": self.direction.currentIndex() == 0,
                 "follow_light": self.follow.isChecked(),
+                "transparent": self.transparent.isEnabled() and self.transparent.isChecked(),
                 "pt_spp": self.pt_spp.currentData() if self.pt_spp is not None else 0}
 
 

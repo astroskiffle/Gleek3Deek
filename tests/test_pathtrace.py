@@ -668,6 +668,41 @@ def test_turntable_draws_the_sky_for_mp4_and_gif_even_when_screenshots_are_trans
         v.close()
 
 
+@needs_qt
+def test_turntable_dialog_has_its_own_transparent_box_for_png(monkeypatch, tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import media_export
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.shot_transparent = True
+        dlg = media_export.TurntableDialog(v, "x", False)
+        assert dlg._transparent_choice                                  # starts from the screenshots' option
+        dlg.fmt.setCurrentIndex(0)                                      # GIF: cannot hold transparency
+        assert not dlg.transparent.isEnabled() and not dlg.values()["transparent"]
+        dlg.fmt.setCurrentIndex(2)                                      # PNG frames
+        assert dlg.transparent.isEnabled() and dlg.values()["transparent"]
+        dlg.transparent.setChecked(False)
+        assert not dlg.values()["transparent"]
+        dlg.fmt.setCurrentIndex(0); dlg.fmt.setCurrentIndex(2)
+        assert not dlg.transparent.isChecked()                          # the choice is remembered across formats
+        seen = []
+        orig = v.grab_image
+        v.grab_image = lambda: (seen.append(v.shot_transparent), orig())[1]
+        opts = {"frames": 8, "fps": 24, "long_side": 120, "clockwise": True, "follow_light": True, "fmt": "png"}
+        media_export.export_turntable(v, dict(opts, transparent=False), str(tmp_path / "opaque"))
+        assert seen and not any(seen) and v.shot_transparent             # opaque for this export, the screenshot option is untouched
+        seen.clear()
+        media_export.export_turntable(v, dict(opts, transparent=True), str(tmp_path / "clear"))
+        assert seen and all(seen)
+    finally:
+        v.shot_transparent = False
+        v.close()
+
+
 def test_floor_disc_is_a_big_round_sheet_with_a_soft_rim():
     a = pt_core.fade_alpha(256, 0.3)
     assert a.shape == (256, 256) and a.dtype == np.uint8
