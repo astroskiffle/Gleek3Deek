@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout, QGridLayout, QMessageBox, QPushButton,
     QSlider)
+from PySide6.QtWidgets import QDoubleSpinBox
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonDataModel import vtkImageData
@@ -708,6 +709,7 @@ class EnvironmentPanel(QWidget):
     clear_requested = Signal()
     preset_loaded = Signal(object, str, str)      # env, missing panorama name, preset name
     builtin_requested = Signal(str)
+    floor_offset_changed = Signal(float)           # the floor height offset box (this model only, not part of the saved settings)
 
     def __init__(self, parent, env: dict, pano_path: str = "", preview=None):
         super().__init__(parent)
@@ -802,6 +804,25 @@ class EnvironmentPanel(QWidget):
             self._row_labels[key] = row_label
             self._sliders[key] = (s, step, dec)
             self._labels[key] = lab
+        self.floor_off = QDoubleSpinBox()
+        self.floor_off.setDecimals(3)
+        self.floor_off.setRange(-1e6, 1e6)
+        self.floor_off.setSingleStep(0.01)
+        self.floor_off.setKeyboardTracking(False)
+        self._floor_off_tip = ("Raises (+) or lowers (-) the ground floor, grid and shadow, in the model's own units. 0 puts them on "
+                                  "the model's lowest point (or, in a pack of many parts, on the level most of them stand at). "
+                                  "Only for the model that is open: it is not saved.")
+        self.floor_off.setToolTip(self._floor_off_tip)
+        self.floor_off.valueChanged.connect(self.floor_offset_changed.emit)
+        self._floor_off_row = QHBoxLayout()
+        self._floor_off_row.addWidget(self.floor_off, 1)
+        zero = QPushButton("0")
+        zero.setFixedWidth(32)
+        zero.setToolTip("Back to the automatic height")
+        zero.clicked.connect(lambda _=False: self.floor_off.setValue(0.0))
+        self._floor_off_row.addWidget(zero)
+        self._floor_off_label = QLabel("Floor height offset")
+        form.addRow(self._floor_off_label, self._floor_off_row)
         root.addLayout(form)
 
         row = QHBoxLayout()
@@ -812,6 +833,13 @@ class EnvironmentPanel(QWidget):
         root.addLayout(row)
         root.addStretch(1)
         self.set_env(self.env, pano_path)
+
+    def set_floor_offset(self, value: float, step: float = 0.01):
+        """Show the open model's floor offset (and a step that suits its size) without sending it back."""
+        self.floor_off.blockSignals(True)
+        self.floor_off.setSingleStep(max(float(step), 1e-6))
+        self.floor_off.setValue(float(value))
+        self.floor_off.blockSignals(False)
 
     def set_env(self, env: dict, pano_path=None):
         self.env = copy.deepcopy(env)
@@ -906,6 +934,9 @@ class EnvironmentPanel(QWidget):
         self._checks["fake_ao"].setEnabled(lit)
         self._checks["fake_ao"].setToolTip("" if lit else "Needs Surface lighting (Standard or PBR)")
         fl = bool(self.env.get("floor"))
+        for w in (self.floor_off, self._floor_off_label):
+            w.setEnabled(fl)
+            w.setToolTip(self._floor_off_tip if fl else "Needs Ground floor ticked")
         for w in (self._sliders["floor_size"][0], self._labels["floor_size"], self._row_labels["floor_size"]):
             w.setEnabled(fl)
             w.setToolTip("" if fl else "Needs Ground floor ticked")

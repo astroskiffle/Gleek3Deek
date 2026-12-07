@@ -26,12 +26,13 @@ class SceneMixin:
         return bb[:, :, 0].min(0), bb[:, :, 1].max(0)
 
     def _ground_level(self):
-        """Height of the ground under the model (see viewer_helpers.ground_level): what the blob, grid and floor rest on."""
+        """Height of the ground under the model (see viewer_helpers.ground_level, plus the floor offset set in the Environment panel):
+        what the blob, grid and floor rest on."""
         vis = [a for a in self.actors if a.GetVisibility()] or self.actors
         vax = 2 if self.up_axis == "Z" else 1
         bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
         big = float((bb[:, :, 1].max(0) - bb[:, :, 0].min(0)).max())
-        return ground_level(bb[:, vax, 0], big)
+        return ground_level(bb[:, vax, 0], big) + float(getattr(self, "floor_offset", 0.0))
 
     @staticmethod
     def _user_matrix_list(a):

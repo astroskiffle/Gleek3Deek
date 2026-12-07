@@ -321,7 +321,7 @@ class PathTraceMixin:
     def _pt_signature(self):
         """What the parts of the scene depend on (the parts, the cut, the floor); a change rebuilds the scene."""
         keys = ("enabled", "skybox", "floor", "floor_size")
-        sig = [self.up_axis, tuple(str(self.env.get(k)) for k in keys),
+        sig = [self.up_axis, tuple(str(self.env.get(k)) for k in keys), round(float(getattr(self, "floor_offset", 0.0)), 6),
                (bool(getattr(self, "section_on", False)), int(getattr(self, "section_axis", 0)),
                 round(float(getattr(self, "section_pos", 0.5)), 4), bool(getattr(self, "section_flip", False))),
                ]

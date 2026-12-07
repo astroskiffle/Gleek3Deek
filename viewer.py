@@ -400,6 +400,9 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
             self.act_sharp.setChecked(False)              # (toggled keeps the Scene panel's tick box in step)
             self.sync_sharp_ui()
         self.path = path
+        self.floor_offset = 0.0                           # the Environment panel's floor height offset belongs to one model
+        if self._env_panel is not None:
+            self._env_panel.set_floor_offset(0.0)
         self.up_axis = ORIENT.get(path) if path else "Y"
         self.act_upz.blockSignals(True)
         self.act_upz.setChecked(self.up_axis == "Z")

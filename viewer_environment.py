@@ -641,8 +641,28 @@ class EnvironmentMixin:
             self._env_panel.clear_requested.connect(self.clear_panorama)
             self._env_panel.preset_loaded.connect(self.apply_environment_preset)
             self._env_panel.builtin_requested.connect(self.apply_builtin_preset)
+            self._env_panel.floor_offset_changed.connect(self.set_floor_offset)
         return self._env_panel
+
+    def _floor_step(self) -> float:
+        """A spin-box step that suits the model's size (a hundredth of a percent of its largest dimension, rounded)."""
+        try:
+            lo, hi = self._model_bounds()
+            big = float((np.asarray(hi) - np.asarray(lo)).max())
+        except Exception:
+            return 0.01
+        return float(10 ** math.floor(math.log10(max(big * 0.001, 1e-6))))
+
+    def set_floor_offset(self, value: float):
+        """The Environment panel's floor height offset: raise or lower the floor, grid and shadow for the open model."""
+        self.floor_offset = float(value)
+        if self.actors:
+            self._sync_floor()
+            self._sync_shadow()
+            self._sync_ground()
+            self.rw.Render()
 
     def open_environment_panel(self):
         self.environment_panel().set_env(self.env, self._pano_path)
+        self._env_panel.set_floor_offset(getattr(self, "floor_offset", 0.0), self._floor_step())
         self.panel_requested.emit("environment")

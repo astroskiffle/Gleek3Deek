@@ -1151,3 +1151,37 @@ def test_floor_sits_just_under_the_model_even_in_a_big_scene(monkeypatch):
         assert tracer_floor is not None
     finally:
         v.close()
+
+
+@needs_qt
+def test_floor_height_offset_moves_floor_grid_and_shadow_and_resets_per_model(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.env["enabled"] = True; v.env["floor"] = True; v.env["shadow"] = True
+        v.grid_on = True
+        v._sync_floor(); v._sync_shadow(); v._sync_ground()
+        vax = 2 if v.up_axis == "Z" else 1
+        f0, g0 = v._floor.GetBounds()[2 * vax], v._grid.GetBounds()[2 * vax]
+        v.open_environment_panel()
+        panel = v._env_panel
+        assert panel.floor_off.isEnabled() and panel.floor_off.value() == 0.0
+        panel.floor_off.setValue(0.25)                              # typing a value in the box
+        assert v.floor_offset == 0.25
+        assert v._floor.GetBounds()[2 * vax] == pytest.approx(f0 + 0.25) and v._grid.GetBounds()[2 * vax] == pytest.approx(g0 + 0.25)
+        sig = v._pt_signature()
+        v.set_floor_offset(0.5)
+        assert v._pt_signature() != sig                              # the path-traced scene is rebuilt for it
+        v.show_model([_box_actor()], "y", "")                        # another model: back to automatic
+        assert v.floor_offset == 0.0 and panel.floor_off.value() == 0.0
+        panel.floor_off.setValue(0.1)
+        assert v._env_panel.floor_off.singleStep() > 0
+        v.env["floor"] = False
+        panel.set_env(v.env, "")
+        assert not panel.floor_off.isEnabled()
+    finally:
+        v.close()
