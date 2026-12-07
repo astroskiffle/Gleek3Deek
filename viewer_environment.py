@@ -11,6 +11,7 @@ from environment import (blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN
     env_shader_code, EnvironmentPanel, floor_texture_array, frame_to_world, numpy_to_vtk_image, pano_available,
     pano_frame_matrix, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama, SKY_TEX_W,
     sun_dir_frame)
+from viewer_helpers import BLOB_DROP, FLOOR_DROP
 from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, takes_reflection_map
 from pathlib import Path
 from procedural_pano import PROC_PREFIX
@@ -274,7 +275,7 @@ class EnvironmentMixin:
         ctr = (lo + hi) / 2
         z_up = self.up_axis == "Z"
         h0, h1, vax = (0, 1, 2) if z_up else (0, 2, 1)
-        ground = lo[vax] - 0.002 * float(ext.max())
+        ground = self._ground_level() - BLOB_DROP * float(ext.max())
         r0 = 0.5 * ext[h0] * 1.15 * self.env["shadow_size"]
         r1 = 0.5 * ext[h1] * 1.15 * self.env["shadow_size"]
         sun = frame_to_world(self._sun_frame_dir(), self.up_axis)
@@ -334,7 +335,8 @@ class EnvironmentMixin:
         big = float(ext.max())
         r = 3.0 * big * float(self.env.get("floor_size", 1.0))
         c0, c1 = (lo[h0] + hi[h0]) / 2, (lo[h1] + hi[h1]) / 2
-        g = lo[vax] - 0.006 * big                        # below the grid and the shadow blob
+        self._floor_ground = self._ground_level()
+        g = self._floor_ground - FLOOR_DROP * big       # below the grid and the shadow blob
         if self._floor is None:
             self._floor_src = vtkPlaneSource()
             m = vtkPolyDataMapper()

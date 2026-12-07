@@ -1112,3 +1112,42 @@ def test_viewer_hotkeys_are_unique_and_include_the_path_trace_keys():
     keys = re.findall(r'\("([^"]+)",\s*(?:lambda|v\.|self\.)', block)
     assert len(keys) == len(set(keys)), sorted(k for k in set(keys) if keys.count(k) > 1)
     assert "F9" in keys and "N" in keys
+
+
+def test_ground_level_rests_on_where_the_parts_stand():
+    import viewer_helpers as vh
+    big = 213.0
+    pack = [0.0] * 34 + [0.01, 0.2, 0.3, 1.0, 2.0, 5.0, 9.0, 12.0, 14.0, 20.0, 25.0, 30.0, 33.0, 40.0, 41.0, 45.0, 50.0, 60.0, 70.0, -0.124, -0.494]
+    assert vh.ground_level(pack, big) == pytest.approx(-0.124)           # the one deep dip is ignored, the near one is not
+    assert vh.ground_level([0.3, 0.0, 0.0, 0.3] * 3, 4.0) == 0.0         # a car: wheels at 0, body higher: the wheels count
+    car = [0.3] * 12 + [0.0] * 3
+    assert vh.ground_level(car, 4.0) == 0.0                               # a dip of 7% of the size is real, not an outlier
+    assert vh.ground_level([-0.5, 0.0, 0.0], 100.0) == -0.5               # few parts: always the lowest point
+    assert vh.ground_level([], 1.0) == 0.0
+
+
+@needs_qt
+def test_floor_sits_just_under_the_model_even_in_a_big_scene(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    import pt_backend
+    import viewer_helpers as vh
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        acts = [_box_actor(), _box_actor()]
+        acts[1].SetPosition(200.0, 0.0, 0.0)                         # two small things 200 units apart: a big, sparse scene
+        v.show_model(acts, "x", "")
+        v.env["enabled"] = True; v.env["floor"] = True
+        v._sync_floor()
+        vax = 2 if v.up_axis == "Z" else 1
+        lo, _hi = v._model_bounds()
+        gap = float(lo[vax]) - v._floor.GetBounds()[2 * vax]
+        assert 0 < gap <= vh.FLOOR_DROP * 201 + 1e-6 and gap < 0.2          # was 0.006 * 201 = 1.2, taller than the objects
+        tracer_floor = v._pt_floor()
+        assert tracer_floor is not None
+    finally:
+        v.close()

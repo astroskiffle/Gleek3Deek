@@ -12,7 +12,7 @@ from vtkmodules.vtkFiltersSources import vtkOutlineSource, vtkPlaneSource
 from vtkmodules.vtkInteractionWidgets import vtkOrientationMarkerWidget
 from vtkmodules.vtkRenderingAnnotation import vtkAxesActor
 from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
-from viewer_helpers import BACKGROUNDS, CUSTOM_BG, ground_grid_geometry
+from viewer_helpers import BACKGROUNDS, CUSTOM_BG, ground_grid_geometry, ground_level
 
 
 class SceneMixin:
@@ -24,6 +24,14 @@ class SceneMixin:
         vis = [a for a in self.actors if a.GetVisibility()] or self.actors     # hidden parts don't count
         bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
         return bb[:, :, 0].min(0), bb[:, :, 1].max(0)
+
+    def _ground_level(self):
+        """Height of the ground under the model (see viewer_helpers.ground_level): what the blob, grid and floor rest on."""
+        vis = [a for a in self.actors if a.GetVisibility()] or self.actors
+        vax = 2 if self.up_axis == "Z" else 1
+        bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
+        big = float((bb[:, :, 1].max(0) - bb[:, :, 0].min(0)).max())
+        return ground_level(bb[:, vax, 0], big)
 
     @staticmethod
     def _user_matrix_list(a):
@@ -97,7 +105,7 @@ class SceneMixin:
             self._remove_ground()
             return
         lo, hi = self._model_bounds()
-        o, p1, p2, n, _cell = ground_grid_geometry(lo, hi, self.up_axis)
+        o, p1, p2, n, _cell = ground_grid_geometry(lo, hi, self.up_axis, self._ground_level())
         if self._grid is None:
             self._grid_src = vtkPlaneSource()
             m = vtkPolyDataMapper()

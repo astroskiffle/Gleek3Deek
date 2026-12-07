@@ -31,7 +31,32 @@ def nice_step(x: float) -> float:
     return 10 * p
 
 
-def ground_grid_geometry(lo, hi, up: str):
+# How far below the ground level the shadow blob, the grid and the floor sit, as fractions of the model's largest extent. They
+# only need to differ enough not to flicker against each other; large steps made a big scene's floor hang well under its objects.
+BLOB_DROP, GRID_DROP, FLOOR_DROP = 0.0002, 0.0004, 0.0006
+PT_FLOOR_DROP = 0.0001                  # the path tracer has no grid or blob to clear, so its floor sits almost on the ground
+
+
+def ground_level(mins, big: float) -> float:
+    """The height the ground sits at: the lowest point of the model, except in a big collection of parts (a pack of vehicles,
+    a kitbash) where a few parts dip a little below where the rest stand. Those few are ignored when most of the parts agree on one
+    level and the dip is small next to the size of the whole scene, so the objects rest on the ground and are not left hovering."""
+    m = np.sort(np.asarray(mins, float).ravel())
+    if m.size == 0:
+        return 0.0
+    low = float(m[0])
+    if m.size < 10 or big <= 0:
+        return low
+    med = float(np.median(m))
+    tol = 0.002 * big
+    dips = m < med - tol
+    near = np.abs(m - med) <= tol
+    if near.sum() >= 0.5 * m.size and 0 < dips.sum() <= 0.1 * m.size and (med - low) <= 0.01 * big:
+        return float(m[~dips][0])
+    return low
+
+
+def ground_grid_geometry(lo, hi, up: str, ground=None):
     """Grid plane under the model. Returns (origin, point1, point2, cells_per_side, cell_size).
     Lines are aligned to whole multiples of the cell size, so they line up with the world axes.
     point1 / point2 are ordered so the plane's normal points up."""
@@ -44,7 +69,7 @@ def ground_grid_geometry(lo, hi, up: str):
     half = half_cells * cell
     c0 = round(((lo[h0] + hi[h0]) / 2.0) / cell) * cell
     c1 = round(((lo[h1] + hi[h1]) / 2.0) / cell) * cell
-    level = lo[vax] - 0.004 * float(ext.max())          # a hair below the shadow blob
+    level = (lo[vax] if ground is None else ground) - GRID_DROP * float(ext.max())      # a hair below the shadow blob
     o0, o1, s = c0 - half, c1 - half, 2.0 * half
     if up == "Z":
         o, p1, p2 = (o0, o1, level), (o0 + s, o1, level), (o0, o1 + s, level)

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 
 from formats import _mapper_data
 import pt_core
+from viewer_helpers import PT_FLOOR_DROP
 from pt_core import PtMesh, ProgressiveImage
 from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap, sky_view
 
@@ -502,6 +503,12 @@ class PathTraceMixin:
             if len(pts) != 4:
                 return None
             c = pts.mean(0).astype(np.float64)
+            try:                                                    # the ray tracer has no grid or blob to clear: sit almost on the ground
+                vax = 2 if self.up_axis == "Z" else 1
+                lo_, hi_ = self._model_bounds()
+                c[vax] = float(self._floor_ground) - PT_FLOOR_DROP * float((np.asarray(hi_) - np.asarray(lo_)).max())
+            except Exception:
+                pass
             e1, e2 = (pts[1] - pts[0]).astype(np.float64), (pts[2] - pts[0]).astype(np.float64)
             half = float(np.linalg.norm(pts - c, axis=1).mean())                    # how far the normal view's floor reaches
             try:

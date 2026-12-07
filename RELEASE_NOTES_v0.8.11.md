@@ -17,3 +17,4 @@
 ## Fixed
 
 - **Textures lost after a UV heatmap or test grid.** Putting the colour map and emissive map back after the heatmap or test grid failed silently (VTK only accepts them flagged sRGB at that moment), so DamagedHelmet lost its glow ("no emissive map") and its colour texture until it was reopened. They are now restored correctly, and the same fix covers undoing an AI texture change. A glow wrongly marked as rejected by the GPU while a heatmap is up is also given another try.
+- **Ground floor, grid and shadow blob rest on the model.** They used to sit 0.6% of the model's largest dimension below its lowest point, so in a big scene (a pack of vehicles 200 m across) the floor hung more than the objects' own height under them, most visibly in the path-traced view. The gaps are now about a tenth of that, the path-traced floor sits almost exactly on the ground, and in a collection of many parts a few that dip slightly below the rest no longer pull the floor down.
