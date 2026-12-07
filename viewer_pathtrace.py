@@ -258,6 +258,8 @@ class PathTraceMixin:
             self._pt_timer.start()
             self._pt_sync_action(True)
             self.message.emit("Path-traced view on (Esc or the same menu item to leave)")
+            self._pt_env_off = None
+            self._pt_env_note()
         else:
             self.pt_on = False
             self._pt_timer.stop()
@@ -267,6 +269,15 @@ class PathTraceMixin:
             self._pt_last = None
             self._pt_sync_action(False)
             self.message.emit("Path-traced view off")
+
+    def _pt_env_note(self):
+        """Say, when the Environment panel is switched off, what lights the path-traced view instead (once per change)."""
+        off = not bool(self.env.get("enabled", True))
+        if off == getattr(self, "_pt_env_off", None):
+            return
+        self._pt_env_off = off
+        if off:
+            self.message.emit("Environment is off: the path-traced view is lit by the default sky, with no sun or floor shadows")
 
     def _pt_sync_action(self, on: bool):
         act = getattr(self, "act_pt", None)
@@ -379,6 +390,8 @@ class PathTraceMixin:
         self._pt_plan = plan
         self._pt_sig = self._pt_signature()
         self._pt_lsig = self._pt_light_signature()
+        if self.pt_on:
+            self._pt_env_note()                                  # a rebuild after the Environment panel was switched
         self._pt_prog.reset()
         return True
 
@@ -393,6 +406,7 @@ class PathTraceMixin:
         except Exception:
             return self._pt_build()                                  # the light could not be changed: start the scene afresh
         self._pt_lsig = lsig
+        self._pt_env_note()
         self._pt_prog.reset()
         self._pt_moving_until = time.monotonic() + pt_core.MOVING_SECONDS   # a quick small picture first
         return True

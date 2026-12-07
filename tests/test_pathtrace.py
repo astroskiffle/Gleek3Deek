@@ -1037,3 +1037,36 @@ def test_denoiser_switch_and_failure_notice(monkeypatch):
     finally:
         v.settings.setValue("pt_denoise", "true")
         v.close()
+
+
+@needs_qt
+def test_environment_off_is_explained_once(monkeypatch):
+    """With the Environment panel off the path-traced view says what lights it, once per change, and not when it is on."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        seen = []
+        v.message.connect(seen.append)
+        v.env["enabled"] = True
+        v.set_pathtrace(True)
+        assert not any("Environment is off" in m for m in seen)
+        v.env["enabled"] = False
+        _tick_settled(v)
+        _tick_settled(v)
+        assert sum("Environment is off" in m for m in seen) == 1
+        v.env["enabled"] = True
+        _tick_settled(v)
+        v.set_pathtrace(False)
+        seen.clear()
+        v.env["enabled"] = False
+        v.set_pathtrace(True)
+        assert seen and "Environment is off" in seen[-1]          # the last word is the note, after "view on"
+    finally:
+        v.close()
