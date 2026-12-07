@@ -10,7 +10,7 @@ import tempfile
 
 import numpy as np
 
-from pt_core import PtMesh, bsdf_dict, srgb_decode, write_obj
+from pt_core import PtMesh, bsdf_dict, srgb_decode, write_obj, write_ply
 
 _PROBE = None
 INSTALL_HINT = ("The path-traced view needs an NVIDIA RTX graphics card and the Mitsuba package. "
@@ -116,12 +116,15 @@ class PathTracer:
         return {"type": "constant", "radiance": {"type": "rgb", "value": [float(x) for x in rgb]}}
 
     def _shape(self, i, m: PtMesh):
-        obj = os.path.join(self.dir, f"part{i}.obj")
-        write_obj(obj, m)
+        coloured = m.vcol is not None and m.base_tex is None and not m.glass          # per-vertex colours travel in a PLY
+        obj = os.path.join(self.dir, f"part{i}.ply" if coloured else f"part{i}.obj")
+        (write_ply if coloured else write_obj)(obj, m)
         tex = lambda arr, name, mode, raw=False: {"type": "bitmap", "raw": raw, "filename": self._png(arr, f"{name}{i}.png", mode)}
         bsdf = bsdf_dict(m, tex)
-        d = {"type": "obj", "filename": obj, "bsdf": bsdf, "flip_tex_coords": False,      # glTF coordinates, v runs down the picture
+        d = {"type": "ply" if coloured else "obj", "filename": obj, "bsdf": bsdf,
              "to_world": self.mi.ScalarTransform4f(np.asarray(m.matrix, np.float32).tolist())}
+        if not coloured:
+            d["flip_tex_coords"] = False                                                  # glTF coordinates, v runs down the picture
         if m.emissive_tex is not None:
             d["emitter"] = {"type": "area", "radiance": {"type": "bitmap", "filename": self._png(m.emissive_tex, f"e{i}.png", "RGB")}}
         elif m.emissive_rgb is not None and max(m.emissive_rgb) > 0:

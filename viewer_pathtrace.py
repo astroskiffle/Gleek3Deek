@@ -59,6 +59,23 @@ def mesh_from_actor(a, respect_transparency: bool = True) -> PtMesh | None:
     verts = numpy_support.vtk_to_numpy(out.GetPoints().GetData()).astype(np.float32)
     nrm = out.GetPointData().GetNormals()
     uvs = out.GetPointData().GetTCoords()
+    nrm_a = None if nrm is None else numpy_support.vtk_to_numpy(nrm).astype(np.float32)
+    uv_a = None if uvs is None else numpy_support.vtk_to_numpy(uvs).astype(np.float32)
+    vcol = None
+    try:
+        if m.GetScalarVisibility() and a.GetTexture() is None and a.GetProperty().GetTexture("albedoTex") is None:
+            cell = m.GetScalarMode() == 2                                               # VTK_SCALAR_MODE_USE_CELL_DATA
+            arr = out.GetCellData().GetScalars() if cell else out.GetPointData().GetScalars()
+            if arr is not None and arr.GetDataTypeSize() == 1 and arr.GetNumberOfComponents() in (3, 4) and "char" in arr.GetDataTypeAsString().lower():
+                c = numpy_support.vtk_to_numpy(arr)[:, :3].astype(np.uint8)
+                if cell and len(c) == len(faces):                                      # a colour per face: give every face its own corners
+                    verts, nrm_a, uv_a = verts[faces.reshape(-1)], None if nrm_a is None else nrm_a[faces.reshape(-1)], None if uv_a is None else uv_a[faces.reshape(-1)]
+                    faces = np.arange(len(verts), dtype=np.int64).reshape(-1, 3)
+                    vcol = np.repeat(c, 3, axis=0)
+                elif not cell and len(c) == len(verts):
+                    vcol = c
+    except Exception:
+        vcol = None
     mat = a.GetMatrix()
     p = a.GetProperty()
     albedo = p.GetTexture("albedoTex") or a.GetTexture()
@@ -84,8 +101,7 @@ def mesh_from_actor(a, respect_transparency: bool = True) -> PtMesh | None:
     glass = bool(see and not cut and alpha is None and op < 0.99)
     return PtMesh(
         name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
-        normals=None if nrm is None else numpy_support.vtk_to_numpy(nrm).astype(np.float32),
-        uv=None if uvs is None else numpy_support.vtk_to_numpy(uvs).astype(np.float32),
+        normals=nrm_a, uv=uv_a, vcol=vcol,
         matrix=np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)], np.float64),
         base_rgb=(float(r), float(g), float(b)) if albedo is None else (1.0, 1.0, 1.0),
         base_tex=texture_array(albedo), rough=float(pbr[1]), metal=float(pbr[0]),

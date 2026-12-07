@@ -41,6 +41,7 @@ class PtMesh:
     glass: bool = False                        # see-through like glass: reflects, and light passes through it
     glass_closed: bool = False                 # a closed shell (a bottle) rather than a single sheet (a window pane)
     two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
+    vcol: np.ndarray | None = None             # N x 3 uint8: per-vertex colours (display values) used as the base colour when there is no map
 
 
 def srgb_encode(lin: np.ndarray) -> np.ndarray:
@@ -89,6 +90,34 @@ def write_obj(path: str, mesh: PtMesh):
             np.savetxt(fh, np.stack([f, f], 2).reshape(len(f), 6), fmt="f %d//%d %d//%d %d//%d")
         else:
             np.savetxt(fh, f, fmt="f %d %d %d")
+
+
+def write_ply(path: str, mesh: PtMesh):
+    """A binary PLY the renderer can read, for a part with per-vertex colours (an OBJ cannot carry them): positions, normals
+    when there are any, and the colours as linear floats (the renderer takes them as they are)."""
+    n = len(mesh.verts)
+    fields = [("x", "<f4"), ("y", "<f4"), ("z", "<f4")]
+    if mesh.normals is not None:
+        fields += [("nx", "<f4"), ("ny", "<f4"), ("nz", "<f4")]
+    fields += [("r", "<f4"), ("g", "<f4"), ("b", "<f4")]
+    vtx = np.zeros(n, dtype=fields)
+    v = np.asarray(mesh.verts, np.float32)
+    vtx["x"], vtx["y"], vtx["z"] = v[:, 0], v[:, 1], v[:, 2]
+    if mesh.normals is not None:
+        nr = np.asarray(mesh.normals, np.float32)
+        vtx["nx"], vtx["ny"], vtx["nz"] = nr[:, 0], nr[:, 1], nr[:, 2]
+    lin = srgb_decode(np.asarray(mesh.vcol, np.float32)[:, :3] / 255.0)
+    vtx["r"], vtx["g"], vtx["b"] = lin[:, 0], lin[:, 1], lin[:, 2]
+    f = np.asarray(mesh.faces, np.int32)
+    fac = np.zeros(len(f), dtype=[("n", "u1"), ("i", "<i4", (3,))])
+    fac["n"], fac["i"] = 3, f
+    head = ["ply", "format binary_little_endian 1.0", f"element vertex {n}"]
+    head += [f"property float {name}" for name, _ in fields]
+    head += [f"element face {len(f)}", "property list uchar int vertex_indices", "end_header"]
+    with open(path, "wb") as fh:
+        fh.write(("\n".join(head) + "\n").encode("ascii"))
+        fh.write(vtx.tobytes())
+        fh.write(fac.tobytes())
 
 
 class ProgressiveImage:
@@ -490,6 +519,7 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
     base = (tex(m.base_tex, "base", "RGB") if m.base_tex is not None
+            else {"type": "mesh_attribute", "name": "vertex_color"} if m.vcol is not None and not m.glass
             else {"type": "rgb", "value": [float(x) for x in srgb_decode(np.array(m.base_rgb))]})
     if m.glass:
         op = min(max(float(m.opacity), 0.0), 1.0)

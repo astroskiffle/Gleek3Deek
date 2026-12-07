@@ -772,3 +772,66 @@ def test_section_outline_segments_and_drawing():
     assert yellow.sum() > 20 and not yellow[:3].any()                              # a ring in the middle, not the edges
     behind = pt_core.camera_params((3.0, 0.5, 0.5), (-1.0, 0.5, 0.5), (0, 1, 0), 40.0, 80, 60)
     assert pt_core.draw_segments(np.zeros((60, 80, 3), np.float32), segs, behind).shape == (60, 80, 3)
+
+
+def test_vertex_colours_reach_the_renderer(tmp_path):
+    import pt_backend
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32)
+    m = PtMesh("c", v, np.array([[0, 1, 2]]), normals=np.tile([0, 0, 1.0], (3, 1)).astype(np.float32),
+               vcol=np.array([[255, 0, 0], [0, 255, 0], [0, 0, 255]], np.uint8))
+    p = tmp_path / "c.ply"
+    pt_core.write_ply(str(p), m)
+    raw = p.read_bytes()
+    head, body = raw.split(b"end_header\n", 1)
+    assert b"element vertex 3" in head and b"element face 1" in head and b"property float r" in head
+    nv = np.frombuffer(body[:3 * 9 * 4], "<f4").reshape(3, 9)                         # x y z nx ny nz r g b per vertex
+    assert np.allclose(nv[:, :3], v) and np.allclose(nv[:, 6:], np.eye(3))               # pure colours stay pure after the decode
+    assert len(body) == 3 * 9 * 4 + 13                                                    # one triangle: 1 + 3 x 4 bytes
+    b = pt_core.bsdf_dict(m, lambda *a, **k: {"type": "bitmap"})
+    assert b["base_color"] == {"type": "mesh_attribute", "name": "vertex_color"}
+    assert pt_core.bsdf_dict(PtMesh("p", v, m.faces), lambda *a, **k: None)["base_color"]["type"] == "rgb"   # no colours: the flat colour
+    tr = object.__new__(pt_backend.PathTracer)                                            # the shape description, without a GPU
+    tr.dir = str(tmp_path)
+    tr._png = lambda *a, **k: ""
+    tr.mi = type("Mi", (), {"ScalarTransform4f": staticmethod(lambda x: x)})
+    d = tr._shape(0, m)
+    assert d["type"] == "ply" and d["filename"].endswith("part0.ply") and "flip_tex_coords" not in d
+    d2 = tr._shape(1, PtMesh("p", v, m.faces))
+    assert d2["type"] == "obj" and d2["flip_tex_coords"] is False
+
+
+@needs_qt
+def test_mesh_from_actor_keeps_vertex_colours():
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    from vtkmodules.util import numpy_support as ns
+    from vtkmodules.vtkCommonDataModel import vtkPolyData
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray
+    pd = vtkPolyData()
+    pts = vtkPoints()
+    for p in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)):
+        pts.InsertNextPoint(*p)
+    pd.SetPoints(pts)
+    ca = vtkCellArray()
+    for t in ((0, 1, 2), (1, 3, 2)):
+        ca.InsertNextCell(3, t)
+    pd.SetPolys(ca)
+    col = ns.numpy_to_vtk(np.array([[255, 0, 0], [0, 255, 0], [0, 0, 255], [9, 9, 9]], np.uint8), deep=True)
+    pd.GetPointData().SetScalars(col)
+    m = vtkPolyDataMapper()
+    m.SetInputData(pd)
+    m.SetColorModeToDirectScalars()
+    m.ScalarVisibilityOn()
+    a = vtkActor()
+    a.SetMapper(m)
+    pm = viewer_mod.mesh_from_actor(a) if hasattr(viewer_mod, "mesh_from_actor") else __import__("viewer_pathtrace").mesh_from_actor(a)
+    assert pm.vcol is not None and pm.vcol.shape == (4, 3) and tuple(pm.vcol[1]) == (0, 255, 0)
+    m.ScalarVisibilityOff()
+    assert __import__("viewer_pathtrace").mesh_from_actor(a).vcol is None                # colours off: the part's own colour
+    cd = ns.numpy_to_vtk(np.array([[255, 0, 0], [0, 0, 255]], np.uint8), deep=True)
+    pd.GetPointData().SetScalars(None)
+    pd.GetCellData().SetScalars(cd)
+    m.SetScalarModeToUseCellData()
+    m.ScalarVisibilityOn()
+    pc = __import__("viewer_pathtrace").mesh_from_actor(a)                                 # a colour per face: every face gets its own corners
+    assert pc.vcol.shape == (6, 3) and len(pc.verts) == 6 and tuple(pc.vcol[3]) == (0, 0, 255)
