@@ -26,6 +26,14 @@ if not defined PY (
     exit /b 1
 )
 
+rem A build environment made from a Python that has since been uninstalled (the Microsoft Store one, say) cannot start: remake it.
+if exist ".venv-build\Scripts\python.exe" (
+    ".venv-build\Scripts\python.exe" -c "import sys" >nul 2>nul
+    if errorlevel 1 (
+        echo The build environment points to a Python that is no longer installed: making it again...
+        rmdir /s /q ".venv-build"
+    )
+)
 if not exist ".venv-build\Scripts\python.exe" (
     echo Creating build environment...
     %PY% -m venv .venv-build || goto :fail
