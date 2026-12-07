@@ -49,3 +49,42 @@ def test_turntable_and_contact_sheet_options():
     a = ap.parse_args(["m.glb", "--out", "x", "--turntable", "mp4", "--frames", "36", "--turn-size", "480", "--no-follow-light",
                        "--contact-sheet", "--cols", "5", "--cell", "256"])
     assert (a.turntable, a.frames, a.turn_size, a.no_follow_light, a.contact_sheet, a.cols, a.cell) == ("mp4", 36, 480, True, True, 5, 256)
+
+
+def _look(*extra):
+    import render_cli as rc
+    from render_look import parse_look
+    return parse_look(rc.build_parser().parse_args(["m.glb", "--out", "x", *extra]))
+
+
+def test_look_defaults_change_nothing():
+    assert _look() == {}
+
+
+def test_look_options_are_checked_and_normalised(tmp_path):
+    assert _look("--env", "golden hour")["env_preset"] == "Golden Hour"
+    assert _look("--mode", "wire") == {"mode": "wire"}
+    assert _look("--matcap", "frostedglass") == {"matcap": "Frosted Glass", "mode": "matcap"}
+    assert _look("--background", "White")["bg_index"] == 3
+    assert _look("--background", "#ff8000")["bg_color"] == pytest.approx((1.0, 128 / 255.0, 0.0))
+    assert _look("--background", "transparent") == {"transparent": True}
+    assert _look("--no-axes", "--grid", "--up", "z") == {"axes": False, "grid": True, "up": "Z"}
+    assert _look("--exposure", "1.5") == {"exposure": 1.5}
+    pano = tmp_path / "sky.hdr"
+    pano.write_bytes(b"x")
+    assert _look("--hdri", str(pano))["hdri"] == str(pano)
+    preset = tmp_path / "mine.json"
+    preset.write_text("{}")
+    assert _look("--env", str(preset))["env_file"] == str(preset)
+    r = _look("--raytrace", "--samples", "64", "--no-denoise")
+    assert r == {"raytrace": True, "samples": 64, "denoise": False}
+    assert _look("--raytrace")["samples"] == 0 and _look("--raytrace")["denoise"] is True
+
+
+@pytest.mark.parametrize("bad", [("--env", "nonsense"), ("--matcap", "nonsense"), ("--background", "notacolour"),
+                                 ("--exposure", "9"), ("--hdri", "missing.hdr"), ("--samples", "64"), ("--no-denoise",),
+                                 ("--raytrace", "--samples", "0"), ("--mode", "wire", "--matcap", "Goosh"),
+                                 ("--env", "Overcast", "--hdri", "x")])
+def test_look_mistakes_are_refused(bad):
+    with pytest.raises(ValueError):
+        _look(*bad)

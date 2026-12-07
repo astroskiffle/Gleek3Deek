@@ -697,11 +697,16 @@ python cli.py ./assets -r --all --report audit.html     # one self-contained web
 python main.py render model.glb --out renders --maps all --view iso --size 1024
 python main.py render "D:\Models" -r --out renders --maps depth,normal --sheet ortho4
 python main.py render model.glb --out renders --view iso --comfy "a red concept car, studio photo"
+python main.py render model.glb --out renders --screenshot --env "Golden Hour" --background white --raytrace --samples 256
+python main.py render model.glb --out renders --turntable mp4 --hdri studio.hdr --skybox --raytrace
+python main.py render model.glb --out renders --screenshot --mode matcap --matcap goosh --background "#202830" --no-axes
 python main.py render --help
 ```
 
 - **What to make:** `--maps depth,normal,canny,lines,parts` (or `all`), `--sheet ortho4|hybrid4` (with `--sheet-cell`, `--sheet-bg`), `--screenshot`. With none of these, depth, normal and Canny are made. Files are named `<model>_<map>.png`.
 - **Camera:** `--view front|back|left|right|top|bottom|iso`, `--fov`, `--ortho`, `--size` (long side of the maps), `--window` (render window, default 1024x768).
+- **Look (for screenshots, turntables, contact sheets and the AI screenshot map):** the same controls as the viewer. `--mode surface|wire|points|matcap|albedo|normals` and `--matcap NAME`; lighting with `--env PRESET` (Studio Soft, Overcast, Midday Sun, Golden Hour, Blue Hour, Dramatic Rim, Neutral Grey, Photo Studio) or `--env preset.json` (a preset saved from the Environment panel), or `--hdri file.hdr` (HDR, JPG or PNG, lighting fitted to it) with `--skybox` / `--no-skybox` and `--exposure STOPS`; `--background "#rrggbb"`, a name (`dark-gradient`, `mid-grey`, `light-grey`, `white`, `black`) or `transparent` (PNG output; GIF and MP4 cannot hold it); `--axes`, `--grid`, `--floor`, `--shadow` (each also as `--no-...`; floor and shadow need and turn on the lighting) and `--up Y|Z`. With none of them the view is as before. Your own viewer settings are never touched.
+- **Path tracing:** `--raytrace` makes the screenshot, turntable and contact sheet with the path tracer (NVIDIA RTX and the Mitsuba package, as for Look → Path-traced view), with `--samples N` (1 to 4096; default 256 for pictures, 128 for turntables) and `--no-denoise`. If it is not available the command stops with exit code 2 before rendering anything. The control maps and the reference sheet are not path-traced.
 - **Map details:** `--canny low|mid|high`, `--detail low|mid|high`, `--no-cutout`.
 - **AI picture:** `--comfy "prompt"` sends a map to ComfyUI and saves `<model>_ai.png`. Related options: `--comfy-url`, `--comfy-map` (comma-separated, in the order the workflow uses them; `screenshot` is allowed), `--comfy-quality fast|balanced|best`, `--comfy-size`, `--comfy-seed` (default 1, so a run can be repeated), `--comfy-strength`, `--comfy-end`, `--comfy-steps`, `--no-detail-pass`, `--comfy-negative`, `--comfy-checkpoint`, `--comfy-controlnet`. `--comfy-workflow file.json` uses your own workflow (the prompt may then be left out), and `--comfy-set-size` applies the size to it.
 - **Other:** `--max-files`, `-q` (quiet), `--force`. Exit codes: 0 done, 2 bad usage, 3 some files could not be rendered.

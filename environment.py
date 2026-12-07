@@ -242,6 +242,8 @@ def read_panorama(path: str) -> np.ndarray:
     from procedural_pano import PROC_PREFIX, is_procedural, procedural_panorama
     if is_procedural(path):                                    # a built-in preset's panorama, drawn in code
         return procedural_panorama(path[len(PROC_PREFIX):])
+    if not os.path.isfile(path):                               # (VTK's .hdr reader crashes on a missing file)
+        raise ValueError("That file does not exist.")
     ext = Path(path).suffix.lower()
     if ext == ".exr":
         raise ValueError("EXR isn't supported. Save the panorama as .hdr (Radiance) or PNG/JPG.")

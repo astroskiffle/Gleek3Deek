@@ -10,6 +10,9 @@ Gleek3Deek render mode: make images from the command line, no clicking.
     python main.py render model.glb --out renders --turntable gif --frames 72        (the camera turns once around it)
     python main.py render ./assets --out renders --contact-sheet --cols 6            (one picture with every model)
 
+    python main.py render model.glb --out renders --screenshot --env "Golden Hour" --background white --raytrace --samples 256
+    python main.py render model.glb --out renders --turntable mp4 --hdri studio.hdr --skybox --raytrace
+
 Maps are the same ones as Ctrl+F12 in the viewer (depth, normal, canny, lines); --sheet makes the Shift+F12
 reference sheet; --screenshot makes a plain screenshot. A window is opened briefly off to the side while it renders.
 
@@ -90,6 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--contact-sheet", action="store_true", help="also make one picture with every model (contact_sheet.png in --out). The view defaults to iso")
     t.add_argument("--cols", type=int, default=0, metavar="N", help="contact sheet: columns (default automatic)")
     t.add_argument("--cell", type=int, default=384, metavar="PX", help="contact sheet: size of each picture (default 384)")
+    from render_look import add_look_arguments
+    add_look_arguments(p)
     p.add_argument("--max-files", type=int, default=500, metavar="N", help="stop after this many models in a folder (default 500)")
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing except errors")
     return p
@@ -180,6 +185,18 @@ def run(argv: list) -> int:
     except ValueError as e:
         print("error: " + str(e), file=sys.stderr)
         return 2
+    from render_look import parse_look, apply_look, enable_raytrace, leave_raytrace, shot
+    try:
+        look = parse_look(args)
+    except ValueError as e:
+        print("error: " + str(e), file=sys.stderr)
+        return 2
+    if look.get("raytrace"):
+        import pt_backend
+        ok, why = pt_backend.probe()
+        if not ok:
+            print("error: --raytrace is not available: " + why, file=sys.stderr)
+            return 2
     use_comfy = args.comfy is not None or bool(args.comfy_workflow)
     if not maps and not args.sheet and not args.screenshot and not use_comfy and not args.turntable and not args.contact_sheet:
         maps = ["depth", "normal", "canny"]
@@ -274,6 +291,8 @@ def run(argv: list) -> int:
             actors = load_scene(path)
             v.show_model(actors, os.path.basename(path), path)
             pump()
+            apply_look(v, look)
+            pump()
             if args.fov is not None:
                 v.set_fov(args.fov)
             v.set_view(view)
@@ -298,7 +317,7 @@ def run(argv: list) -> int:
                 images, dims = [], None
                 for k in keys:
                     if k == "screenshot":
-                        qi = v.grab_image()
+                        qi = shot(v, look, args.size)
                         if qi is None or qi.isNull():
                             raise RuntimeError("the viewport could not be captured")
                         dims = dims or (qi.width(), qi.height())
@@ -324,16 +343,19 @@ def run(argv: list) -> int:
                 sheet, _cells = v.render_reference_sheet({"layout": args.sheet, "bg": args.sheet_bg,
                                                           "cell": args.sheet_cell, "labels": False, "single": False})
                 save(sheet, stem, "sheet")
+            if look.get("raytrace") and (args.screenshot or args.contact_sheet or args.turntable or
+                                         (comfy and "screenshot" in comfy["maps"])):
+                enable_raytrace(v, look)
             if args.screenshot:
-                shot = v.grab_image()
-                if shot is None:
+                pic = shot(v, look, args.size)
+                if pic is None:
                     raise RuntimeError("the viewport could not be captured")
-                save(shot, stem, "screenshot")
+                save(pic, stem, "screenshot")
             if args.contact_sheet:
-                shot = v.grab_image()
-                if shot is None:
+                pic = shot(v, look, args.cell * 2 if look.get("raytrace") else 0)
+                if pic is None:
                     raise RuntimeError("the viewport could not be captured")
-                sheet_items.append((os.path.basename(path), shot))
+                sheet_items.append((os.path.basename(path), pic))
             if args.turntable:
                 from media_export import export_turntable
                 dest = os.path.join(out_dir, f"{stem}_turntable" + ("" if args.turntable == "png" else "." + args.turntable))
@@ -341,12 +363,15 @@ def run(argv: list) -> int:
                     _say(args, f"  kept existing {os.path.basename(dest)} (use --force to replace)")
                 else:
                     export_turntable(v, {"fmt": args.turntable, "frames": args.frames, "fps": args.fps,
-                                         "long_side": args.turn_size, "follow_light": not args.no_follow_light}, dest,
+                                         "long_side": args.turn_size, "follow_light": not args.no_follow_light,
+                                         "pt_spp": look.get("samples") or 128, "transparent": bool(look.get("transparent"))}, dest,
                                      None if args.quiet else (lambda i, n: print(f"  turntable {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:
             failed += 1
             print(f"  failed: {e}", file=sys.stderr)
+        finally:
+            leave_raytrace(v)
     if args.contact_sheet and sheet_items:
         from media_export import contact_sheet_image
         fn = os.path.join(out_dir, "contact_sheet.png")

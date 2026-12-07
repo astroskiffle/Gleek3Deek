@@ -1249,3 +1249,35 @@ def test_floor_height_offset_moves_floor_grid_and_shadow_and_resets_per_model(mo
         assert not panel.floor_off.isEnabled()
     finally:
         v.close()
+
+
+@needs_qt
+def test_render_look_is_applied_to_the_viewer_and_the_path_tracer(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, render_look as rl
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        look = {"mode": "wire", "env_preset": "Golden Hour", "exposure": 1.0, "floor": True, "bg_index": 3, "axes": False,
+                "grid": True, "up": "Z", "raytrace": True, "samples": 8, "denoise": False}
+        rl.apply_look(v, look)
+        assert v.mode == "wire" and v.env["enabled"] and v.env["floor"] and v.env["exposure"] == 1.0
+        assert v.bg_idx == 3 and not v.axes_on and v.grid_on and v.up_axis == "Z" and not v.shot_transparent
+        rl.enable_raytrace(v, look)
+        assert v.pt_on and not v.pt_denoise and not v._pt_timer.isActive()          # rendered on request only
+        pic = rl.shot(v, look)
+        assert pic is not None and not pic.isNull() and v._pt.calls[-1][2] <= 8
+        rl.leave_raytrace(v)
+        assert not v.pt_on
+        assert rl.shot(v, {}) is not None                                          # no ray tracing: the 3D view
+        rl.apply_look(v, {"transparent": True, "mode": "matcap", "matcap": "Goosh"})
+        assert v.shot_transparent and v.mode == "matcap" and v._matcaps()[v.matcap_idx][0] == "Goosh"
+        with pytest.raises(RuntimeError):
+            rl.apply_look(v, {"hdri": "/nonexistent/sky.hdr"})
+    finally:
+        v.close()
