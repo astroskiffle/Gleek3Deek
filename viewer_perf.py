@@ -208,11 +208,19 @@ class PerfMixin:
         if getattr(self, "_gpu_logged", False):
             return
         self._gpu_logged = True
+        from formats import log_note
         try:
-            from formats import log_note
             lines = [x.strip() for x in self.rw.ReportCapabilities().splitlines()
                      if x.strip().startswith(("OpenGL vendor", "OpenGL renderer", "OpenGL version"))]
             log_note("graphics: " + "; ".join(lines))
+        except Exception:
+            pass
+        try:
+            import gpu_pref
+            note = gpu_pref.notice_once(self._perf_gpu())
+            if note:
+                log_note(note)
+                self.message.emit(note)
         except Exception:
             pass
 

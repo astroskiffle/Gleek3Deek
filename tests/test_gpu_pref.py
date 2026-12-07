@@ -59,3 +59,38 @@ def test_store_python_is_recognised(monkeypatch):
     monkeypatch.setattr(gpu_pref.os, "name", "posix")
     monkeypatch.setattr(gpu_pref, "running_exe", lambda: r"C:\WindowsApps\python.exe")
     assert not gpu_pref.is_store_python()                                                  # only Windows has this problem
+
+
+def test_startup_notice_only_for_integrated_card_with_a_dedicated_one():
+    n = gpu_pref.startup_notice("Intel(R) UHD Graphics", ["NVIDIA GeForce RTX 4060 Laptop GPU"], False)
+    assert "Intel(R) UHD Graphics" in n and "RTX 4060" in n and "high-performance graphics card" in n and "Microsoft Store" not in n
+    assert "Microsoft Store" in gpu_pref.startup_notice("Intel(R) UHD Graphics", ["NVIDIA GeForce RTX 4060"], True)
+    assert gpu_pref.startup_notice("NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2", ["NVIDIA GeForce RTX 4060"], False) == ""
+    assert gpu_pref.startup_notice("Intel(R) UHD Graphics", [], False) == ""                  # no dedicated card: nothing to switch to
+
+
+def test_dedicated_cards_come_from_the_display_adapter_list(monkeypatch):
+    m = types.ModuleType("winreg")
+    m.HKEY_LOCAL_MACHINE = "HKLM"
+    subs = {"0000": "Intel(R) UHD Graphics", "0001": "NVIDIA GeForce RTX 4060 Laptop GPU", "0002": "MuMuPlayer Virtual Display Adapter",
+            "0003": "AMD Radeon(TM) Graphics", "0004": "AMD Radeon RX 7600"}
+
+    class Key:
+        def __init__(self, name=""): self.name = name
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    m.OpenKey = lambda parent, sub: Key(sub)
+    m.EnumKey = lambda k, i: list(subs)[i] if i < len(subs) else (_ for _ in ()).throw(OSError())
+    m.QueryValueEx = lambda k, name: (subs[k.name], 1)
+    monkeypatch.setitem(sys.modules, "winreg", m)
+    assert gpu_pref.dedicated_gpu_names() == ["NVIDIA GeForce RTX 4060 Laptop GPU", "AMD Radeon RX 7600"]
+
+
+def test_notice_is_given_once_per_session(monkeypatch):
+    monkeypatch.setattr(gpu_pref.os, "name", "nt")
+    monkeypatch.setattr(gpu_pref, "_noticed", False)
+    monkeypatch.setattr(gpu_pref, "dedicated_gpu_names", lambda: ["NVIDIA GeForce RTX 4060"])
+    monkeypatch.setattr(gpu_pref, "is_store_python", lambda: False)
+    assert "Intel" in gpu_pref.notice_once("Intel(R) UHD Graphics")
+    assert gpu_pref.notice_once("Intel(R) UHD Graphics") == ""

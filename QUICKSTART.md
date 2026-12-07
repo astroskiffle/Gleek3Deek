@@ -53,7 +53,7 @@ Select two models in the gallery and press `Ctrl+K`, or press `K` while one is o
 ## When something is not right
 
 - **A model will not open:** the error box says exactly why. The most common cause is a missing helper package; see [Troubleshooting](GUIDE.md#troubleshooting).
-- **The view is slow:** if you have two graphics cards, set Gleek3Deek to use the faster one (**Look → Use the high-performance graphics card…**), and try **Look → Performance check…**. On Windows, run Gleek3Deek on Python from python.org rather than the Microsoft Store's Python: Windows often ignores the graphics-card setting for Store programs (the Performance check and the graphics-card message say so when that is the case; `use_pythonorg.bat` switches the environment over).
+- **The view is slow:** if you have two graphics cards, set Gleek3Deek to use the faster one (**Look → Use the high-performance graphics card…**), and try **Look → Performance check…**. On Windows, run Gleek3Deek on Python from python.org rather than the Microsoft Store's Python: Windows often ignores the graphics-card setting for Store programs (the Performance check and the graphics-card message say so when that is the case; `use_pythonorg.bat` switches the environment over; `run.bat` also prefers a python.org Python when it builds a new environment, and the program tells you at start-up if it is drawing on the integrated card although the computer has a dedicated one).
 - **A thumbnail looks wrong or is missing:** select the model and press `F5` to draw it again.
 - **Not sure what a key does:** the menus show most shortcuts, and the full table is in [Controls](GUIDE.md#controls).
 

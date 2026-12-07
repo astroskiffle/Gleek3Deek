@@ -23,6 +23,8 @@ if not defined PY (
     exit /b 1
 )
 
+if not exist ".venv\Scripts\python.exe" call :prefer_pythonorg
+if exist ".venv\pyvenv.cfg" findstr /i /c:"WindowsApps" ".venv\pyvenv.cfg" >nul && call :storenote
 if not exist ".venv\Scripts\python.exe" (
     echo Creating virtual environment...
     %PY% -m venv .venv || ( echo Failed to create virtual environment. & pause & exit /b 1 )
@@ -46,3 +48,24 @@ if not exist ".venv\.gleek_xatlas" (
 
 python main.py %*
 if errorlevel 1 pause
+
+goto :eof
+
+:prefer_pythonorg
+rem Windows ignores the graphics-card setting for the Microsoft Store copy of Python, so a new environment is built on a Python from python.org when there is one.
+set "PORG="
+for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do if exist "%%D\python.exe" set "PORG=%%D\python.exe"
+if defined PORG set PY="%PORG%"
+if defined PORG goto :eof
+set "PYEXE="
+for /f "delims=" %%E in ('%PY% -c "import sys;print(sys.executable)"') do set "PYEXE=%%E"
+echo %PYEXE% | find /i "WindowsApps" >nul && call :storenote
+goto :eof
+
+:storenote
+echo.
+echo Note: this environment uses the Microsoft Store copy of Python. On laptops with two graphics cards Windows often ignores
+echo the high-performance setting for it, so Gleek3Deek can end up on the slower integrated card. Install Python from
+echo https://www.python.org/downloads/ and run use_pythonorg.bat to switch.
+echo.
+goto :eof

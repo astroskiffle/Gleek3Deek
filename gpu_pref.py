@@ -84,3 +84,56 @@ def is_store_python() -> bool:
         if p and "\\windowsapps\\" in p.lower().replace("/", "\\"):
             return True
     return False
+
+
+_WEAK = ("intel", "uhd", "iris", "llvmpipe", "microsoft basic")
+_noticed = False
+
+
+def dedicated_gpu_names() -> list:
+    """Names of the dedicated graphics cards (NVIDIA, AMD Radeon RX / PRO) Windows knows of; [] elsewhere or when unreadable."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    names = []
+    base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                try:
+                    with winreg.OpenKey(k, sub) as sk:
+                        d = str(winreg.QueryValueEx(sk, "DriverDesc")[0])
+                except OSError:
+                    continue
+                low = d.lower()
+                if "nvidia" in low or "radeon rx" in low or "radeon pro" in low or "radeon(tm) rx" in low:
+                    if d not in names:
+                        names.append(d)
+    except OSError:
+        return []
+    return names
+
+
+def startup_notice(renderer: str, dedicated: list, store: bool) -> str:
+    """What to tell the person when the program draws on an integrated card although the computer has a dedicated one ('' when fine)."""
+    if not dedicated or not any(k in str(renderer).lower() for k in _WEAK):
+        return ""
+    text = (f"Gleek3Deek is drawing on {renderer.strip()} although this computer has {dedicated[0]}. "
+            "Tools \u2192 Use the high-performance graphics card\u2026 explains how to fix it.")
+    return text + (" This copy of Python comes from the Microsoft Store, which Windows often ignores for this setting." if store else "")
+
+
+def notice_once(renderer: str) -> str:
+    """startup_notice for this computer, but only the first time it is asked in a session (every window asks)."""
+    global _noticed
+    if _noticed or os.name != "nt":
+        return ""
+    _noticed = True
+    return startup_notice(renderer, dedicated_gpu_names(), is_store_python())
