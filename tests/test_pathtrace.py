@@ -1417,3 +1417,54 @@ def test_mouse_drags_over_the_path_traced_picture_reach_the_view(monkeypatch):
         assert len(seen) >= 3
     finally:
         v.close()
+
+
+@needs_qt
+def test_obj_uvs_are_turned_to_the_tracers_v_down_and_gltf_uvs_are_kept():
+    pytest.importorskip("PySide6")
+    from vtkmodules.vtkCommonCore import vtkFloatArray
+    from vtkmodules.vtkFiltersSources import vtkCubeSource
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    import formats
+    res = {}
+    for tagged in (False, True):
+        s = vtkCubeSource(); s.Update()
+        pd = s.GetOutput()
+        t = vtkFloatArray(); t.SetNumberOfComponents(2); t.SetName("tc")
+        for i in range(pd.GetNumberOfPoints()):
+            t.InsertNextTuple2(0.25, 0.1)
+        pd.GetPointData().SetTCoords(t)
+        if tagged:
+            formats.mark_uv_v_down(pd)
+        m = vtkPolyDataMapper(); m.SetInputData(pd)
+        a = vtkActor(); a.SetMapper(m)
+        import viewer_pathtrace as vp
+        res[tagged] = vp.mesh_from_actor(a).uv
+    assert np.allclose(res[False][:, 1], 0.9) and np.allclose(res[False][:, 0], 0.25)       # OBJ: V up becomes V down
+    assert np.allclose(res[True][:, 1], 0.1)                                                  # glTF: already V down
+
+
+@needs_qt
+def test_path_traced_screenshot_carries_the_pins(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, viewer_pins
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", FakeTracer)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(500, 400); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.set_pins([("n1", 1, {"part": viewer_pins.part_name(v.actors[0], 0), "index": 0, "local": [0.0, 0.0, 0.0]}, False)])
+        v.set_pathtrace(True); app.processEvents(); v.rw.Render()
+        shot = v._screenshot_image()
+        plain = v.grab_pathtraced()
+        diff = sum(1 for x in range(0, shot.width(), 2) for y in range(0, shot.height(), 2) if shot.pixel(x, y) != plain.pixel(x, y))
+        assert diff > 20
+        v.set_pins_visible(False)
+        shot = v._screenshot_image()
+        assert all(shot.pixel(x, y) == plain.pixel(x, y) for x in range(0, shot.width(), 7) for y in range(0, shot.height(), 7))
+        v.set_pins_visible(True)
+    finally:
+        v.close()

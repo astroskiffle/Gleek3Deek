@@ -14,7 +14,7 @@ from PySide6.QtCore import QEventLoop, QTimer, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel
 
-from formats import _mapper_data
+from formats import _mapper_data, uv_v_down
 import pt_core
 from viewer_helpers import PT_FLOOR_DROP
 from pt_core import PtMesh, ProgressiveImage
@@ -64,6 +64,8 @@ def mesh_from_actor(a, respect_transparency: bool = True) -> PtMesh | None:
     uvs = out.GetPointData().GetTCoords()
     nrm_a = None if nrm is None else numpy_support.vtk_to_numpy(nrm).astype(np.float32)
     uv_a = None if uvs is None else numpy_support.vtk_to_numpy(uvs).astype(np.float32)
+    if uv_a is not None and not uv_v_down(pd):
+        uv_a[:, 1] = 1.0 - uv_a[:, 1]                    # OBJ, PLY and the rest run V up; the path tracer takes glTF's V down
     vcol = None
     try:
         if m.GetScalarVisibility() and a.GetTexture() is None and a.GetProperty().GetTexture("albedoTex") is None:
@@ -657,6 +659,25 @@ class PathTraceMixin:
             out.append(("dot", {"p": (x, y), "r": 4.0, "col": col}))
             out.append(("text", {"p": (x, y - 16), "text": str(it["number"]), "fg": (1, 1, 1), "bg": col}))
         return out
+
+    def pt_annotate(self, img):
+        """A path-traced screenshot with the pins, measure points and size labels painted on, as the normal view's screenshots
+        have them (positions scale from the view to the picture)."""
+        try:
+            items = self.annotation_items()
+            if not items:
+                return img
+            k = img.width() / max(1.0, float(self.vtk_widget.width()))
+            out = img.copy()
+            p = QPainter(out)
+            try:
+                p.scale(k, k)
+                paint_items(p, items)
+            finally:
+                p.end()
+            return out
+        except Exception:
+            return img
 
     def _pt_anno_update(self):
         lab = self._pt_label

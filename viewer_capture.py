@@ -95,7 +95,7 @@ class CaptureMixin:
         if getattr(self, "pt_on", False):
             img = self.grab_pathtraced()
             if img is not None:
-                return img
+                return self.pt_annotate(img)
         return self.grab_image()
 
     def save_screenshot(self):
