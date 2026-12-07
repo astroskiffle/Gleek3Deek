@@ -397,6 +397,8 @@ class PathTraceMixin:
     def _pt_build(self) -> bool:
         import pt_backend
         self._pt_free()
+        t0 = pt_core.tlog("build: start")
+        self._pt_first_done = False
         meshes = []
         tex_cache = {}                                   # parts that share a texture convert it once
         for a in self.actors:
@@ -411,7 +413,9 @@ class PathTraceMixin:
         if not meshes:
             self.message.emit("Nothing to draw: every part is hidden")
             return False
+        t0 = pt_core.tlog(f"build: {len(meshes)} parts read", t0)
         meshes = pt_core.merge_same_material(self._pt_cut(meshes))
+        t0 = pt_core.tlog(f"build: cut and merge, {len(meshes)} mesh(es) left", t0)
         plan, img, sun = self._pt_lighting()
         self._pt_env = img
         if plan["floor"]:
@@ -421,6 +425,7 @@ class PathTraceMixin:
         try:
             self._pt_has_glass = any(m.glass for m in meshes)
             self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=(0.8, 0.8, 0.8), sun=sun)
+            pt_core.tlog("build: path tracer created", t0)
         except Exception as e:
             self.message.emit(f"The path tracer could not start: {str(e)[:160]}")
             self._pt = None
@@ -499,8 +504,14 @@ class PathTraceMixin:
             q = pt_core.PT_QUALITY[self.pt_quality]
             if now < self._pt_moving_until:                       # moving: small, noisy, denoised
                 w, h = pt_core.render_size(W, H, q["move_scale"])
+                _t = pt_core.tlog("render: quick picture") if not getattr(self, "_pt_first_done", False) else None
                 img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), q["move_spp"], int(now * 1000) & 0xFFFF)
+                if _t is not None:
+                    _t = pt_core.tlog("render: first quick picture rendered", _t)
                 self._pt_show(self._pt_den(pt_core.despeckle(img)))
+                if _t is not None:
+                    pt_core.tlog("render: denoised and shown", _t)
+                    self._pt_first_done = True
                 return
             prog = self._pt_prog
             if prog.done():

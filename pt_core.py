@@ -27,6 +27,18 @@ PT_QUALITY = {
 PT_QUALITY_DEFAULT = "best"        # what the viewport did before there was a choice
 
 
+_T0 = [None]
+
+
+def tlog(what: str, t0: float | None = None) -> float:
+    """With GLEEK_PT_TIMING=1 in the environment, print how long a step of the path tracer took (to stderr). Returns the time."""
+    import os, sys, time
+    now = time.perf_counter()
+    if os.environ.get("GLEEK_PT_TIMING"):
+        print(f"[pt-timing] {what}" + ("" if t0 is None else f": {now - t0:.2f} s"), file=sys.stderr, flush=True)
+    return now
+
+
 @dataclass
 class PtMesh:
     """One part: geometry in the part's own coordinates plus the 4x4 matrix that places it, and its material as arrays."""

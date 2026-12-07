@@ -68,9 +68,13 @@ class PathTracer:
         self._denoisers = {}
         self.denoise_ok = True
         self.denoise_error = ""                                 # why the denoiser switched itself off, if it did
+        from pt_core import tlog
+        t = tlog(f"tracer: {len(meshes)} mesh(es), {sum(len(m.verts) for m in meshes)} vertices")
         self._shapes = {f"part{i}": self._shape(i, m) for i, m in enumerate(meshes)}     # files are written once
+        t = tlog("tracer: part files and textures written", t)
         self.scene = None
         self.relight(env_image, env_rgb, sun)
+        t = tlog("tracer: scene loaded by Mitsuba", t)
         # Coverage (which pixels are model, which are sky). The path integrator reports every pixel as model while an
         # environment is lit, so a second, one-bounce pass with the emitters hidden measures it. Glowing parts count as
         # emitters there and would read as sky, and glass lets the first bounce through, so these parts get their own small
@@ -84,6 +88,7 @@ class PathTracer:
                  "env": {"type": "constant", "radiance": {"type": "rgb", "value": [0.0, 0.0, 0.0]}}}
             d.update(glow)
             self._twin = mi.load_dict(d)
+        tlog("tracer: coverage scene ready", t)
 
     def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
         """Load the scene again with new light (sky picture and sun), reusing the part files already written. A turntable
