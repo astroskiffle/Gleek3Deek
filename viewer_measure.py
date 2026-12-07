@@ -335,7 +335,7 @@ class MeasureMixin:
             r.SetLayer(1)
             r.SetInteractive(False)
             r.SetActiveCamera(self.renderer.GetActiveCamera())
-            r.AddObserver("StartEvent", lambda *_: (self._measure_resize(), self._pins_update()))   # markers keep one size on screen
+            r.AddObserver("StartEvent", lambda *_: (self._measure_resize(), self._pins_update(), self._pt_anno_update()))   # markers keep one size on screen
             self.rw.SetNumberOfLayers(max(2, self.rw.GetNumberOfLayers()))
             self.rw.AddRenderer(r)
             self._ann_ren = r

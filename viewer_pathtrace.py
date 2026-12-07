@@ -2,7 +2,8 @@
 
 While it is on, a picture from the ray tracer covers the 3D view. It is rough but quick while you orbit (the OptiX denoiser
 cleans it up) and refines on its own when you stop, up to 512 samples per pixel. The ordinary view is still running underneath,
-so orbit, pan and zoom work as always; the part highlight, measure markers and pins are hidden until you switch it off.
+so orbit, pan and zoom work as always; the part highlight is hidden until you switch it off. Measure markers, size labels and pins
+are drawn over the picture (pt_overlay).
 Esc or the same menu item returns to the normal view."""
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from formats import _mapper_data
 import pt_core
 from viewer_helpers import PT_FLOOR_DROP
 from pt_core import PtMesh, ProgressiveImage
+from pt_overlay import MARK_COLS, AnnoOverlay
 from environment import frame_to_world, hemisphere_envmap, mitsuba_envmap, sky_view
 
 
@@ -259,9 +261,12 @@ class PathTraceMixin:
                 return self._pt_sync_action(False)
             if self._pt_label is None:
                 self._pt_label = _PicLabel(self.stage, self.vtk_widget)
+            if getattr(self, "_pt_anno", None) is None:
+                self._pt_anno = AnnoOverlay(self.stage, self)
             self.pt_on = True
             self._pt_place()
             self._pt_label.show()
+            self._pt_anno.show()
             self._pt_key = None
             self._pt_timer.start()
             self._pt_sync_action(True)
@@ -273,6 +278,8 @@ class PathTraceMixin:
             self._pt_timer.stop()
             if self._pt_label is not None:
                 self._pt_label.hide()
+            if getattr(self, "_pt_anno", None) is not None:
+                self._pt_anno.hide()
             self._pt_free()
             self._pt_last = None
             self._pt_sync_action(False)
@@ -306,6 +313,9 @@ class PathTraceMixin:
         if self._pt_label is not None:
             self._pt_label.setGeometry(self.vtk_widget.geometry())
             self._pt_label.raise_()
+            if getattr(self, "_pt_anno", None) is not None:
+                self._pt_anno.setGeometry(self.vtk_widget.geometry())
+                self._pt_anno.raise_()
             self._place_hud()                       # the buttons and info stay above the picture
             for w in (getattr(self, "info_panel", None), getattr(self, "overlay", None)):
                 if w is not None and w.isVisible():
@@ -601,6 +611,49 @@ class PathTraceMixin:
         h, w = rgb.shape[:2]
         qi = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self._pt_label.setPixmap(QPixmap.fromImage(qi))
+        self._pt_anno_update()
+
+    def annotation_items(self) -> list:
+        """What the overlay over the path-traced picture draws: [(kind, data)] in view pixels, from the same state as the
+        3D view's annotation layer (note pins, the measure points, lines and distances, and the size labels)."""
+        from analysis import fmt_num, unit_scale
+        from viewer_measure import dim_labels
+        from viewer_pins import COL_DONE, COL_OPEN, COL_SELECTED
+        if not self.pt_on or not self.actors:
+            return []
+        out = []
+        pts = [np.asarray(q, float) for q in getattr(self, "_meas_pts", [])]
+        k = unit_scale(self.unit_src, self.unit_disp)
+        for i in range(len(pts) - 1):
+            a, b = self._world_to_view(pts[i]), self._world_to_view(pts[i + 1])
+            out.append(("line", {"p0": a, "p1": b, "col": (1.0, 0.85, 0.1)}))
+        for i, q in enumerate(pts):
+            out.append(("dot", {"p": self._world_to_view(q), "r": 5.0, "col": MARK_COLS[min(i, 2)]}))
+        for i in range(len(pts) - 1):
+            mx, my = self._world_to_view((pts[i] + pts[i + 1]) / 2.0)
+            d = float(np.linalg.norm(pts[i + 1] - pts[i])) * k
+            out.append(("text", {"p": (mx, my), "text": f"{fmt_num(d)} {self.unit_disp}", "fg": (1.0, 0.95, 0.4),
+                                 "bg": (0, 0, 0), "alpha": 140}))
+        if getattr(self, "show_dims", False):
+            lo, hi = self._model_bounds()
+            for _ax, text, p0, p1, col in dim_labels(lo, hi, k, self.unit_disp):
+                a, b = self._world_to_view(p0), self._world_to_view(p1)
+                out.append(("line", {"p0": a, "p1": b, "col": col}))
+                mx, my = self._world_to_view((np.asarray(p0, float) + np.asarray(p1, float)) / 2.0)
+                out.append(("text", {"p": (mx, my), "text": text, "fg": col, "bg": (0, 0, 0), "alpha": 140, "pt": 12}))
+        for it in getattr(self, "_pin_items", []):
+            if it.get("pos") is None:
+                continue
+            col = COL_SELECTED if it["id"] == self._pin_selected else (COL_DONE if it["resolved"] else COL_OPEN)
+            x, y = self._world_to_view(it["pos"])
+            out.append(("dot", {"p": (x, y), "r": 4.0, "col": col}))
+            out.append(("text", {"p": (x, y - 16), "text": str(it["number"]), "fg": (1, 1, 1), "bg": col}))
+        return out
+
+    def _pt_anno_update(self):
+        a = getattr(self, "_pt_anno", None)
+        if a is not None and self.pt_on:
+            a.update()
 
     # ----- turntable frames
     def pt_frame(self, long_side: int, spp: int, relight: bool):
