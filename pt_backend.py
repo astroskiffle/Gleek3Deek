@@ -9,7 +9,6 @@ import shutil
 import tempfile
 
 import numpy as np
-from PIL import Image
 
 from pt_core import PtMesh, bsdf_dict, srgb_decode, write_obj
 
@@ -100,6 +99,7 @@ class PathTracer:
     # ----- scene building
     def _png(self, arr, name, mode):
         p = os.path.join(self.dir, name)
+        from PIL import Image
         Image.fromarray(arr).convert(mode).save(p)
         return p
 
