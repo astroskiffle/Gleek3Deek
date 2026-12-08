@@ -1995,3 +1995,11 @@ def test_parts_with_different_tiling_are_not_merged():
     b = PtMesh("b", v, f, uv=uv, base_tex=tex, uv_xf={"base": ((30, 0, 0), (0, 30, 0), (0, 0, 1))})
     c = PtMesh("c", v, f, uv=uv, base_tex=tex, uv_xf={"base": ((5, 0, 0), (0, 5, 0), (0, 0, 1))})
     assert len(pt_core.merge_same_material([a, b, c])) == 2
+
+
+def test_cut_out_parts_are_lit_from_both_sides():
+    v, f = _cube()
+    img = np.zeros((4, 4, 3), np.uint8)
+    d = pt_core.bsdf_dict(PtMesh("fringe", v, f, base_tex=img, alpha_tex=np.full((4, 4), 255, np.uint8)), _tex)
+    assert d["type"] == "mask" and d["material"]["type"] == "twosided"
+    assert pt_core.bsdf_dict(PtMesh("solid", v, f, base_tex=img), _tex)["type"] == "principled"

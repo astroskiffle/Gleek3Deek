@@ -590,7 +590,7 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         b["metallic"] = float(m.metal)
     if m.normal_tex is not None:
         b = {"type": "normalmap", "normalmap": T(m.normal_tex, "normal", "RGB", True, "normal"), "bsdf": b}
-    if m.two_sided:
+    if m.two_sided or m.alpha_tex is not None:           # a cut-out sheet (a fringe, a leaf) is lit from both sides, as in the normal view
         b = {"type": "twosided", "bsdf": b}
     if m.alpha_tex is not None:
         b = {"type": "mask", "opacity": tex(m.alpha_tex, "alpha", "L", True), "material": b}
