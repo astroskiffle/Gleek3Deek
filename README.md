@@ -49,8 +49,15 @@ glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD,
 
 ## Download (Windows, no Python needed)
 
-Go to the **[Releases](https://github.com/astroskiffle/Gleek3Deek/releases)** page, download `Gleek3Deek.exe` and double-click it. Nothing to install.
+Go to the **[Releases](https://github.com/astroskiffle/Gleek3Deek/releases)** page, download the zip file, unzip it anywhere, and double-click `Gleek3Deek.exe`. Nothing to install.
 
+The zip contains:
+
+- `Gleek3Deek.exe`: the program. Double-click it, no console window appears.
+- `Gleek3Deekc.exe`: the same program for the command line. A terminal waits for it, so output can be redirected and the exit code read. Use it for the `render` and `audit` modes, for example `Gleek3Deekc.exe render model.glb --out renders --screenshot`. See [Render mode](GUIDE.md#render-mode-command-line).
+- `install_raytracing_exe.bat` and `exe_python.txt`: the optional path-traced view (see below).
+
+- **Optional path tracing (NVIDIA RTX card):** install Python 3.13 from python.org (not the Microsoft Store copy) and run `install_raytracing_exe.bat` from the unzipped folder. It adds the ray tracer in an `extras` folder beside the exe (a few minutes, about 150 MB). Then restart Gleek3Deek and press **F9**. Keep `extras` beside the exe; without it everything else works as before.
 - The first launch takes a few seconds longer, because the single-file exe unpacks itself to a temporary folder each time it starts.
 - The exe is not code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info → Run anyway**. Some antivirus tools also flag PyInstaller programs by mistake; you can always run from source instead.
 
