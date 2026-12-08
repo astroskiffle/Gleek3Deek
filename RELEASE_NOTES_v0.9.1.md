@@ -9,10 +9,11 @@
 - **Path-traced view: fabrics with no metallic setting are no longer metal.** A glTF fabric (sheen extension) that gives no `metallicFactor` and has no metallic map is treated as non-metal in the path tracer, where the glTF default had made the sofa's fringe a dark mirror of the room.
 - **Path-traced view: `KHR_materials_specular` strength** now scales the highlight of plain surfaces (matte fabrics were too shiny).
 - **Path-traced view: pale rim around fringes and cut-outs.** The model-versus-sky measurement ended inside a see-through strand, so the background colour (or a transparent PNG's alpha) bled into fringe edges even with a cushion behind. It now looks through to what lies behind.
+- **Path-traced view: hard lines in repeated bump maps.** A bump map tiled many times (the sofa leather repeats ten times) showed a straight seam where one copy met the next when its opposite edges did not match. Such maps are now blended so they tile without a line.
 - **Transparent path-traced screenshots** carry no colour under clear pixels.
 
 ## Known
 
 - The part highlight is not shown in the path-traced view, and turntable frames do not include pins or measure overlays.
 - The path tracer ignores a baked ambient occlusion map (it works out real occlusion), so a very dense fringe can look brighter than in the standard view.
-- Test switches, off by default: `GLEEK_PT_NO_NORMALMAPS`, `GLEEK_PT_HARD_ALPHA`, `GLEEK_PT_TIMING` (the last also lists each part's transparency details).
+- Test switches, off by default: `GLEEK_PT_NO_NORMALMAPS`, `GLEEK_PT_NO_NORMAL_TILING`, `GLEEK_PT_HARD_ALPHA`, `GLEEK_PT_TIMING` (the last also lists each part's transparency details).
