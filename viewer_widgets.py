@@ -350,6 +350,194 @@ def uv_tile_cells(lo, hi, limit: int = 16) -> list:
     return [(gx, gy) for gy in range(y0, min(y1, y0 + limit)) for gx in range(x0, min(x1, x0 + limit))]
 
 
+UV_AA_EDGES = 60000                       # above this many edges the layout is drawn without anti-aliasing
+
+
+def unique_edges(tris) -> np.ndarray:
+    """Each edge of the triangles once, as sorted vertex pairs (k, 2). Sorting one integer key is about ten times faster than
+    np.unique(axis=0) on the pairs, and gives the same rows in the same order."""
+    t = np.asarray(tris, np.int64)
+    if not len(t):
+        return np.empty((0, 2), np.int64)
+    e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    e.sort(1)
+    m = int(e.max()) + 1
+    k = np.unique(e[:, 0] * m + e[:, 1])
+    return np.stack([k // m, k % m], 1)
+
+
+def segments_in_view(uv, edges, sc: float, ox: float, oy: float, w: float, h: float, margin: float = 2.0) -> np.ndarray:
+    """Screen coordinates (x0, y0, x1, y1) of the edges whose box meets the view, (k, 4). Zoomed in on a corner of a big
+    layout, most edges lie off screen and are never handed to the painter."""
+    e = np.asarray(edges)
+    if not len(e):
+        return np.empty((0, 4))
+    uv = np.asarray(uv, np.float64)
+    a, b = uv[e[:, 0]], uv[e[:, 1]]
+    x0, y0 = ox + a[:, 0] * sc, oy - a[:, 1] * sc
+    x1, y1 = ox + b[:, 0] * sc, oy - b[:, 1] * sc
+    keep = ((np.maximum(x0, x1) >= -margin) & (np.minimum(x0, x1) <= w + margin)
+            & (np.maximum(y0, y1) >= -margin) & (np.minimum(y0, y1) <= h + margin))
+    return np.stack([x0[keep], y0[keep], x1[keep], y1[keep]], 1)
+
+
+def triangles_in_view(uv, tris, idx, sc: float, ox: float, oy: float, w: float, h: float, margin: float = 2.0) -> np.ndarray:
+    """Boolean mask over `idx` (triangle numbers): True where the triangle's box meets the view."""
+    idx = np.asarray(idx)
+    if not len(idx):
+        return np.zeros(0, bool)
+    pts = np.asarray(uv, np.float64)[np.asarray(tris)[idx]]              # (n, 3, 2)
+    x = ox + pts[..., 0] * sc
+    y = oy - pts[..., 1] * sc
+    return ((x.max(1) >= -margin) & (x.min(1) <= w + margin) & (y.max(1) >= -margin) & (y.min(1) <= h + margin))
+
+
+def render_uv_layout(s: dict):
+    """The UV layout as a QImage, from a snapshot of everything it shows. It touches no widget, so it runs on a worker thread."""
+    W, H = s["size"]
+    img = QImage(W, H, QImage.Format_ARGB32_Premultiplied)
+    img.fill(QColor(18, 21, 27))
+    p = QPainter(img)
+    sc, ox, oy = s["scale"], s["off"][0], s["off"][1]
+    lo, hi = s["bounds"]
+    parts, active, backdrop, legend = s["parts"], s["active"], s["backdrop"], s["legend"]
+    max_edges, max_fill = UVLayoutView.MAX_EDGES, UVLayoutView.MAX_FILL
+    # lines are only anti-aliased while there are few of them: a dense layout is smoother to read without it and far cheaper
+    n_edges = sum(len(pt["edges"]) for pt in parts if pt.get("edges") is not None)
+    p.setRenderHint(QPainter.Antialiasing, n_edges <= UV_AA_EDGES)
+    # texture tile and tile grid
+    x0, y0, x1, y1 = ox, oy - sc, ox + sc, oy
+    if backdrop is not None:
+        if s["tile"]:                                   # the repeats, a little dimmer than the 0..1 tile
+            p.setOpacity(0.38)
+            for gx, gy in uv_tile_cells(lo, hi):
+                if (gx, gy) != (0, 0):
+                    p.drawImage(QRectF(ox + gx * sc, oy - (gy + 1) * sc, sc, sc), backdrop)
+        p.setOpacity(0.55)
+        p.drawImage(QRectF(x0, y0, sc, sc), backdrop)
+        p.setOpacity(1.0)
+    else:
+        p.fillRect(QRectF(x0, y0, sc, sc), QColor(30, 35, 43))
+    p.setPen(QPen(QColor(60, 70, 84), 1))
+    for gx in range(int(math.floor(lo[0])), int(math.ceil(hi[0])) + 1):
+        p.drawLine(QPointF(ox + gx * sc, oy - hi[1] * sc - sc), QPointF(ox + gx * sc, oy - lo[1] * sc + sc))
+    for gy in range(int(math.floor(lo[1])), int(math.ceil(hi[1])) + 1):
+        p.drawLine(QPointF(ox + lo[0] * sc - sc, oy - gy * sc), QPointF(ox + hi[0] * sc + sc, oy - gy * sc))
+    p.setPen(QPen(QColor(120, 140, 165), 1.5))
+    p.drawRect(QRectF(x0, y0, sc, sc))
+    colors = {k: QColor(*c) for k, _l, _t, c in UV_TESTS}
+    # density / stretch heat: every triangle filled with its colour (grouped into a few shades)
+    for part in parts:
+        heat = part.get("heat")
+        if heat is None:
+            continue
+        n = len(heat)
+        idx = np.arange(n)
+        idx = idx[triangles_in_view(part["uv"], part["tris"], idx, sc, ox, oy, W, H)]       # only what is on screen
+        if len(idx) > max_fill:
+            idx = idx[np.linspace(0, len(idx) - 1, max_fill).astype(int)]
+        if not len(idx):
+            continue
+        q = (heat[idx].astype(np.int32) // 24)
+        code = q[:, 0] * 10000 + q[:, 1] * 100 + q[:, 2]
+        for c in np.unique(code):
+            sel = idx[code == c]
+            path = QPainterPath()
+            pts = part["uv"][part["tris"][sel]]
+            sx, sy = (ox + pts[..., 0] * sc).tolist(), (oy - pts[..., 1] * sc).tolist()
+            for a_x, a_y in zip(sx, sy):
+                path.moveTo(a_x[0], a_y[0])
+                path.lineTo(a_x[1], a_y[1])
+                path.lineTo(a_x[2], a_y[2])
+                path.closeSubpath()
+            rgb = heat[sel].mean(0)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]), 190))
+            p.drawPath(path)
+    # failing triangles, filled
+    for part in parts:
+        uv, tris = part["uv"], part["tris"]
+        for key in active:
+            flag = part["flags"].get(key)
+            if flag is None:
+                continue
+            idx = np.nonzero(flag)[0]
+            idx = idx[triangles_in_view(uv, tris, idx, sc, ox, oy, W, H)]
+            if len(idx) > max_fill:
+                idx = idx[np.linspace(0, len(idx) - 1, max_fill).astype(int)]
+            if not len(idx):
+                continue
+            path = QPainterPath()
+            pts = uv[tris[idx]]                                 # (n, 3, 2)
+            sx = ox + pts[..., 0] * sc
+            sy = oy - pts[..., 1] * sc
+            for a_x, a_y in zip(sx.tolist(), sy.tolist()):
+                path.moveTo(a_x[0], a_y[0])
+                path.lineTo(a_x[1], a_y[1])
+                path.lineTo(a_x[2], a_y[2])
+                path.closeSubpath()
+            col = QColor(colors[key])
+            col.setAlpha(150)
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawPath(path)
+    # all edges
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(QColor(120, 165, 215, 170), 1))
+    for part in parts:
+        e = part.get("edges")
+        if e is None:
+            e = unique_edges(part["tris"])
+        arr = segments_in_view(part["uv"], e, sc, ox, oy, W, H)              # screen coordinates of the edges that are on screen
+        if len(arr) > max_edges:
+            arr = arr[np.linspace(0, len(arr) - 1, max_edges).astype(int)]
+        p.drawLines([QLineF(x0_, y0_, x1_, y1_) for x0_, y0_, x1_, y1_ in arr.tolist()])
+    if legend and parts:
+        lg = legend
+        bw, bx, by = 150, W - 166, 24
+        grad = QLinearGradient(bx, 0, bx + bw, 0)
+        for pos, rgb in lg["stops"]:
+            grad.setColorAt(pos, QColor(*rgb))
+        p.setPen(QPen(QColor(10, 12, 16), 1))
+        p.setBrush(grad)
+        p.drawRect(QRectF(bx, by, bw, 10))
+        p.setPen(QColor(190, 198, 210))
+        p.drawText(QPointF(bx, by - 5), lg["title"])
+        for pos, text in lg["labels"]:
+            tw = p.fontMetrics().horizontalAdvance(text)
+            p.drawText(QPointF(min(max(bx + pos * bw - tw / 2, 4), W - tw - 4), by + 24), text)
+    p.setPen(QColor(150, 160, 175))
+    if not parts:
+        p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter | Qt.TextWordWrap, s["summary"] or "No UV data")
+    else:
+        p.drawText(QPointF(10, 16), s["title"])
+        p.drawText(QPointF(10, H - 8), s["summary"])
+    p.end()
+    return img
+
+
+class _UvRenderSignals(QObject):
+    done = Signal(int, object, float, object)             # generation, QImage or None, scale and offset it was drawn for
+
+
+class _UvRenderTask(QRunnable):
+    """Draws one snapshot of the UV layout off the GUI thread."""
+
+    def __init__(self, gen: int, snap: dict, signals: _UvRenderSignals):
+        super().__init__()
+        self.gen, self.snap, self.signals = gen, snap, signals
+
+    def run(self):
+        try:
+            img = render_uv_layout(self.snap)
+        except Exception:
+            img = None
+        try:
+            self.signals.done.emit(self.gen, img, float(self.snap["scale"]), list(self.snap["off"]))
+        except RuntimeError:
+            pass                                          # the view was closed meanwhile
+
+
 class UVLayoutView(QWidget):
     """The UV layout beside the 3D view: island edges over an optional texture, failing triangles filled.
     Wheel = zoom, drag = pan, double-click = fit. The drawing is cached and only redrawn after the view stops
@@ -375,6 +563,12 @@ class UVLayoutView(QWidget):
         self._base = (self.scale, (self.off[0], self.off[1]))
         self._fit_pending = True
         self.tight = False
+        self._gen = 0                         # drawing requests made so far; only the newest picture is shown
+        self._busy = False                    # a worker is drawing
+        self._again = False                   # another request came in meanwhile
+        self._sync = False                    # drawing on the worker failed: draw on the GUI thread
+        self._sig = _UvRenderSignals()
+        self._sig.done.connect(self._on_rendered)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._redraw)
@@ -453,126 +647,46 @@ class UVLayoutView(QWidget):
         self.fit()
 
     # ----- drawing
+    def _snapshot(self) -> dict:
+        return {"size": (self.width(), self.height()), "scale": self.scale, "off": list(self.off), "bounds": self._bounds(),
+                "parts": self.parts, "active": list(self.active), "backdrop": self.backdrop, "tile": self.tile_backdrop,
+                "legend": self.legend, "title": self.title, "summary": self.summary}
+
     def _redraw(self):
+        """Ask for a fresh drawing of the layout. It is made on a worker thread so the window keeps moving; the picture
+        already on screen is stretched in the meantime, and a request made while one is running is answered once it ends."""
         if self.width() < 4 or self.height() < 4:
             return
-        pm = QPixmap(self.size())
-        pm.fill(QColor(18, 21, 27))
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        sc, ox, oy = self.scale, self.off[0], self.off[1]
-        lo, hi = self._bounds()
-        # texture tile and tile grid
-        x0, y0, x1, y1 = ox, oy - sc, ox + sc, oy
-        if self.backdrop is not None:
-            if self.tile_backdrop:                                   # the repeats, a little dimmer than the 0..1 tile
-                p.setOpacity(0.38)
-                for gx, gy in uv_tile_cells(lo, hi):
-                    if (gx, gy) != (0, 0):
-                        p.drawImage(QRectF(ox + gx * sc, oy - (gy + 1) * sc, sc, sc), self.backdrop)
-            p.setOpacity(0.55)
-            p.drawImage(QRectF(x0, y0, sc, sc), self.backdrop)
-            p.setOpacity(1.0)
-        else:
-            p.fillRect(QRectF(x0, y0, sc, sc), QColor(30, 35, 43))
-        p.setPen(QPen(QColor(60, 70, 84), 1))
-        for gx in range(int(math.floor(lo[0])), int(math.ceil(hi[0])) + 1):
-            p.drawLine(QPointF(ox + gx * sc, oy - hi[1] * sc - sc), QPointF(ox + gx * sc, oy - lo[1] * sc + sc))
-        for gy in range(int(math.floor(lo[1])), int(math.ceil(hi[1])) + 1):
-            p.drawLine(QPointF(ox + lo[0] * sc - sc, oy - gy * sc), QPointF(ox + hi[0] * sc + sc, oy - gy * sc))
-        p.setPen(QPen(QColor(120, 140, 165), 1.5))
-        p.drawRect(QRectF(x0, y0, sc, sc))
-        colors = {k: QColor(*c) for k, _l, _t, c in UV_TESTS}
-        # density / stretch heat: every triangle filled with its colour (grouped into a few shades)
-        for part in self.parts:
-            heat = part.get("heat")
-            if heat is None:
-                continue
-            n = len(heat)
-            idx = np.arange(n)
-            if n > self.MAX_FILL:
-                idx = idx[np.linspace(0, n - 1, self.MAX_FILL).astype(int)]
-            q = (heat[idx].astype(np.int32) // 24)
-            code = q[:, 0] * 10000 + q[:, 1] * 100 + q[:, 2]
-            for c in np.unique(code):
-                sel = idx[code == c]
-                path = QPainterPath()
-                pts = part["uv"][part["tris"][sel]]
-                sx, sy = (ox + pts[..., 0] * sc).tolist(), (oy - pts[..., 1] * sc).tolist()
-                for a_x, a_y in zip(sx, sy):
-                    path.moveTo(a_x[0], a_y[0])
-                    path.lineTo(a_x[1], a_y[1])
-                    path.lineTo(a_x[2], a_y[2])
-                    path.closeSubpath()
-                rgb = heat[sel].mean(0)
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]), 190))
-                p.drawPath(path)
-        # failing triangles, filled
-        for part in self.parts:
-            uv, tris = part["uv"], part["tris"]
-            for key in self.active:
-                flag = part["flags"].get(key)
-                if flag is None:
-                    continue
-                idx = np.nonzero(flag)[0]
-                if len(idx) > self.MAX_FILL:
-                    idx = idx[np.linspace(0, len(idx) - 1, self.MAX_FILL).astype(int)]
-                if not len(idx):
-                    continue
-                path = QPainterPath()
-                pts = uv[tris[idx]]                                 # (n, 3, 2)
-                sx = ox + pts[..., 0] * sc
-                sy = oy - pts[..., 1] * sc
-                for a_x, a_y in zip(sx.tolist(), sy.tolist()):
-                    path.moveTo(a_x[0], a_y[0])
-                    path.lineTo(a_x[1], a_y[1])
-                    path.lineTo(a_x[2], a_y[2])
-                    path.closeSubpath()
-                col = QColor(colors[key])
-                col.setAlpha(150)
-                p.setPen(Qt.NoPen)
-                p.setBrush(col)
-                p.drawPath(path)
-        # all edges
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(120, 165, 215, 170), 1))
-        for part in self.parts:
-            e = part.get("edges")
-            if e is None:
-                t = part["tris"]
-                e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
-                e.sort(1)
-                e = np.unique(e, axis=0)
-                part["edges"] = e
-            if len(e) > self.MAX_EDGES:
-                e = e[np.linspace(0, len(e) - 1, self.MAX_EDGES).astype(int)]
-            a, b = part["uv"][e[:, 0]], part["uv"][e[:, 1]]
-            arr = np.stack([ox + a[:, 0] * sc, oy - a[:, 1] * sc, ox + b[:, 0] * sc, oy - b[:, 1] * sc], 1)
-            p.drawLines([QLineF(x0_, y0_, x1_, y1_) for x0_, y0_, x1_, y1_ in arr.tolist()])
-        if self.legend and self.parts:
-            lg = self.legend
-            bw, bx, by = 150, self.width() - 166, 24
-            grad = QLinearGradient(bx, 0, bx + bw, 0)
-            for pos, rgb in lg["stops"]:
-                grad.setColorAt(pos, QColor(*rgb))
-            p.setPen(QPen(QColor(10, 12, 16), 1))
-            p.setBrush(grad)
-            p.drawRect(QRectF(bx, by, bw, 10))
-            p.setPen(QColor(190, 198, 210))
-            p.drawText(QPointF(bx, by - 5), lg["title"])
-            for pos, text in lg["labels"]:
-                tw = p.fontMetrics().horizontalAdvance(text)
-                p.drawText(QPointF(min(max(bx + pos * bw - tw / 2, 4), self.width() - tw - 4), by + 24), text)
-        p.setPen(QColor(150, 160, 175))
-        if not self.parts:
-            p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self.summary or "No UV data")
-        else:
-            p.drawText(QPointF(10, 16), self.title)
-            p.drawText(QPointF(10, self.height() - 8), self.summary)
-        p.end()
-        self._pm = pm
-        self._base = (self.scale, (self.off[0], self.off[1]))
+        self._gen += 1
+        if self._sync:                                           # the worker failed once: draw here instead
+            try:
+                img = render_uv_layout(self._snapshot())
+            except Exception:
+                return
+            self._show(img, self.scale, list(self.off))
+            return
+        if self._busy:
+            self._again = True
+            return
+        self._busy = True
+        QThreadPool.globalInstance().start(_UvRenderTask(self._gen, self._snapshot(), self._sig))
+
+    def _on_rendered(self, gen: int, img, scale: float, off):
+        self._busy = False
+        if img is None:
+            self._sync = True                                    # not drawn: do it on this thread from now on
+            self._again = False
+            self._redraw()
+            return
+        if gen == self._gen:
+            self._show(img, scale, off)
+        if self._again or gen != self._gen:
+            self._again = False
+            self._redraw()
+
+    def _show(self, img, scale: float, off):
+        self._pm = QPixmap.fromImage(img)
+        self._base = (scale, (off[0], off[1]))
         self.update()
 
     def paintEvent(self, e):

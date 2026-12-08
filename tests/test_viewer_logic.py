@@ -1064,3 +1064,35 @@ def test_real_xatlas_progress_replaces_the_time_guess():
         assert v.uvgen_timing()[1] == 600.0 and "rough guess" in v.uvgen_note()
     finally:
         uvgen.reset_progress()
+
+
+# ---------- the UV view: edges once, and only what is on screen --------------------------------------------------
+def test_unique_edges_equals_the_pairwise_unique_and_handles_nothing():
+    from viewer_widgets import unique_edges
+    rng = np.random.default_rng(3)
+    tris = rng.integers(0, 40, (500, 3))
+    tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
+    e.sort(1)
+    assert np.array_equal(unique_edges(tris), np.unique(e, axis=0))
+    assert unique_edges(np.empty((0, 3), np.int64)).shape == (0, 2)
+
+
+def test_segments_and_triangles_in_view_drop_what_is_off_screen():
+    from viewer_widgets import segments_in_view, triangles_in_view
+    uv = np.array([[0.1, 0.1], [0.2, 0.1], [0.2, 0.2], [5.0, 5.0], [5.1, 5.0], [5.1, 5.1]])
+    tris = np.array([[0, 1, 2], [3, 4, 5]])
+    edges = np.array([[0, 1], [1, 2], [3, 4]])
+    seg = segments_in_view(uv, edges, 100.0, 0.0, 100.0, 200.0, 100.0)       # a 200 x 100 view, v up from y = 100
+    assert len(seg) == 2 and np.allclose(seg[0], [10.0, 90.0, 20.0, 90.0])
+    assert triangles_in_view(uv, tris, np.array([0, 1]), 100.0, 0.0, 100.0, 200.0, 100.0).tolist() == [True, False]
+    assert len(segments_in_view(uv, np.empty((0, 2), np.int64), 1, 0, 0, 10, 10)) == 0
+    assert len(triangles_in_view(uv, tris, np.array([], int), 1, 0, 0, 10, 10)) == 0
+
+
+@needs_stubs
+def test_the_uv_edge_list_is_kept_with_the_part_data():
+    v = make_viewer("Y")
+    v._uv_data = [{"tris": np.array([[0, 1, 2], [2, 1, 3]])}]
+    first = v._uv_edges(0)
+    assert len(first) == 5 and v._uv_edges(0) is first

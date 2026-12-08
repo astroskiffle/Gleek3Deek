@@ -11,7 +11,7 @@ from panels import _rgb_to_qimage
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonDataModel import vtkPolyData
 from vtkmodules.vtkRenderingCore import vtkActor, vtkCellPicker, vtkPolyDataMapper
-from viewer_widgets import AnalysisTask
+from viewer_widgets import AnalysisTask, unique_edges
 
 
 # textures that live in the material (VTK's PBR names); the heatmap takes them off while it shows
@@ -248,13 +248,22 @@ class UvMixin:
             pass
         self.uv_changed.emit()
 
+    def _uv_edges(self, i: int):
+        """The unique edges of part i, worked out once and kept with its UV data (the layout is rebuilt on every
+        change of heat map or selection, and the edge list took seconds on a big mesh)."""
+        d = self._uv_data[i]
+        e = d.get("edges")
+        if e is None:
+            e = d["edges"] = unique_edges(d["tris"])
+        return e
+
     def _uv_update_layout(self):
         if not self.uv_on:
             return
         idx = self._uv_selected()
         names = [getattr(self.actors[i], "_name", "") or f"Part {i + 1}" for i in idx]
         idx = [i for i in idx if self._uv_data[i] is not None]        # a part without UVs has nothing to draw
-        parts = [{"uv": self._uv_data[i]["uv"], "tris": self._uv_data[i]["tris"],
+        parts = [{"uv": self._uv_data[i]["uv"], "tris": self._uv_data[i]["tris"], "edges": self._uv_edges(i),
                   "flags": self._uv_data[i]["flags"], "heat": self._uv_heat_colors(i)} for i in idx]
         sel = self._uv_chosen()
         if not names:                                                  # picked parts before the UV tests were run
