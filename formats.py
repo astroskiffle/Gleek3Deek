@@ -2840,8 +2840,7 @@ def _import_actors(path: str, ext: str) -> list:
                 a._path = prim.get("path")                # the node names above this part (the Parts tree)
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
                 a._specular = prim.get("specular", 1.0)                         # KHR_materials_specular strength (the path tracer scales its highlights by it)
-                if prim.get("unmetal") and getattr(a, "_pbr", None):
-                    a._pbr = (0.0, a._pbr[1])                                   # see _fabric_without_metal
+                a._pt_unmetal = bool(prim.get("unmetal"))                       # see _fabric_without_metal (only the path tracer acts on it)
                 a._alpha_mode = prim.get("alpha_mode")                          # OPAQUE, MASK or BLEND
                 a._uv_xf = prim.get("uv_xf")                                    # see uv_transforms (the path tracer uses it)
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:

@@ -138,6 +138,8 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
     albedo = p.GetTexture("albedoTex") or a.GetTexture()
     r, g, b = p.GetColor()
     pbr = getattr(a, "_pbr", None) or (0.0, 0.5)
+    if getattr(a, "_pt_unmetal", False):
+        pbr = (0.0, pbr[1])
     flat = getattr(a, "_emis_flat", None)
     em = p.GetTexture("emissiveTex")
     # see-through parts: the material's own transparency (the app starts a part solid when 'Respect transparency' is off)
