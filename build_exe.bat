@@ -98,6 +98,9 @@ rmdir /s /q "%KEEPD%"
 :extras_done
 echo.
 if defined GLEEK_ONEDIR ( echo Done: dist\Gleek3Deek\Gleek3Deek.exe ) else ( echo Done: dist\Gleek3Deek.exe )
+if "%GLEEK_NO_CONSOLE_EXE%"=="1" goto :noconsole
+echo For the command line use Gleek3Deekc.exe ^(same folder^): it waits in the terminal and can be redirected.
+:noconsole
 pause
 exit /b 0
 

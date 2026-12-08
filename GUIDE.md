@@ -697,6 +697,8 @@ python cli.py ./assets -r --all --report audit.html     # one self-contained web
 
 `python main.py render model.glb --out renders` makes control maps, a reference sheet, screenshots and AI pictures without using the interface. It opens the 3D view briefly, so it needs a display and a graphics card; unlike the audit mode above it writes images. It never changes or deletes a model. Images go to `--out` (created if needed) and an existing image is never replaced unless you add `--force`. Your viewer settings are not touched. Give one model or a folder (`-r` includes sub-folders).
 
+**The packaged program has two exes.** `Gleek3Deek.exe` is the windowed program: double-click it, no console window appears. A Windows terminal does not wait for a windowed program, so from the command line its prompt comes back at once, its text can arrive late, and `>`, `|` and the exit code do not work. For the command line use **`Gleek3Deekc.exe`** (the *c* is for console) in the same folder: it runs the same code, waits in the terminal, can be redirected (`Gleek3Deekc.exe render model.glb --out renders > log.txt`), gives the exit code in `%ERRORLEVEL%` and stops on Ctrl+C (for `--watch`). Everything below works the same with it in place of `python main.py`. `build_exe.bat` makes both; set `GLEEK_NO_CONSOLE_EXE=1` first to build only the windowed one (in the single-file build each exe carries the whole program, so the pair takes twice the disk space).
+
 ```
 python main.py render model.glb --out renders --maps all --view iso --size 1024
 python main.py render "D:\Models" -r --out renders --maps depth,normal --sheet ortho4

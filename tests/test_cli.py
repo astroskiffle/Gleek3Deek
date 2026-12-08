@@ -126,3 +126,13 @@ def test_verbose_goes_to_the_error_stream_and_leaves_the_result_alone(folder):
     assert "[verbose] Gleek3Deek" in err and "a.glb: ok" in err and "graphics log" in err
     code, out2, err2 = go([str(folder / "a.glb"), "--json"])
     assert "[verbose]" not in err2 and json.loads(out2) == json.loads(out)
+
+
+def test_build_recipe_makes_a_console_exe_beside_the_windowed_one():
+    import os
+    spec = open(os.path.join(os.path.dirname(__file__), "..", "gleek3deek.spec"), encoding="utf-8").read()
+    compile(spec.replace("\r", ""), "gleek3deek.spec", "exec")                  # still valid Python
+    assert 'name="Gleek3Deekc"' in spec and "console=True" in spec and 'name="Gleek3Deek",' in spec
+    assert "GLEEK_NO_CONSOLE_EXE" in spec
+    bat = open(os.path.join(os.path.dirname(__file__), "..", "build_exe.bat"), "rb").read()
+    assert b"Gleek3Deekc.exe" in bat and bat.count(b"\n") == bat.count(b"\r\n")  # Windows line endings throughout

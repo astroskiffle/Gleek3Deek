@@ -43,10 +43,22 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# Two programs from the same code: Gleek3Deek.exe (windowed: double-click, no console) and Gleek3Deekc.exe (console: for the
+# command line, so a terminal waits for it, output can be redirected and the exit code can be read). Set GLEEK_NO_CONSOLE_EXE=1
+# to build only the windowed one (the single-file build then needs half the disk space).
+want_console = os.environ.get("GLEEK_NO_CONSOLE_EXE") != "1"
+
 if onedir:
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Gleek3Deek",
               console=False, upx=False, icon=icon)
-    coll = COLLECT(exe, a.binaries, a.datas, name="Gleek3Deek", upx=False)
+    exes = [exe]
+    if want_console:
+        exes.append(EXE(pyz, a.scripts, [], exclude_binaries=True, name="Gleek3Deekc",
+                        console=True, upx=False, icon=icon))
+    coll = COLLECT(*exes, a.binaries, a.datas, name="Gleek3Deek", upx=False)
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="Gleek3Deek",
               console=False, upx=False, icon=icon)
+    if want_console:
+        exe_c = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="Gleek3Deekc",
+                    console=True, upx=False, icon=icon)
