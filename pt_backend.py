@@ -217,7 +217,14 @@ class PathTracer:
         coloured = m.vcol is not None and m.base_tex is None and not m.glass          # per-vertex colours travel in a PLY
         obj = os.path.join(self.dir, f"part{i}.ply" if coloured else f"part{i}.obj")
         (write_ply if coloured else write_obj)(obj, m)
-        tex = lambda arr, name, mode, raw=False: {"type": "bitmap", "raw": raw, "filename": self._png(arr, f"{name}{i}.png", mode)}
+        def tex(arr, name, mode, raw=False, xf=None):
+            d = {"type": "bitmap", "raw": raw, "filename": self._png(arr, f"{name}{i}.png", mode)}
+            if xf is not None:                                                            # KHR_texture_transform: tiling, offset, rotation
+                try:
+                    d["to_uv"] = self.mi.ScalarTransform3f([[float(x) for x in row] for row in xf])
+                except Exception:
+                    pass                                                                  # an older Mitsuba: the plain coordinates
+            return d
         bsdf = bsdf_dict(m, tex)
         d = {"type": "ply" if coloured else "obj", "filename": obj, "bsdf": bsdf,
              "to_world": self.mi.ScalarTransform4f(np.asarray(m.matrix, np.float32).tolist())}

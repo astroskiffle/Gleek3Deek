@@ -412,8 +412,11 @@ def test_closed_shell_versus_single_sheet():
     assert pt_core.is_closed(split, np.stack([np.arange(n), np.arange(n) + n, np.arange(n) + 2 * n], 1))
 
 
-def _tex(arr, name, mode, raw=False):
-    return {"type": "bitmap", "name": name, "raw": raw}
+def _tex(arr, name, mode, raw=False, xf=None):
+    d = {"type": "bitmap", "name": name, "raw": raw}
+    if xf is not None:
+        d["xf"] = xf
+    return d
 
 
 def test_material_descriptions_for_glass_cutouts_and_plain_parts():
@@ -1950,3 +1953,45 @@ def test_clear_pixels_of_a_transparent_shot_carry_no_colour():
     out = pt_core.clear_under_transparent(disp, a)
     assert (out[0, 0] == 0).all() and (out[0, 1] == 0).all() and (out[1, 1] == 0).all()
     assert np.allclose(out[0, 2], 0.4) and np.allclose(out[1, 0], 0.4) and np.allclose(out[1, 2], 0.4)
+
+
+def test_texture_transform_matrices_from_a_gltf_material():
+    import formats
+    mat = {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"scale": [5, 6], "offset": [0.25, 0]}}},
+                                    "metallicRoughnessTexture": {"index": 2}},
+           "normalTexture": {"index": 1, "extensions": {"KHR_texture_transform": {"scale": [5, 6]}}}}
+    xf = formats.uv_transforms(mat)
+    assert set(xf) == {"base", "normal"}                      # the packed map has none
+    assert xf["base"] == ((5.0, 0.0, 0.25), (0.0, 6.0, 0.0), (0.0, 0.0, 1.0))
+    assert formats.uv_transforms({"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}) is None
+    assert formats.uv_transforms({}) is None
+
+
+def test_primitives_with_different_tiling_are_told_apart_by_face_count():
+    import formats
+    mk = lambda name, k, faces: {"color": (1.0, 1.0, 1.0), "emissive": None, "occlusion": (2, 1.0), "alpha_mode": "OPAQUE",
+                                 "faces": faces, "path": (name,), "uv_xf": {"base": ((k, 0, 0), (0, k, 0), (0, 0, 1))}}
+    prims = [mk("Paisley", 5.0, 100), mk("Striped", 30.0, 50), mk("Brown", 10.0, 80)]
+    assert formats.match_primitive((1, 1, 1), prims, 0, 50)["path"] == ("Striped",)
+    assert formats.match_primitive((1, 1, 1), prims, 0, 80)["path"] == ("Brown",)
+
+
+def test_material_description_passes_each_maps_own_transform():
+    v, f = _cube()
+    img = np.zeros((4, 4, 3), np.uint8)
+    xf = ((5, 0, 0), (0, 6, 0), (0, 0, 1))
+    d = pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img, uv_xf={"base": xf}), _tex)
+    assert d["base_color"]["xf"] == xf
+    d = pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img, normal_tex=img, uv_xf={"normal": xf}), _tex)
+    assert d["type"] == "normalmap" and d["normalmap"]["xf"] == xf and "xf" not in d["bsdf"]["base_color"]
+    assert "xf" not in pt_core.bsdf_dict(PtMesh("b", v, f, base_tex=img), _tex)["base_color"]
+
+
+def test_parts_with_different_tiling_are_not_merged():
+    v, f = _cube()
+    tex = np.zeros((4, 4, 3), np.uint8)
+    uv = np.zeros((len(v), 2), np.float32)
+    a = PtMesh("a", v, f, uv=uv, base_tex=tex, uv_xf={"base": ((5, 0, 0), (0, 5, 0), (0, 0, 1))})
+    b = PtMesh("b", v, f, uv=uv, base_tex=tex, uv_xf={"base": ((30, 0, 0), (0, 30, 0), (0, 0, 1))})
+    c = PtMesh("c", v, f, uv=uv, base_tex=tex, uv_xf={"base": ((5, 0, 0), (0, 5, 0), (0, 0, 1))})
+    assert len(pt_core.merge_same_material([a, b, c])) == 2

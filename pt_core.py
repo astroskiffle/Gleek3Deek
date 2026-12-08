@@ -71,6 +71,7 @@ class PtMesh:
     glass: bool = False                        # see-through like glass: reflects, and light passes through it
     glass_closed: bool = False                 # a closed shell (a bottle) rather than a single sheet (a window pane)
     two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
+    uv_xf: dict | None = None                  # per-map 3x3 texture-coordinate transforms {'base','normal','mr','emissive'} (glTF KHR_texture_transform)
     vcol: np.ndarray | None = None             # N x 3 uint8: per-vertex colours (display values) used as the base colour when there is no map
 
 
@@ -556,7 +557,12 @@ def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
 def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
-    base = (tex(m.base_tex, "base", "RGB") if m.base_tex is not None
+    xf = m.uv_xf or {}
+
+    def T(arr, name, mode, raw=False, k=None):
+        """tex() with the map's own texture-coordinate transform when it has one."""
+        return tex(arr, name, mode, raw, xf=xf[k]) if k in xf else tex(arr, name, mode, raw)
+    base = (T(m.base_tex, "base", "RGB", False, "base") if m.base_tex is not None
             else {"type": "mesh_attribute", "name": "vertex_color"} if m.vcol is not None and not m.glass
             else {"type": "rgb", "value": [float(x) for x in srgb_decode(np.array(m.base_rgb))]})
     if m.glass:
@@ -572,18 +578,18 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         else:
             b = {"type": "dielectric", "int_ior": 1.5, "specular_transmittance": {"type": "rgb", "value": tint}}
         if m.normal_tex is not None:
-            b = {"type": "normalmap", "normalmap": tex(m.normal_tex, "normal", "RGB", True), "bsdf": b}
+            b = {"type": "normalmap", "normalmap": T(m.normal_tex, "normal", "RGB", True, "normal"), "bsdf": b}
         return b
     b = {"type": "principled", "base_color": base}
     if m.orm_tex is not None:
         a = np.asarray(m.orm_tex)
-        b["roughness"] = tex(a[..., 1], "rough", "L", True)
-        b["metallic"] = tex(a[..., 2], "metal", "L", True)
+        b["roughness"] = T(a[..., 1], "rough", "L", True, "mr")
+        b["metallic"] = T(a[..., 2], "metal", "L", True, "mr")
     else:
         b["roughness"] = float(m.rough)
         b["metallic"] = float(m.metal)
     if m.normal_tex is not None:
-        b = {"type": "normalmap", "normalmap": tex(m.normal_tex, "normal", "RGB", True), "bsdf": b}
+        b = {"type": "normalmap", "normalmap": T(m.normal_tex, "normal", "RGB", True, "normal"), "bsdf": b}
     if m.two_sided:
         b = {"type": "twosided", "bsdf": b}
     if m.alpha_tex is not None:
@@ -618,7 +624,7 @@ def merge_same_material(meshes: list) -> list:
             continue
         key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
                tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
-               m.normals is not None, m.uv is not None)
+               m.normals is not None, m.uv is not None, repr(m.uv_xf))
         if key not in groups:
             groups[key] = []
             order.append(("grp", key))

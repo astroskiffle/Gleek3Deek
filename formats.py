@@ -2607,6 +2607,25 @@ def _uv_matrix(info):
     return m
 
 
+def uv_transforms(material: dict) -> dict | None:
+    """The KHR_texture_transform of each map of a glTF material, as 3x3 matrices (nested tuples) for the maps that have one:
+    {'base', 'normal', 'mr', 'emissive'}. None when no map is transformed. The mesh keeps the file's plain texture
+    coordinates, so a renderer that reads them itself has to apply these (SheenWoodLeatherSofa.glb tiles its fabric 5 to 30 times)."""
+    try:
+        pbr = material.get("pbrMetallicRoughness", {})
+        infos = {"base": pbr.get("baseColorTexture"), "normal": material.get("normalTexture"),
+                 "mr": pbr.get("metallicRoughnessTexture") or material.get("occlusionTexture"),
+                 "emissive": material.get("emissiveTexture")}
+        out = {}
+        for k, info in infos.items():
+            m = _uv_matrix(info)
+            if not np.allclose(m, np.eye(3), atol=1e-9):
+                out[k] = tuple(tuple(float(x) for x in row) for row in m)
+        return out or None
+    except Exception:
+        return None
+
+
 def uv_correction(material: dict, which: str):
     """Six numbers (a, b, c, d, e, f) giving the texture coordinates a map needs, from the ones the mesh carries, or None.
     VTK's importer applies the colour map's KHR_texture_transform (SheenWoodLeatherSofa.glb tiles it 5 to 30 times) to the
@@ -2675,7 +2694,7 @@ def gltf_primitive_materials(path: str) -> list:
                     occ = None
             out.append({"color": tuple(col), "emissive": em, "occlusion": occ,
                         "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces, "path": node_path,
-                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr")})
+                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr"), "uv_xf": uv_transforms(m)})
         return out
     except Exception:
         return []
@@ -2691,7 +2710,7 @@ def match_primitive(color, prims: list, index: int, faces=None):
     sig = tuple(round(float(c), 3) for c in color)
 
     def what(p):
-        return (p["emissive"], p.get("occlusion"), p.get("alpha_mode"))
+        return (p["emissive"], p.get("occlusion"), p.get("alpha_mode"), repr(p.get("uv_xf")))
     same = [p for p in prims if tuple(round(c, 3) for c in p["color"]) == sig]
     if same and all(what(p) == what(same[0]) for p in same):
         return same[0]
@@ -2810,6 +2829,7 @@ def _import_actors(path: str, ext: str) -> list:
             if prim is not None:
                 a._path = prim.get("path")                # the node names above this part (the Parts tree)
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
+                a._uv_xf = prim.get("uv_xf")                                    # see uv_transforms (the path tracer uses it)
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:
                     a._emis_flat = prim["emissive"]       # a plain emissive colour (a flame, an LED) with no map
                 if prim.get("occlusion"):
