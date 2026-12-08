@@ -136,3 +136,10 @@ def test_build_recipe_makes_a_console_exe_beside_the_windowed_one():
     assert "GLEEK_NO_CONSOLE_EXE" in spec
     bat = open(os.path.join(os.path.dirname(__file__), "..", "build_exe.bat"), "rb").read()
     assert b"Gleek3Deekc.exe" in bat and bat.count(b"\n") == bat.count(b"\r\n")  # Windows line endings throughout
+
+
+def test_animation_flags_parse_and_check():
+    import render_cli
+    a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "gif", "--explode-from", "0", "--explode-to", "0.8",
+                                              "--turn", "90", "--hold", "4", "--pingpong", "--ease", "linear", "--explode-style", "z"])
+    assert a.animate == "gif" and a.explode_to == 0.8 and a.turn == 90 and a.hold == 4 and a.pingpong and a.explode_style == "z"

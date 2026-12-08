@@ -265,3 +265,38 @@ def test_split_choice_is_per_model_and_styles_keep_to_their_axis():
             assert np.allclose(ns.vtk_to_numpy(v.actors[0].GetMapper().GetInput().GetPoints().GetData()), orig)
     finally:
         v.close()
+
+
+@needs_qt
+def test_export_animation_explodes_turns_and_restores(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import gpucheck
+    import media_export
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300)
+        app.processEvents()
+        v.show_model(gpucheck.build_emissive_scene(), "t", "")
+        if len(v.actors) < 2:
+            pytest.skip("test scene has one part")
+        style0, cam0 = v._explode_style(), v.renderer.GetActiveCamera().GetPosition()
+        seen = []
+        orig = v.set_explode
+        v.set_explode = lambda f, render=True: (seen.append(round(f, 3)), orig(f, render))[1]
+        out = str(tmp_path / "frames")
+        opts = {"fmt": "png", "frames": 8, "fps": 24, "long_side": 100, "explode_from": 0.0, "explode_to": 1.0,
+                "explode_style": "x" if style0 != "x" else "y", "ease": "linear", "hold": 1, "pingpong": True, "turn": 90,
+                "fit_exploded": True}
+        media_export.export_animation(v, opts, out)
+        assert len(list((tmp_path / "frames").glob("*.png"))) == 8
+        assert max(seen) == 1.0 and 0.0 in seen                              # went right out, started together
+        v.set_explode = orig
+        assert v.explode == 0.0 and v._explode_style() == style0             # put back
+        assert tuple(round(c, 6) for c in v.renderer.GetActiveCamera().GetPosition()) == tuple(round(c, 6) for c in cam0)
+        with pytest.raises(RuntimeError):
+            v.show_model([gpucheck.build_emissive_scene()[0]], "t", "")
+            media_export.export_animation(v, opts, str(tmp_path / "one"))
+    finally:
+        v.close()

@@ -147,14 +147,19 @@ def parse_look(args) -> dict:
             look["section_flip"] = True
     elif args.section_flip:
         raise ValueError("--section-flip needs --section")
+    for flag in ("explode_from", "explode_to"):
+        val = getattr(args, flag, None)
+        if val is not None and not (0.0 <= val <= 1.0):
+            raise ValueError(f"--{flag.replace('_', '-')} must be between 0 and 1")
     if args.explode is not None:
         if not (0.0 <= args.explode <= 1.0):
             raise ValueError("--explode must be between 0 and 1")
         look["explode"] = float(args.explode)
     if args.explode_style:
-        if args.explode is None:
-            raise ValueError("--explode-style needs --explode")
-        look["explode_style"] = args.explode_style
+        if args.explode is None and not getattr(args, "animate", None):
+            raise ValueError("--explode-style needs --explode (or --animate)")
+        if args.explode is not None:
+            look["explode_style"] = args.explode_style
     if args.azimuth is not None:
         look["azimuth"] = float(args.azimuth)
     if args.elevation is not None:

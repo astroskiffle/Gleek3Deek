@@ -2,6 +2,10 @@
 
 (In progress. Entries are added here as each change is made.)
 
+## New
+
+- **Export animation** (File menu; replaces "Export turntable"). One dialog for a turntable, an explode, or both at once: explode start and end % (partial ranges), direction (radial, X, Y, Z), ease, still frames at each end, come-back-together loop, camera turn from 0 to 360 degrees, "frame the fully exploded model", frames, fps, size, GIF / MP4 / PNG frames, and the path tracer at Draft to Best with denoise. Command line: `--animate gif|mp4|png` with `--explode-from`, `--explode-to`, `--turn`, `--hold`, `--pingpong`, `--ease`, `--explode-style`. Path-traced explode frames rebuild the scene each frame, so they take longer than a turntable.
+
 ## Fixed
 
 - **Path-traced view: glTF texture tiling (`KHR_texture_transform`).** Models that tile a map through the extension (SheenWoodLeatherSofa.glb tiles its fabric 5 to 30 times) were drawn with each texture once, stretched. Each map's own tiling, offset and rotation is now applied, and parts that differ only in their tiling are no longer taken for one another or merged.

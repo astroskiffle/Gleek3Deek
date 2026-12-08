@@ -38,10 +38,18 @@ def qimage_to_array(img: QImage) -> np.ndarray:
 # The turntable
 # ---------------------------------------------------------------------------
 def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
-    """Turn the camera one full circle around the model, grabbing a picture after each step, and write the result.
+    """A full turn of the camera around the model (the animation with no explode). See export_animation for the options."""
+    return export_animation(viewer, dict(opts, explode_from=None, explode_to=None), out_path, progress, cancelled)
 
-    opts: fmt ('gif' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light.
-    out_path: the file to write (a folder for 'png'). Returns the path written. The camera and the lighting are put back."""
+
+def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
+    """Grab a picture for each step of an animation (the camera turning, the parts moving apart, or both), and write the result.
+
+    opts: fmt ('gif' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light,
+    turn (degrees of camera turn, default 360; 0 = the camera stays), explode_from / explode_to (0..1; None = no explode),
+    explode_style (radial | x | y | z; None = as set now), ease, hold (still frames at each end), pingpong (out and back),
+    fit_exploded (frame the fully exploded model from the start).
+    out_path: the file to write (a folder for 'png'). Returns the path written. The camera, lighting, explode and style are put back."""
     fmt = opts.get("fmt", "gif")
     n = max(2, int(opts.get("frames", 72)))
     fps = float(opts.get("fps", 24))
@@ -52,7 +60,16 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
             raise RuntimeError("MP4 needs ffmpeg, which was not found. Install ffmpeg (or set GLEEK_FFMPEG to its path), "
                                "or choose GIF or PNG frames.")
     app = QApplication.instance()
-    steps = T.frame_steps(n, 360.0, bool(opts.get("clockwise", True)))
+    steps = T.turn_steps(n, float(opts.get("turn", 360.0)), bool(opts.get("clockwise", True)))
+    exp_from, exp_to = opts.get("explode_from"), opts.get("explode_to")
+    factors = None
+    if exp_from is not None and exp_to is not None:
+        if not viewer.can_explode():
+            raise RuntimeError("this model has one piece, so there is nothing to explode")
+        factors = T.explode_factors(n, float(exp_from), float(exp_to), opts.get("ease", "smooth"), int(opts.get("hold", 0)),
+                                    bool(opts.get("pingpong", False)))
+    old_explode = float(getattr(viewer, "explode", 0.0))
+    old_style = viewer._explode_style() if hasattr(viewer, "_explode_style") else None
     state = viewer.turntable_state()
     # GIF and MP4 cannot hold transparency: with the screenshots' "transparent background" option on, the sky (and the floor's soft rim)
     # would come out black, or as whatever lies under the transparent pixels. Those formats are drawn on the background as it looks now.
@@ -67,9 +84,21 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
     tmpdir = tempfile.mkdtemp(prefix="gleek_turntable_") if fmt != "gif" else ""
     frames, size = [], None
     try:
+        if factors is not None:
+            if opts.get("explode_style") and opts["explode_style"] != old_style:
+                viewer.set_explode_style(opts["explode_style"])
+            if opts.get("fit_exploded", True):
+                viewer.set_explode(max(factors))           # frame the model at its widest, so no frame cuts a part off
+                viewer.fit_model(announce=False)
+        last_f = None
         for i, step in enumerate(steps):
             if cancelled and cancelled():
                 raise Cancelled()
+            if factors is not None and factors[i] != last_f:
+                viewer.set_explode(factors[i])
+                last_f = factors[i]
+                if use_pt and not viewer._pt_build():          # the path tracer holds the parts as they were: read them again
+                    raise RuntimeError("the path tracer could not follow the moving parts")
             viewer.turntable_step(step, bool(opts.get("follow_light", True)))
             if app is not None:
                 app.processEvents()
@@ -91,6 +120,10 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
                 progress(i + 1, n)
     finally:
         viewer.shot_transparent = was_transparent
+        if factors is not None:
+            if old_style and old_style != viewer._explode_style():
+                viewer.set_explode_style(old_style)
+            viewer.set_explode(old_explode)
         viewer.turntable_restore(state)
         if use_pt:
             viewer.pt_hold(False)
@@ -119,9 +152,10 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
 class TurntableDialog(QDialog):
     def __init__(self, parent=None, model_name: str = "model", path_traced: bool = False):
         super().__init__(parent)
-        self.setWindowTitle("Export turntable")
+        self.setWindowTitle("Export animation")
         root = QVBoxLayout(self)
-        root.addWidget(QLabel("Turns the camera once around the model, with the view, lighting and background as you see them now."))
+        root.addWidget(QLabel("Turns the camera around the model and/or moves its parts apart, with the view, lighting and "
+                              "background as you see them now."))
         form = QFormLayout()
         self.fmt = QComboBox()
         self.fmt.addItem("GIF animation", "gif")
@@ -144,9 +178,57 @@ class TurntableDialog(QDialog):
         self.size.setValue(720)
         self.size.setSuffix(" px")
         form.addRow("Long side", self.size)
+        can_ex = bool(parent is not None and hasattr(parent, "can_explode") and parent.can_explode())
+        self.preset = QComboBox()
+        self.preset.addItem("Turntable (camera turns)", "turn")
+        if can_ex:
+            self.preset.addItem("Explode (parts move apart)", "explode")
+            self.preset.addItem("Explode while turning", "both")
+        form.addRow("Animation", self.preset)
+        self.turn = QSpinBox()
+        self.turn.setRange(0, 360)
+        self.turn.setValue(360)
+        self.turn.setSuffix("°")
+        self.turn.setToolTip("How far the camera turns over the animation. 360 = a full circle that loops; 0 = the camera stays.")
+        form.addRow("Camera turn", self.turn)
         self.direction = QComboBox()
         self.direction.addItems(["Default direction", "Reverse direction"])
-        form.addRow("Turn", self.direction)
+        form.addRow("Turn direction", self.direction)
+        self.ex_from = QSpinBox()
+        self.ex_to = QSpinBox()
+        for w, v in ((self.ex_from, 0), (self.ex_to, 100)):
+            w.setRange(0, 100)
+            w.setValue(v)
+            w.setSuffix(" %")
+        form.addRow("Explode from", self.ex_from)
+        form.addRow("Explode to", self.ex_to)
+        self.ex_style = QComboBox()
+        import viewer_explode
+        for key, label in viewer_explode.STYLES:
+            self.ex_style.addItem(label, key)
+        cur = parent._explode_style() if can_ex else "radial"
+        self.ex_style.setCurrentIndex(max(0, self.ex_style.findData(cur)))
+        form.addRow("Explode direction", self.ex_style)
+        self.ex_ease = QComboBox()
+        for key, label in T.EASES:
+            self.ex_ease.addItem(label, key)
+        form.addRow("Explode motion", self.ex_ease)
+        self.ex_hold = QSpinBox()
+        self.ex_hold.setRange(0, 60)
+        self.ex_hold.setValue(6)
+        self.ex_hold.setSuffix(" frames")
+        self.ex_hold.setToolTip("Still frames at each end, so the eye can rest on the assembled and the exploded model.")
+        form.addRow("Hold at each end", self.ex_hold)
+        self.ex_back = QCheckBox("Come back together (out and back, loops)")
+        self.ex_back.setChecked(True)
+        form.addRow("", self.ex_back)
+        self.ex_fit = QCheckBox("Frame the fully exploded model (nothing leaves the picture)")
+        self.ex_fit.setChecked(True)
+        form.addRow("", self.ex_fit)
+        self._ex_rows = [self.ex_from, self.ex_to, self.ex_style, self.ex_ease, self.ex_hold, self.ex_back, self.ex_fit]
+        self.preset.currentIndexChanged.connect(self._preset)
+        self.preset.setCurrentIndex(self.preset.count() - 1)          # "Explode while turning" when it is possible
+        self._preset()
         self.pt_spp = None
         self.pt_den = None
         if path_traced:
@@ -182,10 +264,26 @@ class TurntableDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         root.addWidget(bb)
-        for w in (self.frames, self.fps):
+        for w in (self.frames, self.fps, self.turn, self.ex_from, self.ex_to, self.ex_hold):
             w.valueChanged.connect(self._update)
         self.fmt.currentIndexChanged.connect(self._update)
         self._update()
+
+    def _preset(self):
+        kind = self.preset.currentData()
+        ex = kind in ("explode", "both")
+        for w in self._ex_rows:
+            w.setEnabled(ex)
+        self.turn.setEnabled(kind != "explode")
+        self.direction.setEnabled(kind != "explode")
+        if kind == "explode":
+            self.turn.setValue(0)
+        elif kind == "turn":
+            self.turn.setValue(360)
+        else:
+            self.turn.setValue(360 if self.turn.value() == 0 else self.turn.value())
+        if hasattr(self, "info"):
+            self._update()
 
     def _update(self):
         secs = self.frames.value() / float(self.fps.value())
@@ -203,14 +301,29 @@ class TurntableDialog(QDialog):
         return {"fmt": self.fmt.currentData(), "frames": self.frames.value(), "fps": self.fps.value(),
                 "long_side": self.size.value(), "clockwise": self.direction.currentIndex() == 0,
                 "follow_light": self.follow.isChecked(),
+                **self._animation_values(),
                 "transparent": self.transparent.isEnabled() and self.transparent.isChecked(),
                 "pt_spp": self.pt_spp.currentData() if self.pt_spp is not None else 0,
                 "denoise": self.pt_den.currentData() if self.pt_spp is not None else ""}
 
 
+def _animation_values_impl(self) -> dict:
+    kind = self.preset.currentData()
+    out = {"turn": float(self.turn.value()) if kind != "explode" else 0.0, "explode_from": None, "explode_to": None}
+    if kind in ("explode", "both"):
+        out.update(explode_from=self.ex_from.value() / 100.0, explode_to=self.ex_to.value() / 100.0,
+                   explode_style=self.ex_style.currentData(), ease=self.ex_ease.currentData(), hold=self.ex_hold.value(),
+                   pingpong=self.ex_back.isChecked(), fit_exploded=self.ex_fit.isChecked())
+    return out
+
+
+TurntableDialog._animation_values = _animation_values_impl
+AnimationDialog = TurntableDialog
+
+
 def run_turntable_dialog(viewer):
     """Ask for the options and a file name, then export with a progress bar. Called from the File menu."""
-    name = Path(viewer.path).stem if getattr(viewer, "path", "") else "turntable"
+    name = Path(viewer.path).stem if getattr(viewer, "path", "") else "animation"
     dlg = TurntableDialog(viewer, name, bool(getattr(viewer, "pt_on", False)))
     if dlg.exec() != QDialog.Accepted:
         return
@@ -220,17 +333,17 @@ def run_turntable_dialog(viewer):
         folder = QFileDialog.getExistingDirectory(viewer, "Folder for the frames", start)
         if not folder:
             return
-        out = os.path.join(folder, f"{name}_turntable")
+        out = os.path.join(folder, f"{name}_animation")
     else:
         ext = opts["fmt"]
-        out, _ = QFileDialog.getSaveFileName(viewer, "Save turntable", os.path.join(start, f"{name}_turntable.{ext}"),
+        out, _ = QFileDialog.getSaveFileName(viewer, "Save animation", os.path.join(start, f"{name}_turntable.{ext}"),
                                              "GIF animation (*.gif)" if ext == "gif" else "MP4 video (*.mp4)")
         if not out:
             return
         if not out.lower().endswith("." + ext):
             out += "." + ext
     bar = QProgressDialog("Rendering frames…", "Cancel", 0, opts["frames"], viewer)
-    bar.setWindowTitle("Export turntable")
+    bar.setWindowTitle("Export animation")
     bar.setWindowModality(Qt.WindowModal)
     bar.setMinimumDuration(0)
 
@@ -240,12 +353,12 @@ def run_turntable_dialog(viewer):
         QApplication.processEvents()
 
     try:
-        export_turntable(viewer, opts, out, progress, bar.wasCanceled)
+        export_animation(viewer, opts, out, progress, bar.wasCanceled)
         viewer.message.emit(f"Saved {out}")
     except Cancelled:
-        viewer.message.emit("Turntable export cancelled")
+        viewer.message.emit("Animation export cancelled")
     except Exception as e:
-        QMessageBox.warning(viewer, "Export turntable", str(e))
+        QMessageBox.warning(viewer, "Export animation", str(e))
     finally:
         bar.close()
 

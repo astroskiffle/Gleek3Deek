@@ -443,7 +443,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.act_export.setEnabled(False)
         fm.addAction(self.viewer.act_save_shot)
         fm.addAction(self.viewer.act_copy_shot)
-        self.act_export_turn = fm.addAction("Export turntable…")           # a GIF / MP4 / PNG frames of the model turning
+        self.act_export_turn = fm.addAction("Export animation…")           # a GIF / MP4 / PNG frames: the model turning and/or exploding
         self.act_export_turn.triggered.connect(self.viewer.open_turntable_dialog)
         self.act_export_turn.setEnabled(False)
         self.act_contact = fm.addAction("Contact sheet of the shown models…")   # one picture of the gallery's thumbnails

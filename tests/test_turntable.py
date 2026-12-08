@@ -190,3 +190,28 @@ def test_fit_in_centres_and_limits_enlargement():
     assert T.fit_in(100, 50, 200, 200) == (0, 50, 200, 100)
     x, y, w, h = T.fit_in(10, 10, 400, 400)
     assert w == 40 and h == 40 and x == 180 and y == 180        # never enlarged more than 4x
+
+
+# ----- animation schedules ---------------------------------------------------------------------------------------------
+def test_turn_steps_full_and_partial():
+    assert T.turn_steps(4, 360) == T.frame_steps(4, 360)                  # a full turn stops a step short (loops)
+    st = T.turn_steps(4, 90)
+    assert st[0] == 0 and abs(sum(st) - 90) < 1e-9                         # a partial turn ends exactly at 90
+    assert sum(T.turn_steps(4, 90, False)) == pytest.approx(-90)
+    assert T.turn_steps(5, 0) == [0.0] * 5                                 # pure explode: the camera stays
+
+
+@pytest.mark.parametrize("n,hold,pp", [(10, 0, False), (10, 2, False), (10, 1, True), (12, 3, True), (3, 5, True), (2, 0, False), (1, 0, False)])
+def test_explode_factors_length_and_range(n, hold, pp):
+    f = T.explode_factors(n, 0.0, 1.0, "smooth", hold, pp)
+    assert len(f) == n and all(0.0 <= x <= 1.0 for x in f)
+
+
+def test_explode_factors_shapes():
+    f = T.explode_factors(10, 0.0, 1.0, "linear", 2, False)
+    assert f[:3] == [0.0, 0.0, 0.0] and f[-3:] == [1.0, 1.0, 1.0] and f == sorted(f)
+    g = T.explode_factors(12, 0.2, 0.8, "smooth", 0, True)                   # partial range, out and back
+    assert g[0] == pytest.approx(0.2) and max(g) == pytest.approx(0.8) and g[-1] > 0.2 and g[-1] < 0.5
+    e = T.explode_factors(9, 0, 1, "in")
+    assert e[4] < 0.5 and T.explode_factors(9, 0, 1, "out")[4] > 0.5      # ease in starts slowly, ease out ends slowly
+    assert T.explode_factors(5, 0.5, 0.5) == [0.5] * 5

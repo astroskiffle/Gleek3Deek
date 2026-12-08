@@ -30,6 +30,57 @@ def frame_steps(frames: int, degrees: float = 360.0, clockwise: bool = True) -> 
     return [0.0] + [step] * (frames - 1)
 
 
+def turn_steps(frames: int, degrees: float = 360.0, clockwise: bool = True) -> list:
+    """Camera azimuth step before each frame. A full turn (360 or more) stops one step short of the start so a loop is
+    seamless; a partial turn ends exactly at `degrees`. 0 degrees = the camera does not move."""
+    frames = max(1, int(frames))
+    sign = 1.0 if clockwise else -1.0
+    if degrees <= 0 or frames == 1:
+        return [0.0] * frames
+    if degrees >= 360.0:
+        return frame_steps(frames, 360.0, clockwise)
+    return [0.0] + [degrees / (frames - 1) * sign] * (frames - 1)
+
+
+EASES = (("smooth", "Ease in and out"), ("linear", "Even speed"), ("in", "Ease in (slow start)"), ("out", "Ease out (slow end)"))
+
+
+def ease(t: float, mode: str = "smooth") -> float:
+    t = min(1.0, max(0.0, float(t)))
+    if mode == "in":
+        return t * t
+    if mode == "out":
+        return 1.0 - (1.0 - t) ** 2
+    if mode == "smooth":
+        return t * t * (3.0 - 2.0 * t)
+    return t
+
+
+def explode_factors(frames: int, start: float, end: float, mode: str = "smooth", hold: int = 0,
+                    pingpong: bool = False) -> list:
+    """The explode amount (0..1) for each of `frames` pictures: from `start` to `end`, eased, with `hold` still frames at
+    each end. With `pingpong` it goes out and comes back (without repeating the first picture, so a loop is seamless)."""
+    n = max(1, int(frames))
+    start, end = min(1.0, max(0.0, float(start))), min(1.0, max(0.0, float(end)))
+    if n == 1:
+        return [start]
+
+    def ramp(m: int) -> list:
+        return [end] if m <= 1 else [start + (end - start) * ease(i / (m - 1), mode) for i in range(m)]
+
+    hold = max(0, min(int(hold), (n - 2) // 2))
+    avail = n - 2 * hold
+    if not pingpong:
+        seq = [start] * hold + ramp(avail) + [end] * hold
+    else:
+        a = max(2, min(avail, (avail + 2) // 2))
+        b = avail - a
+        back = ramp(b + 2)[::-1][1:-1] if b > 0 else []
+        seq = [start] * hold + ramp(a) + [end] * hold + back
+    seq = seq[:n] + [seq[-1]] * (n - len(seq))
+    return seq
+
+
 def even(n: int) -> int:
     """MP4 (yuv420p) needs even picture sizes."""
     n = max(2, int(n))

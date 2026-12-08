@@ -90,6 +90,15 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--fps", type=float, default=24.0, metavar="N", help="turntable: frames per second (default 24)")
     t.add_argument("--turn-size", type=int, default=720, metavar="PX", help="turntable: long side of the pictures (default 720)")
     t.add_argument("--no-follow-light", action="store_true", help="turntable: keep the lighting fixed in the world instead of turning with the camera")
+    t.add_argument("--animate", choices=["gif", "mp4", "png"], help="also make an animation of the camera turning and/or the parts moving apart "
+                   "(use with --explode-from/--explode-to and --turn); saves <model>_animation.<ext>. Uses --frames, --fps, --turn-size")
+    t.add_argument("--explode-from", type=float, default=None, metavar="X", help="animation: explode amount at the start, 0 to 1")
+    t.add_argument("--explode-to", type=float, default=None, metavar="X", help="animation: explode amount at the end, 0 to 1")
+    t.add_argument("--turn", type=float, default=None, metavar="DEG", help="animation: degrees the camera turns (0-360; default 360, or 0 when exploding)")
+    t.add_argument("--hold", type=int, default=0, metavar="N", help="animation: still frames at each end of the explode")
+    t.add_argument("--pingpong", action="store_true", help="animation: explode out and come back together")
+    t.add_argument("--ease", choices=["smooth", "linear", "in", "out"], default="smooth", help="animation: explode motion (default smooth)")
+    t.add_argument("--no-fit-exploded", action="store_true", help="animation: keep the camera as it is instead of framing the fully exploded model")
     t.add_argument("--contact-sheet", action="store_true", help="also make one picture with every model (contact_sheet.png in --out). The view defaults to iso")
     t.add_argument("--cols", type=int, default=0, metavar="N", help="contact sheet: columns (default automatic)")
     t.add_argument("--cell", type=int, default=384, metavar="PX", help="contact sheet: size of each picture (default 384)")
@@ -160,6 +169,8 @@ def plan_outputs(args, models, maps, look, use_comfy, out_dir):
             names.append(f"{stem}_screenshot.png")
         if args.turntable:
             names.append(f"{stem}_turntable" + ("" if args.turntable == "png" else "." + args.turntable))
+        if args.animate:
+            names.append(f"{stem}_animation" + ("" if args.animate == "png" else "." + args.animate))
     if args.contact_sheet:
         names.append("contact_sheet.png")
     out = []
@@ -237,7 +248,7 @@ def _strip_watch(argv):
 
 
 def view_name(args, argv):
-    return args.view if "--view" in argv else ("iso" if (args.turntable or args.contact_sheet) else args.view)
+    return args.view if "--view" in argv else ("iso" if (args.turntable or args.animate or args.contact_sheet) else args.view)
 
 
 def _say(args, text):
@@ -302,7 +313,7 @@ def run(argv: list) -> int:
             print("error: --raytrace is not available: " + why, file=sys.stderr)
             return 2
     use_comfy = args.comfy is not None or bool(args.comfy_workflow)
-    if not maps and not args.sheet and not args.screenshot and not use_comfy and not args.turntable and not args.contact_sheet:
+    if not maps and not args.sheet and not args.screenshot and not use_comfy and not args.turntable and not args.animate and not args.contact_sheet:
         maps = ["depth", "normal", "canny"]
     comfy = None
     if use_comfy:
@@ -481,7 +492,7 @@ def run(argv: list) -> int:
                 sheet, _cells = v.render_reference_sheet({"layout": args.sheet, "bg": args.sheet_bg,
                                                           "cell": args.sheet_cell, "labels": False, "single": False})
                 save(sheet, stem, "sheet")
-            if look.get("raytrace") and (args.screenshot or args.contact_sheet or args.turntable or
+            if look.get("raytrace") and (args.screenshot or args.contact_sheet or args.turntable or args.animate or
                                          (comfy and "screenshot" in comfy["maps"])):
                 enable_raytrace(v, look)
             if args.screenshot:
@@ -507,6 +518,24 @@ def run(argv: list) -> int:
                                          "pt_spp": look.get("samples") or 128, "transparent": bool(look.get("transparent")),
                                          "denoise": "off" if look.get("denoise") is False else ("full" if (look.get("samples") or 128) <= 64 else "light")}, dest,
                                      None if args.quiet else (lambda i, n: print(f"  turntable {i}/{n}", end="\r", flush=True)))
+                    _say(args, f"  wrote {os.path.basename(dest)}")
+            if args.animate:
+                from media_export import export_animation
+                dest = os.path.join(out_dir, f"{stem}_animation" + ("" if args.animate == "png" else "." + args.animate))
+                if os.path.exists(dest) and not args.force:
+                    _say(args, f"  kept existing {os.path.basename(dest)} (use --force to replace)")
+                else:
+                    exploding = args.explode_from is not None or args.explode_to is not None
+                    opts = {"fmt": args.animate, "frames": args.frames, "fps": args.fps, "long_side": args.turn_size,
+                            "follow_light": not args.no_follow_light, "pt_spp": look.get("samples") or 128,
+                            "transparent": bool(look.get("transparent")),
+                            "denoise": "off" if look.get("denoise") is False else ("full" if (look.get("samples") or 128) <= 64 else "light"),
+                            "turn": args.turn if args.turn is not None else (0.0 if exploding else 360.0),
+                            "explode_from": (args.explode_from or 0.0) if exploding else None,
+                            "explode_to": (1.0 if args.explode_to is None else args.explode_to) if exploding else None,
+                            "explode_style": args.explode_style, "ease": args.ease, "hold": args.hold,
+                            "pingpong": args.pingpong, "fit_exploded": not args.no_fit_exploded}
+                    export_animation(v, opts, dest, None if args.quiet else (lambda i, n: print(f"  animation {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:
             failed += 1
