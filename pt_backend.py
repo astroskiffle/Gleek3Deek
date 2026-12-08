@@ -54,19 +54,18 @@ def probe() -> tuple:
             from extras_path import extras_dir
             if extras_dir().is_dir():
                 why = _probe_in_child()
-                if why:
-                    _PROBE = (False, why)
-                    return _PROBE
+                _PROBE = (False, why) if why else (True, "")           # Mitsuba then runs in a worker process, never in this one
+                return _PROBE
+        elif os.environ.get("GLEEK_PT_REMOTE"):
+            why = _probe_in_child()
+            _PROBE = (False, why) if why else (True, "")
+            return _PROBE
         try:
             import mitsuba as mi
         except Exception as e:
             import sys
             if getattr(sys, "frozen", False):
-                from extras_path import extras_dir
-                why = INSTALL_HINT_EXE
-                if extras_dir().is_dir():                        # installed but would not load: say why
-                    why += f"  (The extras folder is there, but Mitsuba did not load: {type(e).__name__}: {e})"
-                _PROBE = (False, why)
+                _PROBE = (False, INSTALL_HINT_EXE)
             else:
                 _PROBE = (False, INSTALL_HINT)
         else:
@@ -275,3 +274,134 @@ class PathTracer:
         self._denoisers.clear()
         self.scene = None
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def use_worker() -> bool:
+    """True when the ray tracer runs in a worker process: the packaged program with an `extras` folder (Mitsuba is not loaded in
+    the program's own process there), or GLEEK_PT_REMOTE=1 to try it from source."""
+    import sys
+    if os.environ.get("GLEEK_PT_REMOTE"):
+        return True
+    if getattr(sys, "frozen", False):
+        from extras_path import extras_dir
+        return extras_dir().is_dir()
+    return False
+
+
+def _spawn_worker():
+    """Start `mitsuba-worker` and connect to it. Returns (connection, process)."""
+    import subprocess
+    import sys
+    import threading
+    from multiprocessing.connection import Listener
+    key = os.urandom(16).hex().encode()
+    lst = Listener(("127.0.0.1", 0), authkey=key)
+    port = lst.address[1]
+    cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")]
+    log = open(os.path.join(tempfile.gettempdir(), "gleek3deek_mitsuba_worker.log"), "a")
+    proc = subprocess.Popen(cmd + ["mitsuba-worker", str(port)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    proc.stdin.write(key + b"\n")
+    proc.stdin.close()
+    got = {}
+
+    def accept():
+        try:
+            got["conn"] = lst.accept()
+        except Exception as e:
+            got["err"] = e
+    th = threading.Thread(target=accept, daemon=True)
+    th.start()
+    import time
+    t0 = time.time()
+    while th.is_alive():
+        th.join(0.2)
+        if proc.poll() is not None or time.time() - t0 > 120:
+            break
+    try:
+        lst.close()
+    except Exception:
+        pass
+    if "conn" not in got:
+        code = proc.poll()
+        proc.kill()
+        raise RuntimeError("The ray tracer process did not start" + (f" (exit code {code & 0xFFFFFFFF:#x})" if code is not None else "")
+                           + ". Details are in gleek3deek_mitsuba_worker.log in the temp folder.")
+    return got["conn"], proc
+
+
+class RemotePathTracer:
+    """The same interface as PathTracer, with the ray tracer running in a worker process (see mitsuba_worker.py)."""
+
+    fast_light = None
+    mask_ok = True
+
+    def __init__(self, meshes: list, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None, _spawn=None):
+        self.denoise_ok = True
+        self.denoise_error = ""
+        self._conn, self._proc = (_spawn or _spawn_worker)()
+        import atexit
+        atexit.register(self._kill)
+        try:
+            self._call("init", meshes, env_image, env_rgb, sun)
+        except BaseException:
+            self._kill()
+            raise
+
+    def _call(self, *msg):
+        try:
+            self._conn.send(msg)
+            kind, res, state = self._conn.recv()
+        except (EOFError, OSError) as e:
+            code = self._proc.poll() if self._proc is not None else None
+            raise RuntimeError("The ray tracer process stopped" + (f" (exit code {code & 0xFFFFFFFF:#x})" if code is not None else "")
+                               + ". Details are in gleek3deek_mitsuba_worker.log in the temp folder.") from e
+        for k in ("denoise_error", "fast_light", "mask_ok"):
+            if k in state:
+                setattr(self, k, state[k])
+        if "denoise_ok" in state:
+            self.denoise_ok = state["denoise_ok"]
+        if kind == "err":
+            raise RuntimeError(res)
+        return res
+
+    def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
+        self._call("relight", env_image, env_rgb, sun)
+
+    def set_light(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None) -> bool:
+        return bool(self._call("set_light", env_image, env_rgb, sun))
+
+    def render(self, cam: dict, spp: int, seed: int = 0):
+        return self._call("render", cam, spp, seed)
+
+    def denoise(self, arr):
+        return self._call("denoise", arr, self.denoise_ok) if self.denoise_ok else arr
+
+    def close(self):
+        try:
+            if self._proc is not None and self._proc.poll() is None:
+                self._call("close")
+        except Exception:
+            pass
+        self._kill()
+
+    def _kill(self):
+        try:
+            if self._conn is not None:
+                self._conn.close()
+        except Exception:
+            pass
+        try:
+            if self._proc is not None and self._proc.poll() is None:
+                self._proc.wait(timeout=3)
+        except Exception:
+            try:
+                self._proc.kill()
+            except Exception:
+                pass
+
+
+def create_tracer(meshes: list, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
+    """A PathTracer, or one that runs in a worker process where Mitsuba cannot be loaded into the program itself."""
+    cls = RemotePathTracer if use_worker() else PathTracer
+    return cls(meshes, env_image=env_image, env_rgb=env_rgb, sun=sun)

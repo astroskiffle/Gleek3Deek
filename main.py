@@ -28,6 +28,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "mitsuba-probe":       # tries to start 
     from mitsuba_probe import main as _mitsuba_probe_main
     sys.exit(_mitsuba_probe_main(sys.argv[2:]))
 
+if len(sys.argv) > 2 and sys.argv[1] == "mitsuba-worker":       # the ray tracer in its own process (see mitsuba_worker.py)
+    from mitsuba_worker import main as _mitsuba_worker_main
+    sys.exit(_mitsuba_worker_main(sys.argv[2:]))
+
 if len(sys.argv) > 1 and sys.argv[1] == "mitsuba-diag":        # tries the ray tracer's start-up in four set-ups and writes a report to the temp folder
     from mitsuba_probe import diag as _mitsuba_diag
     sys.exit(_mitsuba_diag(sys.argv[2:]))

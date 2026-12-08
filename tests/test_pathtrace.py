@@ -1577,7 +1577,7 @@ def test_packaged_program_tells_how_to_add_the_ray_tracer(tmp_path, monkeypatch)
     (tmp_path / "extras").mkdir()
     monkeypatch.setattr(pt_backend, "_PROBE", None)
     ok, why = pt_backend.probe()
-    assert not ok and "install_raytracing_exe.bat" in why and "did not load" in why
+    assert ok and why == ""                                        # extras folder and a test process that started: the worker will run it
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setattr(pt_backend, "_PROBE", None)
     assert "pip install mitsuba" in pt_backend.probe()[1]
@@ -1623,9 +1623,8 @@ def test_a_crash_in_the_test_process_becomes_a_message_not_a_crash(tmp_path, mon
     assert not ok and "0xc0000409" in why and "drjit 1.5.0" in why and "gleek3deek_mitsuba_probe.txt" in why
     monkeypatch.setattr(pt_backend, "_PROBE", None)
     R.returncode = 0                                              # started fine: falls through to the normal import (absent here)
-    monkeypatch.setitem(sys.modules, "mitsuba", None)
     ok, why = pt_backend.probe()
-    assert not ok and "install_raytracing_exe.bat" in why or "did not load" in why
+    assert ok and why == ""                                        # started fine: Mitsuba is then used through the worker
     monkeypatch.setattr(pt_backend, "_PROBE", None)
 
 
@@ -1647,3 +1646,89 @@ def test_mitsuba_probe_modes_are_known_and_diag_writes_a_report(tmp_path, monkey
     assert calls == ["bare", "qt", "app", "gl"]
     text = (tmp_path / "gleek3deek_mitsuba_diag.txt").read_text(encoding="utf-8")
     assert text.count("=== set-up:") == 4 and "exit code 0x0" in text
+
+
+def _worker_pair(tracer_cls):
+    """A RemotePathTracer wired to mitsuba_worker.serve running in a thread (the real code on both ends, a stand-in renderer)."""
+    import threading
+    from multiprocessing.connection import Client, Listener
+    import mitsuba_worker
+    lst = Listener(("127.0.0.1", 0), authkey=b"k")
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("c", lst.accept()), daemon=True)
+    th.start()
+    cli = Client(lst.address, authkey=b"k")
+    th.join(5)
+    lst.close()
+    srv = threading.Thread(target=mitsuba_worker.serve, args=(out["c"], tracer_cls), daemon=True)
+    srv.start()
+
+    class Proc:
+        def poll(self):
+            return None if srv.is_alive() else 0
+
+        def wait(self, timeout=None):
+            srv.join(timeout)
+
+        def kill(self):
+            pass
+    return (lambda: (cli, Proc())), srv
+
+
+def test_remote_path_tracer_gives_the_same_answers_as_a_local_one():
+    import pt_backend
+    spawn, srv = _worker_pair(FakeTracer)
+    rt = pt_backend.RemotePathTracer([1, 2], env_image=np.ones((2, 2, 3), np.float32), sun={"direction": [0, 0, 1], "rgb": [1, 1, 1]}, _spawn=spawn)
+    img = rt.render({"w": 8, "h": 6}, 4, 1)
+    assert img.shape == (6, 8, 4) and img.dtype == np.float32 and np.allclose(img[..., 3], 1.0)
+    assert rt.set_light(None, (0.8, 0.8, 0.8), None) is True and rt.fast_light in (None, True)
+    rt.relight(None, (0.8, 0.8, 0.8), None)
+    assert np.array_equal(rt.denoise(img), img)
+    rt.denoise_ok = False                                          # the viewer sets this itself after a failed large shot
+    assert np.array_equal(rt.denoise(img), img)
+    rt.close()
+    srv.join(3)
+    assert not srv.is_alive()
+
+
+def test_remote_path_tracer_reports_errors_and_a_stopped_worker():
+    import pt_backend
+
+    class Boom(FakeTracer):
+        def render(self, cam, spp, seed=0):
+            raise ValueError("no card")
+    spawn, srv = _worker_pair(Boom)
+    rt = pt_backend.RemotePathTracer([], _spawn=spawn)
+    with pytest.raises(RuntimeError, match="ValueError: no card"):
+        rt.render({"w": 2, "h": 2}, 1)
+    rt._conn.close()                                               # the worker's end goes away
+    with pytest.raises(RuntimeError, match="process stopped"):
+        rt.render({"w": 2, "h": 2}, 1)
+
+
+def test_worker_process_really_starts_and_reports_why_mitsuba_is_missing(monkeypatch):
+    import sys
+    import pt_backend
+    try:
+        import mitsuba  # noqa: F401
+        pytest.skip("Mitsuba is installed here")
+    except ImportError:
+        pass
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    with pytest.raises(RuntimeError, match="mitsuba"):
+        pt_backend.RemotePathTracer([])
+
+
+def test_the_worker_is_used_only_where_mitsuba_cannot_load_in_process(tmp_path, monkeypatch):
+    import sys
+    import pt_backend
+    monkeypatch.delenv("GLEEK_PT_REMOTE", raising=False)
+    assert pt_backend.use_worker() is False
+    monkeypatch.setenv("GLEEK_PT_REMOTE", "1")
+    assert pt_backend.use_worker() is True
+    monkeypatch.delenv("GLEEK_PT_REMOTE")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Gleek3Deek.exe"))
+    assert pt_backend.use_worker() is False
+    (tmp_path / "extras").mkdir()
+    assert pt_backend.use_worker() is True

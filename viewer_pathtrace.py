@@ -436,7 +436,7 @@ class PathTraceMixin:
                 meshes.append(fl)
         try:
             self._pt_has_glass = any(m.glass for m in meshes)
-            self._pt = pt_backend.PathTracer(meshes, env_image=img, env_rgb=(0.8, 0.8, 0.8), sun=sun)
+            self._pt = pt_backend.create_tracer(meshes, env_image=img, env_rgb=(0.8, 0.8, 0.8), sun=sun)
             pt_core.tlog("build: path tracer created", t0)
         except Exception as e:
             self.message.emit(f"The path tracer could not start: {str(e)[:160]}")
