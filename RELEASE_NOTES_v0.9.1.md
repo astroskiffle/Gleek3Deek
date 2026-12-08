@@ -1,0 +1,17 @@
+# Gleek3Deek v0.9.1
+
+(In progress. Entries are added here as each change is made.)
+
+## Fixed
+
+- **Path-traced view: glTF texture tiling (`KHR_texture_transform`).** Models that tile a map through the extension (SheenWoodLeatherSofa.glb tiles its fabric 5 to 30 times) were drawn with each texture once, stretched. Each map's own tiling, offset and rotation is now applied, and parts that differ only in their tiling are no longer taken for one another or merged.
+- **Path-traced view: fringes, leaves and other blended or cut-out parts.** The colour picture's own alpha channel is used for glTF parts marked BLEND or MASK even when the picture is a PBR property texture; the soft edge is made firmer so faint tips no longer add up to a pale band; and such parts are lit from both sides (they were black from behind).
+- **Path-traced view: fabrics with no metallic setting are no longer metal.** A glTF fabric (sheen extension) that gives no `metallicFactor` and has no metallic map is treated as non-metal in the path tracer, where the glTF default had made the sofa's fringe a dark mirror of the room.
+- **Path-traced view: `KHR_materials_specular` strength** now scales the highlight of plain surfaces (matte fabrics were too shiny).
+- **Transparent path-traced screenshots** carry no colour under clear pixels.
+
+## Known
+
+- The part highlight is not shown in the path-traced view, and turntable frames do not include pins or measure overlays.
+- The path tracer ignores a baked ambient occlusion map (it works out real occlusion), so a very dense fringe can look brighter than in the standard view.
+- Test switches, off by default: `GLEEK_PT_NO_NORMALMAPS`, `GLEEK_PT_HARD_ALPHA`, `GLEEK_PT_TIMING` (the last also lists each part's transparency details).
