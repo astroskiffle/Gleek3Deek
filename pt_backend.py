@@ -123,11 +123,15 @@ class PathTracer:
         # emitters there and would read as sky, and glass lets the first bounce through, so these parts get their own small
         # scene (no glow, no transparency, a plain surface) for the same pass.
         self.mask_ok = True
-        self._mask_int = mi.load_dict({"type": "path", "max_depth": 1, "hide_emitters": True})
+        # A cut-out or fringe (mask BSDF) lets rays through as null events, which do not count as a hit. At depth 1 the ray
+        # then ended inside the fringe and the pixel read as part sky even with a solid surface behind it, so the background
+        # colour bled into the fringe edge. A few more bounces let it reach whatever lies behind (a bounce past a real hit
+        # does not change the coverage).
+        self._mask_int = mi.load_dict({"type": "path", "max_depth": 6, "hide_emitters": True})
         self._twin = None
         glow = {k: _twin_shape(v) for (k, v), m in zip(self._shapes.items(), meshes) if _needs_twin(v, m)}
         if glow:
-            d = {"type": "scene", "integrator": {"type": "path", "max_depth": 1, "hide_emitters": True},
+            d = {"type": "scene", "integrator": {"type": "path", "max_depth": 6, "hide_emitters": True},
                  "env": {"type": "constant", "radiance": {"type": "rgb", "value": [0.0, 0.0, 0.0]}}}
             d.update(glow)
             self._twin = mi.load_dict(d)
