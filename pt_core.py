@@ -257,6 +257,12 @@ def unpremultiply(rgb: np.ndarray, alpha: np.ndarray, env: np.ndarray) -> np.nda
     return np.minimum(prem / np.maximum(a, 1e-3), 1e4)
 
 
+def clear_under_transparent(disp: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Black colour under fully clear pixels of a transparent picture: whatever sky colour is left there shows in viewers that
+    ignore the alpha channel (a glow band behind the model) and bleeds in as a halo when the picture is resized."""
+    return np.where((np.asarray(alpha) <= 0.002)[..., None], np.float32(0.0), disp)
+
+
 def composite_over(disp: np.ndarray, alpha: np.ndarray, bg: np.ndarray) -> np.ndarray:
     """Lay the picture over a background picture of the same size (display colours) by its coverage."""
     a = np.clip(np.asarray(alpha, np.float32), 0.0, 1.0)[..., None]

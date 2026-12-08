@@ -791,6 +791,7 @@ class PathTraceMixin:
         try:
             if self.shot_transparent:
                 disp, a = self._pt_finish(lin, plan, params, keep_alpha=True)
+                disp = pt_core.clear_under_transparent(disp, a)
                 rgba = np.ascontiguousarray(np.concatenate([pt_core.to_uint8(disp), pt_core.to_uint8(a[..., None])], -1))
                 return QImage(rgba.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
             disp, _a = self._pt_finish(lin, plan, params)

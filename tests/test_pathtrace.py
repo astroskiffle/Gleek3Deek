@@ -1942,3 +1942,11 @@ def test_remote_tracer_passes_depth_and_guides():
     rt.denoise(img)
     assert G.got == [("render", None), ("render", 4), ("guides",), ("denoise", True), ("denoise", False)]
     rt.close()
+
+
+def test_clear_pixels_of_a_transparent_shot_carry_no_colour():
+    disp = np.full((2, 3, 3), 0.4, np.float32)
+    a = np.array([[0.0, 0.001, 0.5], [1.0, 0.0, 0.003]], np.float32)
+    out = pt_core.clear_under_transparent(disp, a)
+    assert (out[0, 0] == 0).all() and (out[0, 1] == 0).all() and (out[1, 1] == 0).all()
+    assert np.allclose(out[0, 2], 0.4) and np.allclose(out[1, 0], 0.4) and np.allclose(out[1, 2], 0.4)
