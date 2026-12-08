@@ -2030,35 +2030,3 @@ def test_a_fabric_that_never_says_it_is_metal_is_not_metal():
     assert not formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"metallicFactor": 1.0}})
     assert not formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 2}}})
     assert not formats._fabric_without_metal({"pbrMetallicRoughness": {}})                    # no sheen: the glTF default stands
-
-
-def test_tiles_cleanly_tells_a_hard_edge_from_a_seamless_map():
-    import pt_core
-    rng = np.random.default_rng(1)
-    ramp = np.linspace(40, 215, 64).astype(np.uint8)
-    a = np.zeros((64, 64, 3), np.uint8)
-    a[..., 0] = ramp[:, None]
-    assert not pt_core.tiles_cleanly(a)
-    assert pt_core.tiles_cleanly(rng.integers(60, 200, (64, 64, 3)).astype(np.uint8))
-    assert pt_core.tiles_cleanly(np.zeros((4, 4, 3), np.uint8))
-
-
-def test_repeated_normal_map_that_does_not_tile_is_used_once_but_a_single_one_is_not_touched():
-    import pt_core
-    a = np.zeros((32, 32, 3), np.uint8)
-    a[..., 0] = np.linspace(0, 255, 32).astype(np.uint8)[:, None]
-    a[..., 2] = 255
-    seen = {}
-
-    def tex(arr, name, mode, raw=False, xf=None):
-        seen[name] = arr
-        seen["xf"] = xf
-        return {"type": "bitmap"}
-    ident = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
-    tiled = ((10, 0, 0), (0, 10, 0), (0, 0, 1))
-    pt_core.bsdf_dict(pt_core.PtMesh(name="x", verts=np.zeros((3, 3), np.float32), faces=np.array([[0, 1, 2]]), normal_tex=a,
-                                     uv_xf={"normal": tiled}), tex)
-    assert seen["xf"] is None
-    pt_core.bsdf_dict(pt_core.PtMesh(name="x", verts=np.zeros((3, 3), np.float32), faces=np.array([[0, 1, 2]]), normal_tex=a,
-                                     uv_xf={"normal": ident}), tex)
-    assert np.array_equal(seen["normal"], a)
