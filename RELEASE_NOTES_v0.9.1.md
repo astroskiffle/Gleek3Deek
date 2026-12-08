@@ -15,4 +15,4 @@
 
 - The part highlight is not shown in the path-traced view, and turntable frames do not include pins or measure overlays.
 - The path tracer ignores a baked ambient occlusion map (it works out real occlusion), so a very dense fringe can look brighter than in the standard view.
-- Test switches, off by default: `GLEEK_PT_NO_NORMALMAPS`, `GLEEK_PT_NO_NORMAL_TILING`, `GLEEK_PT_HARD_ALPHA`, `GLEEK_PT_TIMING` (the last also lists each part's transparency details).
+- Test switches, off by default: `GLEEK_PT_NO_NORMALMAPS`, `GLEEK_PT_NO_NORMAL_TILING`, `GLEEK_PT_NO_ORM`, `GLEEK_PT_HARD_ALPHA`, `GLEEK_PT_TIMING` (the last also lists each part's transparency details).

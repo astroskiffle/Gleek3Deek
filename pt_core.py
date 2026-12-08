@@ -560,6 +560,8 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
     xf = m.uv_xf or {}
+    if os.environ.get("GLEEK_PT_NO_ORM"):                        # a test switch: does a seam come from the roughness/metal map?
+        m = replace(m, orm_tex=None)
     if os.environ.get("GLEEK_PT_NO_NORMALMAPS"):                 # a test switch: does a seam in a surface come from its normal map?
         m = replace(m, normal_tex=None)
 
