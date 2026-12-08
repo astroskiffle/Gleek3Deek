@@ -1544,3 +1544,47 @@ def test_a_part_keeps_only_the_points_it_uses():
     m = vp.mesh_from_actor(a)
     assert len(m.verts) == 3 and m.faces.tolist() == [[0, 1, 2]]
     assert np.allclose(m.verts[:, 0], [3.0, 0.0, 1.0]) and np.allclose(m.uv[:, 0], [0.3, 0.7, 0.9])
+
+
+def test_extras_folder_beside_the_program_is_added_to_the_search_path(tmp_path, monkeypatch):
+    import sys
+    import extras_path
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Gleek3Deek.exe"))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    assert extras_path.add_extras() is None                        # no folder: nothing changes
+    (tmp_path / "extras" / "mitsuba").mkdir(parents=True)
+    got = extras_path.add_extras()
+    assert got == str(tmp_path / "extras") and sys.path[-1] == got   # at the end: the packages inside the program win
+    extras_path.add_extras()
+    assert sys.path.count(got) == 1
+
+
+def test_packaged_program_tells_how_to_add_the_ray_tracer(tmp_path, monkeypatch):
+    import sys
+    import pt_backend
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Gleek3Deek.exe"))
+    monkeypatch.setitem(sys.modules, "mitsuba", None)              # not importable
+    monkeypatch.setattr(pt_backend, "_PROBE", None)
+    ok, why = pt_backend.probe()
+    assert not ok and "install_raytracing_exe.bat" in why and "extras folder is there" not in why
+    (tmp_path / "extras").mkdir()
+    monkeypatch.setattr(pt_backend, "_PROBE", None)
+    ok, why = pt_backend.probe()
+    assert not ok and "install_raytracing_exe.bat" in why and "did not load" in why
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(pt_backend, "_PROBE", None)
+    assert "pip install mitsuba" in pt_backend.probe()[1]
+    monkeypatch.setattr(pt_backend, "_PROBE", None)
+
+
+def test_the_exe_installer_script_is_shipped_and_matches_the_build():
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    bat = (root / "install_raytracing_exe.bat").read_bytes()
+    assert b"\r\n" in bat and b"--target" in bat and b"extras" in bat and b"mitsuba" in bat
+    assert b"\n" not in bat.replace(b"\r\n", b"")                   # batch labels need Windows line ends throughout
+    build = (root / "build_exe.bat").read_text(encoding="utf-8")
+    assert "install_raytracing_exe.bat" in build and "exe_python.txt" in build

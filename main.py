@@ -20,6 +20,10 @@ import tempfile
 import traceback
 from pathlib import Path
 
+import extras_path
+
+extras_path.add_extras()                                         # packages installed beside the program (the ray tracer)
+
 if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator's separate xatlas process: no window, no Qt
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))

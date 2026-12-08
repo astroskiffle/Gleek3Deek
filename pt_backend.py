@@ -15,6 +15,8 @@ from pt_core import PtMesh, bsdf_dict, srgb_decode, write_obj, write_ply
 _PROBE = None
 INSTALL_HINT = ("The path-traced view needs an NVIDIA RTX graphics card and the Mitsuba package. "
                 "Install it with:  pip install mitsuba   (in the same Python environment as Gleek3Deek), then restart the app.")
+INSTALL_HINT_EXE = ("The path-traced view needs an NVIDIA RTX graphics card and the Mitsuba package. "
+                    "Run install_raytracing_exe.bat (in the folder with Gleek3Deek.exe), then restart the app.")
 
 
 def probe() -> tuple:
@@ -23,8 +25,16 @@ def probe() -> tuple:
     if _PROBE is None:
         try:
             import mitsuba as mi
-        except Exception:
-            _PROBE = (False, INSTALL_HINT)
+        except Exception as e:
+            import sys
+            if getattr(sys, "frozen", False):
+                from extras_path import extras_dir
+                why = INSTALL_HINT_EXE
+                if extras_dir().is_dir():                        # installed but would not load: say why
+                    why += f"  (The extras folder is there, but Mitsuba did not load: {type(e).__name__}: {e})"
+                _PROBE = (False, why)
+            else:
+                _PROBE = (False, INSTALL_HINT)
         else:
             try:
                 mi.set_variant("cuda_ad_rgb")

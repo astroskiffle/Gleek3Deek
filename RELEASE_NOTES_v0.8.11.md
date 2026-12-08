@@ -10,6 +10,8 @@
 
 - **Command line: `--version`, `--list-formats`, `--verbose`.** `--version` prints the version, `--list-formats` the readable file types, both before the 3D libraries load. `--verbose` (audit and render) logs versions, graphics card, per-file timing and graphics warnings to stderr, leaving normal and JSON output untouched.
 
+- **Ray tracer for the packaged .exe.** `install_raytracing_exe.bat` (shipped beside the .exe by `build_exe.bat`, with `exe_python.txt` naming the Python version to use) installs Mitsuba into an `extras` folder next to the program, which is added to the import path at start-up. Until now the .exe could not use the path-traced view at all. `build_exe.bat` also builds on python.org Python, never the Microsoft Store copy, and remakes a build environment whose Python was uninstalled.
+
 ## Changed
 
 - Behind the scenes: every on/off setting is now read through one shared helper (`settings_util.setting_bool`) instead of 40 copies of the same line, so a saved value is always interpreted the same way.
