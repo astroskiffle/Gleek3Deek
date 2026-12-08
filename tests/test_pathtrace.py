@@ -1627,3 +1627,23 @@ def test_a_crash_in_the_test_process_becomes_a_message_not_a_crash(tmp_path, mon
     ok, why = pt_backend.probe()
     assert not ok and "install_raytracing_exe.bat" in why or "did not load" in why
     monkeypatch.setattr(pt_backend, "_PROBE", None)
+
+
+def test_mitsuba_probe_modes_are_known_and_diag_writes_a_report(tmp_path, monkeypatch):
+    import subprocess, sys
+    import mitsuba_probe
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    calls = []
+
+    class R:
+        returncode = 0
+
+    def fake(cmd, **k):
+        calls.append(cmd[-1] if cmd[-1] in ("qt", "app", "gl") else "bare")
+        (tmp_path / "gleek3deek_mitsuba_diag_part.txt").write_text("python 3.13\nok\n", encoding="utf-8")
+        return R()
+    monkeypatch.setattr(subprocess, "run", fake)
+    assert mitsuba_probe.diag([]) == 0
+    assert calls == ["bare", "qt", "app", "gl"]
+    text = (tmp_path / "gleek3deek_mitsuba_diag.txt").read_text(encoding="utf-8")
+    assert text.count("=== set-up:") == 4 and "exit code 0x0" in text

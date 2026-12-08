@@ -28,6 +28,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "mitsuba-probe":       # tries to start 
     from mitsuba_probe import main as _mitsuba_probe_main
     sys.exit(_mitsuba_probe_main(sys.argv[2:]))
 
+if len(sys.argv) > 1 and sys.argv[1] == "mitsuba-diag":        # tries the ray tracer's start-up in four set-ups and writes a report to the temp folder
+    from mitsuba_probe import diag as _mitsuba_diag
+    sys.exit(_mitsuba_diag(sys.argv[2:]))
+
 if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator's separate xatlas process: no window, no Qt
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))
