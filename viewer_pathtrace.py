@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 
+import os
 import numpy as np
 from PySide6.QtCore import QEventLoop, QTimer, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
@@ -137,7 +138,7 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
     cut = bool(see and getattr(t, "cutout", False))
     alpha = None
     try:
-        tex0 = a.GetTexture()
+        tex0 = a.GetTexture() or albedo
         if see and tex0 is not None and t.layers and any(o is tex0 for o in t.layers[0][1]):
             w, h, _ = tex0.GetInput().GetDimensions()
             orig = np.asarray(t.layers[0][3])
@@ -149,6 +150,13 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         # a glTF PBR part keeps its colour picture as a property texture, not the actor's own, so the lookup above misses
         # it: take the picture's own alpha channel (fringes, leaves, lace)
         alpha = texture_alpha(albedo)
+    if os.environ.get("GLEEK_PT_TIMING"):
+        try:
+            comps = albedo.GetInput().GetPointData().GetScalars().GetNumberOfComponents() if albedo is not None else None
+        except Exception:
+            comps = "?"
+        pt_core.tlog(f"part {getattr(a, '_gk_name', '') or getattr(a, '_name', '')}: alpha_mode={getattr(a, '_alpha_mode', None)}, see={see}, "
+                     f"albedo components={comps}, alpha map={'yes' if alpha is not None else 'no'}, opacity={op:.2f}")
     glass = bool(see and not cut and alpha is None and op < 0.99)
     return PtMesh(
         name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
