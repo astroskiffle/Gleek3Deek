@@ -1,6 +1,6 @@
-# Gleek3Deek v0.8.11
+# Gleek3Deek v0.9.0
 
-(In progress. Entries are added here as each change is made.)
+Version 0.9.0: path tracing now works in the packaged .exe, the .exe has a console twin for the command line, and the render command gained several options.
 
 ## New
 
@@ -15,7 +15,7 @@
 - **A console exe for the command line.** The build now also makes `Gleek3Deekc.exe` beside `Gleek3Deek.exe`: the same program as a console application, so a terminal waits for it, output can be redirected, the exit code can be read and Ctrl+C works (`--watch`). The windowed exe is unchanged. `GLEEK_NO_CONSOLE_EXE=1` skips it. (Not built or tried here: build_exe.bat on Windows is the test.)
 - **Render mode: `--dry-run` and `--watch`.** `--dry-run` prints the settings and the files that would be written or kept and stops (nothing rendered, no folder created). `--watch` renders, then re-renders a model whenever its file changes (after it stops changing), until Ctrl+C; `--watch-interval` sets the polling time.
 - **Path-traced Draft is faster in the live view.** Draft limits light to 8 bounces (others keep 12); screenshots and turntables are unchanged.
-- **Guided denoising for full-denoise screenshots and turntable frames.** The OptiX denoiser also gets albedo and normal pictures, keeping texture edges sharper; it falls back to the plain denoiser if the card or driver refuses. (Not tested on real hardware before release.)
+- **Guided denoising for full-denoise screenshots and turntable frames.** The OptiX denoiser also gets albedo and normal pictures, keeping texture edges sharper; it falls back to the plain denoiser if the card or driver refuses. (Checked on an RTX 4060.)
 - **Transparent path-traced screenshots carry no colour under clear pixels.** The studio's horizon glow was left in the RGB of fully transparent pixels (invisible where alpha is honoured, a faint band in viewers that ignore it, a halo when resized); it is now black there.
 - **Turntable export: Denoise choice (path-traced).** Off, Light (denoiser mixed in only where a frame is grainy; the old behaviour) or Full (whole frame denoised, for grainy Draft frames). Starts on Full at Draft, Light otherwise, Off if the viewport's Denoise switch is off. The command-line turntable picks Full at 64 samples or fewer. Screenshots and turntables are tested through the ray tracer's worker process too.
 
