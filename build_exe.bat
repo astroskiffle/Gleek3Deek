@@ -59,6 +59,13 @@ python -c "import importlib.util as u; print('Bundled in the exe:', [n for n in 
 rem Keep the tags / ratings library if it sits next to a previously built exe
 if exist dist\gleek3deek-library.json copy /y dist\gleek3deek-library.json "%TEMP%\g3d-library-keep.json" >nul
 if exist dist\Gleek3Deek\gleek3deek-library.json copy /y dist\Gleek3Deek\gleek3deek-library.json "%TEMP%\g3d-library-keep-onedir.json" >nul
+rem Keep the ray tracer add-on (the extras folder made by install_raytracing_exe.bat) across rebuilds: it is moved aside here and back below.
+if exist "dist\extras" if exist ".extras_keep" rmdir /s /q ".extras_keep"
+if exist "dist\extras" move "dist\extras" ".extras_keep" >nul
+if exist ".extras_keep" if exist "dist\exe_python.txt" copy /y "dist\exe_python.txt" ".extras_keep\.python" >nul
+if exist "dist\Gleek3Deek\extras" if exist ".extras_keep_onedir" rmdir /s /q ".extras_keep_onedir"
+if exist "dist\Gleek3Deek\extras" move "dist\Gleek3Deek\extras" ".extras_keep_onedir" >nul
+if exist ".extras_keep_onedir" if exist "dist\Gleek3Deek\exe_python.txt" copy /y "dist\Gleek3Deek\exe_python.txt" ".extras_keep_onedir\.python" >nul
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
@@ -73,6 +80,22 @@ if exist "%OUTD%" (
     copy /y install_raytracing_exe.bat "%OUTD%\install_raytracing_exe.bat" >nul
     python -c "import sys;print('%%d.%%d' %% sys.version_info[:2])" > "%OUTD%\exe_python.txt"
 )
+set "KEEPD=.extras_keep"
+if defined GLEEK_ONEDIR set "KEEPD=.extras_keep_onedir"
+if not exist "%KEEPD%" goto :extras_done
+set "OLDPY="
+if exist "%KEEPD%\.python" set /p OLDPY=<"%KEEPD%\.python"
+set "NEWPY="
+if exist "%OUTD%\exe_python.txt" set /p NEWPY=<"%OUTD%\exe_python.txt"
+if defined OLDPY if not "%OLDPY%"=="%NEWPY%" goto :extras_changed
+if exist "%KEEPD%\.python" del "%KEEPD%\.python"
+move "%KEEPD%" "%OUTD%\extras" >nul
+echo Kept the ray tracer add-on ^(extras folder^).
+goto :extras_done
+:extras_changed
+echo The build Python changed ^(%OLDPY% to %NEWPY%^), so the old ray tracer add-on does not fit: run install_raytracing_exe.bat again.
+rmdir /s /q "%KEEPD%"
+:extras_done
 echo.
 if defined GLEEK_ONEDIR ( echo Done: dist\Gleek3Deek\Gleek3Deek.exe ) else ( echo Done: dist\Gleek3Deek.exe )
 pause

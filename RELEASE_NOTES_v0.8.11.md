@@ -14,6 +14,8 @@
 
 - **Turntable export: Denoise choice (path-traced).** Off, Light (denoiser mixed in only where a frame is grainy; the old behaviour) or Full (whole frame denoised, for grainy Draft frames). Starts on Full at Draft, Light otherwise, Off if the viewport's Denoise switch is off. The command-line turntable picks Full at 64 samples or fewer. Screenshots and turntables are tested through the ray tracer's worker process too.
 
+- **`build_exe.bat` keeps the ray tracer add-on.** The `extras` folder is moved aside while `dist` is rebuilt and put back afterwards (not if the build's Python version changed). The script now has Windows line endings throughout.
+
 ## Changed
 
 - Behind the scenes: every on/off setting is now read through one shared helper (`settings_util.setting_bool`) instead of 40 copies of the same line, so a saved value is always interpreted the same way.

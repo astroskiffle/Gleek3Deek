@@ -1818,3 +1818,13 @@ def test_screenshot_and_turntable_work_through_the_worker_process(monkeypatch, t
         v._pt.close()
     finally:
         v.close()
+
+
+def test_the_build_keeps_the_ray_tracer_add_on_across_rebuilds():
+    from pathlib import Path
+    bat = (Path(__file__).resolve().parent.parent / "build_exe.bat").read_bytes()
+    text = bat.decode("utf-8")
+    assert b"\n" not in bat.replace(b"\r\n", b"")                    # labels and goto need Windows line ends throughout
+    i_keep, i_rm, i_back = text.index('move "dist\\extras" ".extras_keep"'), text.index("rmdir /s /q dist"), text.index('move "%KEEPD%" "%OUTD%\\extras"')
+    assert i_keep < i_rm < i_back                                    # moved aside before dist is deleted, back after the build
+    assert ".python" in text and "exe_python.txt" in text            # and not put back when the build's Python version changed
