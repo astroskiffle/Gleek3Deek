@@ -1096,3 +1096,16 @@ def test_the_uv_edge_list_is_kept_with_the_part_data():
     v._uv_data = [{"tris": np.array([[0, 1, 2], [2, 1, 3]])}]
     first = v._uv_edges(0)
     assert len(first) == 5 and v._uv_edges(0) is first
+
+
+def test_every_qt_name_the_uv_view_module_uses_is_imported():
+    """A missing import only shows when the widget first runs (the stubbed tests never draw), so check the names directly."""
+    import ast
+    import os
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "viewer_widgets.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    imported = {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    defined = {n.name for n in ast.walk(tree) if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
+    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and re.match(r"Q[A-Z]", n.id)}
+    assert not (used - imported - defined)

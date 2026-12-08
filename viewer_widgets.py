@@ -7,8 +7,8 @@ import math
 import numpy as np
 import os
 import time
-from PySide6.QtCore import QLineF, QObject, QPointF, QRectF, QRunnable, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QLineF, QObject, QPointF, QRectF, QRunnable, QSettings, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton,
     QVBoxLayout, QWidget)
 from analysis import (build_export_polydata, Cancelled, CANNY_SENSITIVITY, CONTROL_MAPS, CONTROL_SIZES, LINE_DETAIL,
