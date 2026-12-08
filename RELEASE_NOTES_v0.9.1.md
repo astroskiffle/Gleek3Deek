@@ -9,7 +9,7 @@
 - **Path-traced view: fabrics with no metallic setting are no longer metal.** A glTF fabric (sheen extension) that gives no `metallicFactor` and has no metallic map is treated as non-metal in the path tracer, where the glTF default had made the sofa's fringe a dark mirror of the room.
 - **Path-traced view: `KHR_materials_specular` strength** now scales the highlight of plain surfaces (matte fabrics were too shiny).
 - **Path-traced view: pale rim around fringes and cut-outs.** The model-versus-sky measurement ended inside a see-through strand, so the background colour (or a transparent PNG's alpha) bled into fringe edges even with a cushion behind. It now looks through to what lies behind.
-- **Path-traced view: hard lines in repeated bump maps.** A bump map tiled many times (the sofa leather repeats ten times) showed a straight seam where one copy met the next when its opposite edges did not match. Such maps are now blended so they tile without a line.
+- **Path-traced view: seam across the sofa leather.** The leather's bump map is repeated ten times and its edges do not match, which showed as a straight line of different shading. A repeated bump map that does not tile is now used once across the surface, as the standard view does.
 - **Transparent path-traced screenshots** carry no colour under clear pixels.
 
 ## Known

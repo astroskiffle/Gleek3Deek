@@ -2032,23 +2032,18 @@ def test_a_fabric_that_never_says_it_is_metal_is_not_metal():
     assert not formats._fabric_without_metal({"pbrMetallicRoughness": {}})                    # no sheen: the glTF default stands
 
 
-def test_make_tileable_removes_a_hard_edge_and_leaves_a_tiling_map_alone():
+def test_tiles_cleanly_tells_a_hard_edge_from_a_seamless_map():
     import pt_core
     rng = np.random.default_rng(1)
-    n = 64
-    ramp = np.linspace(40, 215, n).astype(np.float32)
-    a = np.zeros((n, n, 3), np.uint8)
-    a[..., 0] = ramp[:, None]                      # a ramp down the picture: the top and bottom rows differ a lot
-    a[..., 1] = 128
-    a[..., 2] = 200
-    b = pt_core.make_tileable(a)
-    assert abs(b[0].astype(float) - b[-1].astype(float)).mean() < abs(a[0].astype(float) - a[-1].astype(float)).mean() / 4
-    smooth = rng.integers(60, 200, (n, n, 3)).astype(np.uint8)      # a noise grain tiles by nature: its edges match as well as any rows do
-    assert pt_core.make_tileable(smooth) is smooth
-    assert pt_core.make_tileable(np.zeros((4, 4, 3), np.uint8)).shape == (4, 4, 3)
+    ramp = np.linspace(40, 215, 64).astype(np.uint8)
+    a = np.zeros((64, 64, 3), np.uint8)
+    a[..., 0] = ramp[:, None]
+    assert not pt_core.tiles_cleanly(a)
+    assert pt_core.tiles_cleanly(rng.integers(60, 200, (64, 64, 3)).astype(np.uint8))
+    assert pt_core.tiles_cleanly(np.zeros((4, 4, 3), np.uint8))
 
 
-def test_repeated_normal_map_is_made_tileable_but_a_single_one_is_not():
+def test_repeated_normal_map_that_does_not_tile_is_used_once_but_a_single_one_is_not_touched():
     import pt_core
     a = np.zeros((32, 32, 3), np.uint8)
     a[..., 0] = np.linspace(0, 255, 32).astype(np.uint8)[:, None]
@@ -2057,12 +2052,13 @@ def test_repeated_normal_map_is_made_tileable_but_a_single_one_is_not():
 
     def tex(arr, name, mode, raw=False, xf=None):
         seen[name] = arr
+        seen["xf"] = xf
         return {"type": "bitmap"}
     ident = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
     tiled = ((10, 0, 0), (0, 10, 0), (0, 0, 1))
     pt_core.bsdf_dict(pt_core.PtMesh(name="x", verts=np.zeros((3, 3), np.float32), faces=np.array([[0, 1, 2]]), normal_tex=a,
                                      uv_xf={"normal": tiled}), tex)
-    assert not np.array_equal(seen["normal"], a)
+    assert seen["xf"] is None
     pt_core.bsdf_dict(pt_core.PtMesh(name="x", verts=np.zeros((3, 3), np.float32), faces=np.array([[0, 1, 2]]), normal_tex=a,
                                      uv_xf={"normal": ident}), tex)
     assert np.array_equal(seen["normal"], a)

@@ -556,37 +556,20 @@ def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
     return bool(np.all(counts == 2))
 
 
-def make_tileable(arr: np.ndarray, ratio: float = 1.3) -> np.ndarray:
-    """A bump map that is repeated many times shows a hard line where one copy meets the next if its opposite edges do not
-    match. For each direction in which they match worse than neighbouring rows do (by `ratio`), cross-fade the picture
-    with a copy of itself shifted by half, weighted so the edges become the shifted copy (which continues across the
-    wrap). Maps that already tile are returned unchanged."""
+def tiles_cleanly(arr: np.ndarray, ratio: float = 1.3) -> bool:
+    """False when a map's opposite edges differ by clearly more than neighbouring rows do, so repeating it would show a
+    hard line where the copies meet."""
     a = np.asarray(arr)
-    if a.ndim != 3 or a.shape[2] < 3 or min(a.shape[:2]) < 8:
-        return arr
+    if a.ndim != 3 or min(a.shape[:2]) < 8:
+        return True
     f = a[..., :3].astype(np.float32)
-    done = False
     for axis in (0, 1):
         n = f.shape[axis]
         wrap = float(np.abs(np.take(f, 0, axis) - np.take(f, n - 1, axis)).mean())
         adj = float(np.abs(np.diff(f, axis=axis)).mean())
-        if wrap <= ratio * max(adj, 1e-3):
-            continue
-        t = (np.arange(n, dtype=np.float32) + 0.5) / n
-        w = np.sin(np.pi * t) ** 2                                  # 0 at the edges, 1 in the middle
-        shape = [1, 1, 1]
-        shape[axis] = n
-        w = w.reshape(shape)
-        f = f * w + np.roll(f, n // 2, axis) * (1.0 - w)
-        done = True
-    if not done:
-        return arr
-    v = f / 127.5 - 1.0                                              # a blend of normals is shorter than one: stretch back to length 1
-    ln = np.linalg.norm(v, axis=2, keepdims=True)
-    f = (v / np.where(ln < 1e-4, 1.0, ln) + 1.0) * 127.5
-    out = a.copy()
-    out[..., :3] = np.clip(f + 0.5, 0, 255).astype(a.dtype)
-    return out
+        if wrap > ratio * max(adj, 1e-3):
+            return False
+    return True
 
 
 def bsdf_dict(m: PtMesh, tex) -> dict:
@@ -600,8 +583,8 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         """tex() with the map's own texture-coordinate transform when it has one."""
         if k == "normal" and os.environ.get("GLEEK_PT_NO_NORMAL_TILING"):          # a test switch: a bump map seam from tiling?
             return tex(arr, name, mode, raw)
-        if k == "normal" and k in xf and max(abs(xf[k][0][0]), abs(xf[k][1][1])) > 1.5:      # repeated several times: no hard lines
-            arr = make_tileable(arr)
+        if k == "normal" and k in xf and max(abs(xf[k][0][0]), abs(xf[k][1][1])) > 1.5 and not tiles_cleanly(arr):
+            return tex(arr, name, mode, raw)        # a bump map that does not tile (the sofa leather) is used once, as in the standard view
         return tex(arr, name, mode, raw, xf=xf[k]) if k in xf else tex(arr, name, mode, raw)
     base = (T(m.base_tex, "base", "RGB", False, "base") if m.base_tex is not None
             else {"type": "mesh_attribute", "name": "vertex_color"} if m.vcol is not None and not m.glass
