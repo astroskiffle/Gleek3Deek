@@ -2003,3 +2003,11 @@ def test_cut_out_parts_are_lit_from_both_sides():
     d = pt_core.bsdf_dict(PtMesh("fringe", v, f, base_tex=img, alpha_tex=np.full((4, 4), 255, np.uint8)), _tex)
     assert d["type"] == "mask" and d["material"]["type"] == "twosided"
     assert pt_core.bsdf_dict(PtMesh("solid", v, f, base_tex=img), _tex)["type"] == "principled"
+
+
+def test_gltf_specular_strength_scales_the_highlight():
+    v, f = _cube()
+    img = np.zeros((4, 4, 3), np.uint8)
+    assert "specular" not in pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img), _tex)
+    assert abs(pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img, specular=0.3), _tex)["specular"] - 0.15) < 1e-9
+    assert pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img, specular=5.0), _tex)["specular"] == 1.0

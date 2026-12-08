@@ -160,7 +160,7 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
     glass = bool(see and not cut and alpha is None and op < 0.99)
     return PtMesh(
         name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
-        normals=nrm_a, uv=uv_a, vcol=vcol, uv_xf=getattr(a, "_uv_xf", None),
+        normals=nrm_a, uv=uv_a, vcol=vcol, uv_xf=getattr(a, "_uv_xf", None), specular=float(getattr(a, "_specular", 1.0)),
         matrix=np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)], np.float64),
         base_rgb=(float(r), float(g), float(b)) if albedo is None else (1.0, 1.0, 1.0),
         base_tex=texture_array(albedo, cache), rough=float(pbr[1]), metal=float(pbr[0]),

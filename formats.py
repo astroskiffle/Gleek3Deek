@@ -2694,7 +2694,8 @@ def gltf_primitive_materials(path: str) -> list:
                     occ = None
             out.append({"color": tuple(col), "emissive": em, "occlusion": occ,
                         "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces, "path": node_path,
-                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr"), "uv_xf": uv_transforms(m)})
+                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr"), "uv_xf": uv_transforms(m),
+                        "specular": float((m.get("extensions", {}).get("KHR_materials_specular") or {}).get("specularFactor", 1.0))})
         return out
     except Exception:
         return []
@@ -2829,6 +2830,7 @@ def _import_actors(path: str, ext: str) -> list:
             if prim is not None:
                 a._path = prim.get("path")                # the node names above this part (the Parts tree)
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
+                a._specular = prim.get("specular", 1.0)                         # KHR_materials_specular strength (the path tracer scales its highlights by it)
                 a._alpha_mode = prim.get("alpha_mode")                          # OPAQUE, MASK or BLEND
                 a._uv_xf = prim.get("uv_xf")                                    # see uv_transforms (the path tracer uses it)
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:

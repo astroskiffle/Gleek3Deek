@@ -72,6 +72,7 @@ class PtMesh:
     glass: bool = False                        # see-through like glass: reflects, and light passes through it
     glass_closed: bool = False                 # a closed shell (a bottle) rather than a single sheet (a window pane)
     two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
+    specular: float = 1.0                      # glTF KHR_materials_specular strength: scales the plain-surface highlight (1 = the default)
     uv_xf: dict | None = None                  # per-map 3x3 texture-coordinate transforms {'base','normal','mr','emissive'} (glTF KHR_texture_transform)
     vcol: np.ndarray | None = None             # N x 3 uint8: per-vertex colours (display values) used as the base colour when there is no map
 
@@ -584,6 +585,8 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
             b = {"type": "normalmap", "normalmap": T(m.normal_tex, "normal", "RGB", True, "normal"), "bsdf": b}
         return b
     b = {"type": "principled", "base_color": base}
+    if abs(float(m.specular) - 1.0) > 1e-6:
+        b["specular"] = min(max(0.5 * float(m.specular), 0.0), 1.0)          # Mitsuba's default 0.5 is glTF's default strength
     if m.orm_tex is not None:
         a = np.asarray(m.orm_tex)
         b["roughness"] = T(a[..., 1], "rough", "L", True, "mr")
@@ -627,7 +630,7 @@ def merge_same_material(meshes: list) -> list:
             continue
         key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
                tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
-               m.normals is not None, m.uv is not None, repr(m.uv_xf))
+               m.normals is not None, m.uv is not None, repr(m.uv_xf), round(float(m.specular), 4))
         if key not in groups:
             groups[key] = []
             order.append(("grp", key))
