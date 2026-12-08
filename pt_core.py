@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+import os
 import numpy as np
 
 MAX_SPP = 512                      # a still camera stops refining here
@@ -558,6 +559,8 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
     xf = m.uv_xf or {}
+    if os.environ.get("GLEEK_PT_NO_NORMALMAPS"):                 # a test switch: does a seam in a surface come from its normal map?
+        m = replace(m, normal_tex=None)
 
     def T(arr, name, mode, raw=False, k=None):
         """tex() with the map's own texture-coordinate transform when it has one."""
