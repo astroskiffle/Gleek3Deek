@@ -12,7 +12,8 @@ import sys
 
 def _state(tr) -> dict:
     return {"denoise_ok": getattr(tr, "denoise_ok", True), "denoise_error": getattr(tr, "denoise_error", ""),
-            "fast_light": getattr(tr, "fast_light", None), "mask_ok": getattr(tr, "mask_ok", True)}
+            "fast_light": getattr(tr, "fast_light", None), "mask_ok": getattr(tr, "mask_ok", True),
+            "guided_ok": getattr(tr, "guided_ok", True), "guided_error": getattr(tr, "guided_error", "")}
 
 
 def serve(conn, make_tracer) -> None:
@@ -34,9 +35,11 @@ def serve(conn, make_tracer) -> None:
                 res = tr.set_light(*args)
             elif cmd == "render":
                 res = tr.render(*args)
+            elif cmd == "guides":
+                res = tr.guides(*args)
             elif cmd == "denoise":
                 tr.denoise_ok = args[1]
-                res = tr.denoise(args[0])
+                res = tr.denoise(args[0], args[2]) if len(args) > 2 and args[2] else tr.denoise(args[0])
             elif cmd == "close":
                 if tr is not None:
                     tr.close()

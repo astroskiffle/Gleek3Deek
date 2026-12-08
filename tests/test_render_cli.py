@@ -123,3 +123,106 @@ def test_main_py_answers_version_without_opening_the_app():
     r = subprocess.run([sys.executable, os.path.join(here, "main.py"), "render", "--version"], capture_output=True, text=True,
                        timeout=60, cwd=here)
     assert r.returncode == 0 and r.stdout.startswith("Gleek3Deek ")
+
+
+def test_dry_run_lists_files_and_renders_nothing(tmp_path, capsys):
+    import render_cli
+    model = tmp_path / "car.obj"
+    model.write_text("v 0 0 0\n")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "car_depth.png").write_bytes(b"x")
+    code = render_cli.run([str(model), "--out", str(out), "--maps", "depth,parts", "--screenshot",
+                           "--turntable", "gif", "--contact-sheet", "--dry-run"])
+    text = capsys.readouterr().out
+    assert code == 0
+    assert "keep" in text and "car_depth.png" in text and "(exists)" in text
+    for name in ("car_parts.png", "car_parts.json", "car_screenshot.png", "car_turntable.gif", "contact_sheet.png"):
+        assert name in text
+    assert "nothing was rendered" in text
+    assert sorted(p.name for p in out.iterdir()) == ["car_depth.png"]      # nothing written
+    # --force turns a kept file into a write
+    render_cli.run([str(model), "--out", str(out), "--maps", "depth", "--dry-run", "--force"])
+    assert "write" in capsys.readouterr().out
+
+
+def test_dry_run_does_not_create_out_folder(tmp_path, capsys):
+    import render_cli
+    model = tmp_path / "a.obj"
+    model.write_text("v 0 0 0\n")
+    out = tmp_path / "new"
+    assert render_cli.run([str(model), "--out", str(out), "--dry-run", "--view", "top", "--ortho"]) == 0
+    text = capsys.readouterr().out
+    assert not out.exists() and "top, orthographic" in text and "a_depth.png" in text
+
+
+def test_changed_models_and_snapshot(tmp_path):
+    import render_cli
+    a = tmp_path / "a.obj"
+    a.write_text("1")
+    s1 = render_cli.snapshot([str(a), str(tmp_path / "missing.obj")])
+    assert list(s1) == [str(a)]
+    assert render_cli.changed_models(s1, s1) == []
+    a.write_text("22")
+    s2 = render_cli.snapshot([str(a)])
+    assert render_cli.changed_models(s1, s2) == [str(a)]
+    assert render_cli.changed_models({}, s2) == [str(a)]
+
+
+def test_watch_loop_renders_changed_files_once():
+    import render_cli
+    state = {"v": {"a": (1, 1), "b": (1, 1)}}
+    ticks = []
+    rendered = []
+
+    def models():
+        return list(state["v"])
+
+    def snap_patch(paths):
+        return {p: state["v"][p] for p in paths if p in state["v"]}
+
+    orig = render_cli.snapshot
+    render_cli.snapshot = snap_patch
+    try:
+        def sleep(t):
+            ticks.append(t)
+            if len(ticks) == 3:                      # a changes after the third wait
+                state["v"]["a"] = (2, 5)
+
+        def stop():
+            return len(ticks) >= 8
+        render_cli.watch_loop(models, rendered.append, sleep, 1.0, stop, say=lambda t: None, settle=0.1)
+    finally:
+        render_cli.snapshot = orig
+    assert rendered == ["a"]
+
+
+def test_watch_loop_waits_for_a_file_that_is_still_changing():
+    import render_cli
+    state = {"v": {"a": (1, 1)}, "n": 0}
+    rendered, ticks = [], []
+
+    def snap(paths):
+        return {p: state["v"][p] for p in paths}
+
+    def sleep(t):
+        ticks.append(t)
+        if t == 0.1 and state["n"] == 0:             # change while settling: file still being written
+            state["n"] = 1
+            state["v"]["a"] = (3, 9)
+        elif len(ticks) == 1:
+            state["v"]["a"] = (2, 2)
+
+    orig = render_cli.snapshot
+    render_cli.snapshot = snap
+    try:
+        render_cli.watch_loop(lambda: ["a"], rendered.append, sleep, 1.0, lambda: len(ticks) >= 6, say=lambda t: None, settle=0.1)
+    finally:
+        render_cli.snapshot = orig
+    assert rendered == ["a"]                          # rendered once, after it settled
+
+
+def test_strip_watch():
+    import render_cli
+    assert render_cli._strip_watch(["m.obj", "--watch", "--watch-interval", "2", "--out", "o"]) == ["m.obj", "--out", "o"]
+    assert render_cli._strip_watch(["m.obj", "--watch-interval=3", "--watch"]) == ["m.obj"]

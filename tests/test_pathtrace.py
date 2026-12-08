@@ -143,7 +143,7 @@ class FakeTracer:
         FakeTracer.built += 1
         self.meshes, self.env_image, self.sun, self.calls, self.closed = meshes, env_image, sun, [], False
 
-    def render(self, cam, spp, seed=0):
+    def render(self, cam, spp, seed=0, depth=None):
         self.calls.append((cam["w"], cam["h"], spp))
         img = np.full((cam["h"], cam["w"], 4), 0.5, np.float32)
         img[..., 3] = 1.0
@@ -1828,3 +1828,117 @@ def test_the_build_keeps_the_ray_tracer_add_on_across_rebuilds():
     i_keep, i_rm, i_back = text.index('move "dist\\extras" ".extras_keep"'), text.index("rmdir /s /q dist"), text.index('move "%KEEPD%" "%OUTD%\\extras"')
     assert i_keep < i_rm < i_back                                    # moved aside before dist is deleted, back after the build
     assert ".python" in text and "exe_python.txt" in text            # and not put back when the build's Python version changed
+
+
+def test_draft_limits_live_bounces_only():
+    assert pt_core.live_depth(pt_core.PT_QUALITY["draft"]) == 4
+    for k in ("good", "high", "best"):
+        assert pt_core.live_depth(pt_core.PT_QUALITY[k]) is None
+    assert pt_core.live_depth({"depth": 99}) is None
+
+
+class _FakeMi:
+    """Just enough of Mitsuba to see which integrator and arguments the tracer uses."""
+    def __init__(self):
+        self.loaded, self.renders = [], []
+
+    def load_dict(self, d):
+        self.loaded.append(d)
+        return ("obj", d.get("type"), d.get("max_depth"))
+
+    def render(self, scene, sensor=None, integrator=None, spp=1, seed=0):
+        self.renders.append(integrator)
+        return np.zeros((2, 3, 4), np.float32)
+
+
+def _bare_tracer(mi):
+    import pt_backend
+    t = object.__new__(pt_backend.PathTracer)
+    t.mi, t.scene, t.mask_ok, t._twin = mi, "scene", False, None
+    t._sensor = lambda cam, spp: "sensor"
+    return t
+
+
+def test_render_depth_uses_a_cached_limited_integrator():
+    mi = _FakeMi()
+    t = _bare_tracer(mi)
+    t.render({}, 1, 0)
+    t.render({}, 1, 0, depth=4)
+    t.render({}, 1, 0, depth=4)
+    t.render({}, 1, 0, depth=12)
+    assert mi.renders == [None, ("obj", "path", 4), ("obj", "path", 4), None]
+    assert len([d for d in mi.loaded if d.get("max_depth") == 4]) == 1
+
+
+def test_guided_denoise_falls_back_to_the_plain_one():
+    class Mi:
+        TensorXf = staticmethod(lambda a: a)
+
+        class OptixDenoiser:
+            def __init__(self, input_size, albedo, normals, temporal):
+                self.guided = albedo
+
+            def __call__(self, x, **kw):
+                if self.guided:
+                    raise RuntimeError("no guides")
+                return x * 0.5
+    import pt_backend
+    t = object.__new__(pt_backend.PathTracer)
+    t.mi, t._denoisers, t.denoise_ok = Mi, {}, True
+    arr = np.ones((2, 3, 4), np.float32)
+    t._guide = (np.ones((2, 3, 3), np.float32), np.ones((2, 3, 3), np.float32), None)
+    out = t.denoise(arr, guided=True)
+    assert np.allclose(out[..., :3], 0.5) and np.allclose(out[..., 3], 1.0)
+    assert t.guided_ok is False and "no guides" in t.guided_error and t.denoise_ok is True
+    assert t.guides({}) is False                                 # switched off for good
+
+
+def test_guided_denoise_passes_the_guides():
+    seen = {}
+
+    class Mi:
+        TensorXf = staticmethod(lambda a: a)
+
+        class OptixDenoiser:
+            def __init__(self, input_size, albedo, normals, temporal):
+                seen["init"] = (albedo, normals)
+
+            def __call__(self, x, albedo=None, normals=None, to_sensor=None):
+                seen["kw"] = (albedo is not None, normals is not None, to_sensor)
+                return x * 0.25
+    import pt_backend
+    t = object.__new__(pt_backend.PathTracer)
+    t.mi, t._denoisers, t.denoise_ok = Mi, {}, True
+    t._guide = (np.ones((2, 3, 3), np.float32), np.ones((2, 3, 3), np.float32), "T")
+    out = t.denoise(np.ones((2, 3, 3), np.float32), guided=True)
+    assert seen["init"] == (True, True) and seen["kw"] == (True, True, "T") and np.allclose(out, 0.25)
+    assert t._guide is None                                      # used once
+
+
+def test_remote_tracer_passes_depth_and_guides():
+    import pt_backend
+
+    class G(FakeTracer):
+        got = []
+        guided_ok = True
+
+        def render(self, cam, spp, seed=0, depth=None):
+            G.got.append(("render", depth))
+            return super().render(cam, spp, seed)
+
+        def guides(self, cam):
+            G.got.append(("guides",))
+            return True
+
+        def denoise(self, arr, guided=False):
+            G.got.append(("denoise", guided))
+            return arr
+    spawn, srv = _worker_pair(G)
+    rt = pt_backend.RemotePathTracer([], _spawn=spawn)
+    img = rt.render({"w": 4, "h": 3}, 2, 0)
+    rt.render({"w": 4, "h": 3}, 2, 0, 4)
+    assert rt.guides({"w": 4, "h": 3}) is True
+    rt.denoise(img, True)
+    rt.denoise(img)
+    assert G.got == [("render", None), ("render", 4), ("guides",), ("denoise", True), ("denoise", False)]
+    rt.close()

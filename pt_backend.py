@@ -238,10 +238,23 @@ class PathTracer:
             "sampler": {"type": "independent", "sample_count": int(spp)},
             "film": {"type": "hdrfilm", "width": cam["w"], "height": cam["h"], "pixel_format": "rgba", "rfilter": {"type": "box"}}})
 
-    def render(self, cam: dict, spp: int, seed: int = 0) -> np.ndarray:
-        """A linear float image (h x w x 4: red, green, blue, and how much of the pixel is model rather than sky) of `spp` samples."""
+    def _depth_integrator(self, depth):
+        """A path integrator limited to `depth` bounces (cached); None for the scene's own (12 bounces)."""
+        if not depth or int(depth) >= 12:
+            return None
+        d = int(depth)
+        cache = self.__dict__.setdefault("_depth_ints", {})
+        if d not in cache:
+            cache[d] = self.mi.load_dict({"type": "path", "max_depth": d})
+        return cache[d]
+
+    def render(self, cam: dict, spp: int, seed: int = 0, depth=None) -> np.ndarray:
+        """A linear float image (h x w x 4: red, green, blue, and how much of the pixel is model rather than sky) of `spp` samples.
+        `depth` lowers the number of light bounces (faster, a little darker in glass and shadows); None = all."""
         sensor = self._sensor(cam, spp)
-        out = np.array(self.mi.render(self.scene, sensor=sensor, spp=int(spp), seed=int(seed)), dtype=np.float32)
+        ig = self._depth_integrator(depth)
+        kw = {"integrator": ig} if ig is not None else {}
+        out = np.array(self.mi.render(self.scene, sensor=sensor, spp=int(spp), seed=int(seed), **kw), dtype=np.float32)
         if self.mask_ok:
             try:
                 a = np.array(self.mi.render(self.scene, sensor=sensor, integrator=self._mask_int, spp=int(spp), seed=int(seed)),
@@ -254,10 +267,54 @@ class PathTracer:
                 self.mask_ok = False                             # keep going; the sky then cannot be told apart from the model
         return out
 
-    def denoise(self, arr: np.ndarray) -> np.ndarray:
-        """The OptiX AI denoiser on the colour channels (the coverage channel is kept as it is); unchanged if unavailable."""
+    guided_ok = True                  # False once the albedo/normal guided denoiser failed; the plain one is used then
+    guided_error = ""
+    _guide = None
+
+    def guides(self, cam: dict) -> bool:
+        """Render the albedo and shading-normal pictures for `cam` (cheap, 8 samples) and keep them for the next
+        denoise(guided=True). Returns False when that is not possible (the plain denoiser is then used)."""
+        self._guide = None
+        if not (self.guided_ok and self.denoise_ok):
+            return False
+        try:
+            mi = self.mi
+            sensor = mi.load_dict({
+                "type": "perspective", "fov": cam["fov_y"], "fov_axis": "y", "near_clip": 1e-3, "far_clip": 1e6,
+                "to_world": mi.ScalarTransform4f().look_at(origin=cam["origin"], target=cam["target"], up=cam["up"]),
+                "sampler": {"type": "independent", "sample_count": 8},
+                "film": {"type": "hdrfilm", "width": cam["w"], "height": cam["h"], "pixel_format": "rgb", "rfilter": {"type": "box"}}})
+            ig = mi.load_dict({"type": "aov", "aovs": "albedo:albedo,nn:sh_normal", "img": {"type": "path", "max_depth": 1}})
+            t = np.array(mi.render(self.scene, sensor=sensor, integrator=ig, spp=8, seed=7), dtype=np.float32)
+            if t.ndim != 3 or t.shape[2] < 9:
+                raise RuntimeError(f"guide image has {t.shape[2] if t.ndim == 3 else '?'} channels, expected 9")
+            self._guide = (np.ascontiguousarray(t[..., 3:6]), np.ascontiguousarray(t[..., 6:9]), sensor.world_transform().inverse())
+            return True
+        except Exception as e:
+            self.guided_ok = False
+            self.guided_error = str(e)[:160]
+            return False
+
+    def denoise(self, arr: np.ndarray, guided: bool = False) -> np.ndarray:
+        """The OptiX AI denoiser on the colour channels (the coverage channel is kept as it is); unchanged if unavailable.
+        guided=True also feeds it the albedo and normals from guides() when they match the picture; if that fails the plain
+        denoiser is used."""
         if not self.denoise_ok:
             return arr
+        g, self._guide = (self._guide, None) if guided else (None, None)
+        if g is not None and g[0].shape[:2] == arr.shape[:2] and self.guided_ok:
+            try:
+                h, w = arr.shape[:2]
+                den = self._denoisers.get((w, h, "g"))
+                if den is None:
+                    den = self._denoisers[(w, h, "g")] = self.mi.OptixDenoiser(input_size=[w, h], albedo=True, normals=True, temporal=False)
+                mi = self.mi
+                rgb = np.array(den(mi.TensorXf(np.ascontiguousarray(arr[..., :3])), albedo=mi.TensorXf(g[0]),
+                                   normals=mi.TensorXf(g[1]), to_sensor=g[2]), dtype=np.float32)
+                return np.concatenate([rgb, arr[..., 3:]], -1) if arr.shape[2] > 3 else rgb
+            except Exception as e:
+                self.guided_ok = False
+                self.guided_error = str(e)[:160]
         try:
             h, w = arr.shape[:2]
             den = self._denoisers.get((w, h))
@@ -356,7 +413,7 @@ class RemotePathTracer:
             code = self._proc.poll() if self._proc is not None else None
             raise RuntimeError("The ray tracer process stopped" + (f" (exit code {code & 0xFFFFFFFF:#x})" if code is not None else "")
                                + ". Details are in gleek3deek_mitsuba_worker.log in the temp folder.") from e
-        for k in ("denoise_error", "fast_light", "mask_ok"):
+        for k in ("denoise_error", "fast_light", "mask_ok", "guided_ok", "guided_error"):
             if k in state:
                 setattr(self, k, state[k])
         if "denoise_ok" in state:
@@ -371,11 +428,17 @@ class RemotePathTracer:
     def set_light(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None) -> bool:
         return bool(self._call("set_light", env_image, env_rgb, sun))
 
-    def render(self, cam: dict, spp: int, seed: int = 0):
-        return self._call("render", cam, spp, seed)
+    guided_ok = True
+    guided_error = ""
 
-    def denoise(self, arr):
-        return self._call("denoise", arr, self.denoise_ok) if self.denoise_ok else arr
+    def render(self, cam: dict, spp: int, seed: int = 0, depth=None):
+        return self._call("render", cam, spp, seed, depth) if depth else self._call("render", cam, spp, seed)
+
+    def guides(self, cam: dict) -> bool:
+        return bool(self._call("guides", cam)) if (self.denoise_ok and self.guided_ok) else False
+
+    def denoise(self, arr, guided: bool = False):
+        return self._call("denoise", arr, self.denoise_ok, bool(guided)) if self.denoise_ok else arr
 
     def close(self):
         try:

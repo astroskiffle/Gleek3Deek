@@ -95,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--cell", type=int, default=384, metavar="PX", help="contact sheet: size of each picture (default 384)")
     from render_look import add_look_arguments
     add_look_arguments(p)
+    p.add_argument("--dry-run", action="store_true", help="show the settings and the files that would be written or kept, then stop without rendering")
+    p.add_argument("--watch", action="store_true", help="after rendering, keep running and render a model again whenever its file changes (Ctrl+C to stop)")
+    p.add_argument("--watch-interval", type=float, default=1.0, metavar="SEC", help="--watch: how often to look for changes (default 1)")
     p.add_argument("--max-files", type=int, default=500, metavar="N", help="stop after this many models in a folder (default 500)")
     p.add_argument("--verbose", action="store_true", help="print more detail (versions, graphics card, timings, the graphics log) to the error stream")
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing except errors")
@@ -138,6 +141,92 @@ def unique_stems(paths):
         seen[stem] = n
         out.append(stem if n == 1 else f"{stem}_{n}")
     return out
+
+
+def plan_outputs(args, models, maps, look, use_comfy, out_dir):
+    """The files a run would produce: [(path, exists, action)] where action is 'write' or 'keep'. Pure; touches nothing."""
+    stems = unique_stems(models)
+    names = []
+    for stem in stems:
+        for k in maps:
+            names.append(f"{stem}_{k}.png")
+            if k == "parts":
+                names.append(f"{stem}_parts.json")
+        if use_comfy:
+            names.append(f"{stem}_ai.png")
+        if args.sheet:
+            names.append(f"{stem}_sheet.png")
+        if args.screenshot:
+            names.append(f"{stem}_screenshot.png")
+        if args.turntable:
+            names.append(f"{stem}_turntable" + ("" if args.turntable == "png" else "." + args.turntable))
+    if args.contact_sheet:
+        names.append("contact_sheet.png")
+    out = []
+    for n in names:
+        fp = os.path.join(out_dir, n)
+        ex = os.path.exists(fp)
+        out.append((fp, ex, "keep" if (ex and not args.force) else "write"))
+    return out
+
+
+def snapshot(models):
+    """{path: (mtime, size)} for the files that exist; used by --watch to spot changes."""
+    snap = {}
+    for p in models:
+        try:
+            st = os.stat(p)
+            snap[p] = (st.st_mtime, st.st_size)
+        except OSError:
+            pass
+    return snap
+
+
+def changed_models(old, new):
+    """Paths that are new or whose time/size differ between two snapshots (sorted)."""
+    return sorted(p for p, sig in new.items() if old.get(p) != sig)
+
+
+def watch_loop(models_fn, render_fn, sleep, interval, should_stop, say=print, settle=0.5):
+    """Poll models_fn() and call render_fn(path) for each changed model. A file is rendered only once it has stopped
+    changing for one more poll (so half-saved files are skipped). should_stop() ends the loop."""
+    last = snapshot(models_fn())
+    while not should_stop():
+        sleep(interval)
+        cur = snapshot(models_fn())
+        ch = changed_models(last, cur)
+        if not ch:
+            continue
+        sleep(settle)
+        again = snapshot(models_fn())
+        stable = [p for p in ch if again.get(p) == cur.get(p)]
+        for p in stable:
+            say(f"changed: {os.path.basename(p)}")
+            render_fn(p)
+        last = {**again, **{p: last[p] for p in ch if p not in stable and p in last}}
+        for p in ch:
+            if p not in stable:
+                last.pop(p, None)
+
+
+def _strip_watch(argv):
+    out, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+        elif a == "--watch":
+            continue
+        elif a == "--watch-interval":
+            skip = True
+        elif a.startswith("--watch-interval="):
+            continue
+        else:
+            out.append(a)
+    return out
+
+
+def view_name(args, argv):
+    return args.view if "--view" in argv else ("iso" if (args.turntable or args.contact_sheet) else args.view)
 
 
 def _say(args, text):
@@ -248,6 +337,31 @@ def run(argv: list) -> int:
     if not models:
         print("error: no models found", file=sys.stderr)
         return 2
+    if args.dry_run:
+        print(f"dry run: {len(models)} model(s), output folder {out_dir}")
+        print("  view: " + view_name(args, argv) + (", orthographic" if args.ortho else "") + f", window {win[0]}x{win[1]}"
+              + (f", fov {args.fov:g}" if args.fov is not None else ""))
+        print("  look: " + (", ".join(f"{k}={look[k]}" for k in look) if look else "defaults"))
+        for fp, ex, action in plan_outputs(args, models, maps, look, use_comfy, out_dir):
+            print(f"  {action:5} {fp}" + ("  (exists)" if ex else ""))
+        print("nothing was rendered.")
+        return 0
+    if args.watch:
+        import time
+        base_argv = _strip_watch(argv)
+        code = run(base_argv)
+        single = [a for a in base_argv if a != "--contact-sheet"]
+        pi = single.index(args.path)
+        if "--force" not in single:
+            single.append("--force")
+        print("watching for changes (Ctrl+C to stop)")
+        try:
+            watch_loop(lambda: _models(args.path, args.recursive, args.max_files),
+                       lambda p: run(single[:pi] + [p] + single[pi + 1:]),
+                       time.sleep, max(0.2, args.watch_interval), lambda: False)
+        except KeyboardInterrupt:
+            print("stopped.")
+        return code
     os.makedirs(out_dir, exist_ok=True)
 
     # the viewer remembers things in QSettings; keep a throw-away copy so this mode never changes the user's settings
@@ -291,7 +405,7 @@ def run(argv: list) -> int:
         return QImage(np.ascontiguousarray(arr).data, w, h, 3 * w, QImage.Format_RGB888).copy()
 
     # the turntable and the contact sheet look best from an angle, so they start from iso unless --view was given
-    view = args.view if "--view" in argv else ("iso" if (args.turntable or args.contact_sheet) else args.view)
+    view = view_name(args, argv)
     sheet_items = []
     failed = 0
     for path, stem in zip(models, unique_stems(models)):

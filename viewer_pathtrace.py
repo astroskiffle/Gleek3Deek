@@ -241,6 +241,10 @@ class PathTraceMixin:
         if getattr(self, "pt_on", False):
             self.message.emit("Path-traced denoiser " + ("on" if on else "off"))
 
+    def _pt_render(self, params, spp, seed, depth=None):
+        """Render with the bounce limit only when there is one (keeps tracers without the option working)."""
+        return self._pt.render(params, spp, seed, depth) if depth else self._pt.render(params, spp, seed)
+
     def _pt_den(self, arr):
         """The denoised picture, or the picture itself when the denoiser is switched off or cannot run (said once)."""
         if not self.pt_denoise or self._pt is None:
@@ -517,7 +521,7 @@ class PathTraceMixin:
             if now < self._pt_moving_until:                       # moving: small, noisy, denoised
                 w, h = pt_core.render_size(W, H, q["move_scale"])
                 _t = pt_core.tlog("render: quick picture") if not getattr(self, "_pt_first_done", False) else None
-                img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), q["move_spp"], int(now * 1000) & 0xFFFF)
+                img = self._pt_render(pt_core.camera_params(pos, foc, up, fov, w, h), q["move_spp"], int(now * 1000) & 0xFFFF, pt_core.live_depth(q))
                 if _t is not None:
                     _t = pt_core.tlog("render: first quick picture rendered", _t)
                 self._pt_show(self._pt_den(pt_core.despeckle(img)))
@@ -530,7 +534,7 @@ class PathTraceMixin:
                 return
             w, h = pt_core.render_size(W, H, q["scale"])
             n = prog.next_batch()
-            img = self._pt.render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1)
+            img = self._pt_render(pt_core.camera_params(pos, foc, up, fov, w, h), n, prog.spp + 1, pt_core.live_depth(q))
             prog.add(pt_core.despeckle(img), n)
             mean = pt_core.final_clean(prog.mean())
             den = self._pt_den(mean)
@@ -770,7 +774,10 @@ class PathTraceMixin:
             lin = pt_core.final_clean(prog.mean())
             ok = getattr(self._pt, "denoise_ok", True)
             mode = denoise or ("light" if self.pt_denoise else "off")
-            den = self._pt.denoise(lin) if mode != "off" else lin        # grain left in shadows and glass; "light" mixes it in only where grainy
+            if mode == "full" and hasattr(self._pt, "guides") and self._pt.guides(params):
+                den = self._pt.denoise(lin, True)               # guided by albedo and normals: keeps texture edges sharper
+            else:
+                den = self._pt.denoise(lin) if mode != "off" else lin
             if hasattr(self._pt, "denoise_ok"):
                 self._pt.denoise_ok = ok                       # a failure on a very large shot must not switch off the live one
             if den is not lin:

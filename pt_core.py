@@ -19,11 +19,20 @@ MAX_SIDE = 1600                    # the longest side of the rendered image, in 
 # Viewport quality levels (the turntable offers the same sample counts): samples when the camera is still, the size of that
 # picture relative to the view, samples and size while the camera moves, and the most samples in one pass (a long pass freezes the window).
 PT_QUALITY = {
-    "draft": {"label": "Draft", "spp": 64, "scale": 0.5, "move_spp": 1, "move_scale": 0.35, "batch": 8},
+    "draft": {"label": "Draft", "spp": 64, "scale": 0.5, "move_spp": 1, "move_scale": 0.35, "batch": 8, "depth": 4},
     "good": {"label": "Good", "spp": 128, "scale": 0.75, "move_spp": 2, "move_scale": 0.5, "batch": 16},
     "high": {"label": "High", "spp": 256, "scale": 1.0, "move_spp": 2, "move_scale": 0.5, "batch": 32},
     "best": {"label": "Best", "spp": 512, "scale": 1.0, "move_spp": 2, "move_scale": 0.5, "batch": 32},
 }
+LIVE_DEPTH_MAX = 12               # light bounces of the full-quality path tracer; a quality's "depth" lowers it for the live view only
+
+
+def live_depth(q: dict):
+    """The bounce limit the live view passes to render() for a quality (None = the full 12). Screenshots and turntables always use all."""
+    d = q.get("depth")
+    return int(d) if d and int(d) < LIVE_DEPTH_MAX else None
+
+
 PT_QUALITY_DEFAULT = "best"        # what the viewport did before there was a choice
 
 
