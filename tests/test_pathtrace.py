@@ -1831,7 +1831,7 @@ def test_the_build_keeps_the_ray_tracer_add_on_across_rebuilds():
 
 
 def test_draft_limits_live_bounces_only():
-    assert pt_core.live_depth(pt_core.PT_QUALITY["draft"]) == 4
+    assert pt_core.live_depth(pt_core.PT_QUALITY["draft"]) == 8
     for k in ("good", "high", "best"):
         assert pt_core.live_depth(pt_core.PT_QUALITY[k]) is None
     assert pt_core.live_depth({"depth": 99}) is None

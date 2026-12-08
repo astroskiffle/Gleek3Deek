@@ -19,7 +19,7 @@ MAX_SIDE = 1600                    # the longest side of the rendered image, in 
 # Viewport quality levels (the turntable offers the same sample counts): samples when the camera is still, the size of that
 # picture relative to the view, samples and size while the camera moves, and the most samples in one pass (a long pass freezes the window).
 PT_QUALITY = {
-    "draft": {"label": "Draft", "spp": 64, "scale": 0.5, "move_spp": 1, "move_scale": 0.35, "batch": 8, "depth": 4},
+    "draft": {"label": "Draft", "spp": 64, "scale": 0.5, "move_spp": 1, "move_scale": 0.35, "batch": 8, "depth": 8},
     "good": {"label": "Good", "spp": 128, "scale": 0.75, "move_spp": 2, "move_scale": 0.5, "batch": 16},
     "high": {"label": "High", "spp": 256, "scale": 1.0, "move_spp": 2, "move_scale": 0.5, "batch": 32},
     "best": {"label": "Best", "spp": 512, "scale": 1.0, "move_spp": 2, "move_scale": 0.5, "batch": 32},
