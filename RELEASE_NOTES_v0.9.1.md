@@ -10,6 +10,7 @@
 - **Path-traced view: `KHR_materials_specular` strength** now scales the highlight of plain surfaces (matte fabrics were too shiny).
 - **Path-traced view: pale rim around fringes and cut-outs.** The model-versus-sky measurement ended inside a see-through strand, so the background colour (or a transparent PNG's alpha) bled into fringe edges even with a cushion behind. It now looks through to what lies behind.
 - **Faster UV view.** The list of unique UV edges is worked out once per part (it was rebuilt on every change and is now about ten times quicker), only the edges and triangles on screen are drawn, dense layouts are drawn without anti-aliasing, and the picture is drawn on a worker thread so zooming and panning no longer block the window.
+- **"xatlas – fast" in Generate UVs.** A new method in the dialog runs xatlas without chart rotation, which packs sooner at the cost of a somewhat looser layout. Automatic, xatlas and the box method are unchanged.
 - **Transparent path-traced screenshots** carry no colour under clear pixels.
 
 ## Known

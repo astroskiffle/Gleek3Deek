@@ -99,8 +99,8 @@ class UvGenMixin:
                 pass
         self._uvgen_t0 = time.monotonic()
         self._uvgen_tris = tris
-        uses_xatlas = method in ("auto", "xatlas") and uvgen.have_xatlas()
-        self._uvgen_learns = uses_xatlas
+        uses_xatlas = method in ("auto", "xatlas", "xatlas_fast") and uvgen.have_xatlas()
+        self._uvgen_learns = uses_xatlas and method != "xatlas_fast"       # a fast run would skew the learned timings
         self._uvgen_mode = "shared" if shared else "parts"
         runs = uvgen_runs_load(self.settings.value("uvgen_runs_" + self._uvgen_mode, "[]")) if uses_xatlas else []
         self._uvgen_expected = uvgen_estimate(tris, uvgen_fit(runs, DEFAULT_EXPONENT[self._uvgen_mode]))

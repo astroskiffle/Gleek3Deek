@@ -25,7 +25,10 @@ import time
 
 import numpy as np
 
-METHODS = ("auto", "xatlas", "box")
+METHODS = ("auto", "xatlas", "xatlas_fast", "box")      # xatlas_fast: xatlas without chart rotation (quicker packing, a little looser)
+
+
+_FAST_ENV = {"env": {"GLEEK_XATLAS_FAST": "1"}}          # the worker then packs without rotating charts
 
 
 class UVGenError(Exception):
@@ -258,7 +261,7 @@ def square_uvs(uvs, w: float, h: float):
     return uvs * np.array([w, h]) / max(w, h)
 
 
-def xatlas_unwrap(points, tris, size: int = 2048, padding: int = 4, cancel=None):
+def xatlas_unwrap(points, tris, size: int = 2048, padding: int = 4, cancel=None, fast: bool = False):
     p = np.asarray(points, np.float64)
     weld = weld_ids(p)
     first = np.zeros(int(weld.max()) + 1, np.int64)
@@ -266,7 +269,7 @@ def xatlas_unwrap(points, tris, size: int = 2048, padding: int = 4, cancel=None)
     pos = p[first].astype(np.float32)
     idx = weld[tris].astype(np.uint32)
     _check(cancel)
-    res = run_xatlas([(pos, idx)], size, padding, cancel)
+    res = run_xatlas([(pos, idx)], size, padding, cancel, **_FAST_ENV if fast else {})
     vmapping, new_idx, uvs = res["meshes"][0]
     uvs = np.asarray(uvs, np.float64)
     new_idx = np.asarray(new_idx, np.int64).reshape(-1, 3)
@@ -303,10 +306,10 @@ def generate_uvs(points, tris, method: str = "auto", size: int = 2048, padding: 
     tg = t[good]
     note, used = "", method
     res = None
-    if method in ("auto", "xatlas"):
+    if method in ("auto", "xatlas", "xatlas_fast"):
         if have_xatlas():
             try:
-                res = xatlas_unwrap(p, tg, size, padding, cancel)
+                res = xatlas_unwrap(p, tg, size, padding, cancel, fast=method == "xatlas_fast")
                 used = "xatlas"
             except UVGenError as e:
                 if str(e) == "cancelled":
@@ -314,7 +317,7 @@ def generate_uvs(points, tris, method: str = "auto", size: int = 2048, padding: 
                 note = f"xatlas could not be used ({e}); the built-in box method was used instead."
             except Exception as e:
                 note = f"xatlas failed ({type(e).__name__}); the built-in box method was used instead."
-        elif method == "xatlas":
+        elif method in ("xatlas", "xatlas_fast"):
             note = xatlas_missing_note()
     if res is None:
         ids, table, charts = box_unwrap(p, tg, size, padding, cancel)
@@ -371,10 +374,10 @@ def generate_atlas(parts: list, method: str = "auto", size: int = 2048, padding:
     if not items:
         raise UVGenError("There are no triangles to unwrap.")
     note, used, per = "", method, None
-    if method in ("auto", "xatlas"):
+    if method in ("auto", "xatlas", "xatlas_fast"):
         if have_xatlas():
             try:
-                per = _xatlas_atlas(items, size, padding, cancel)
+                per = _xatlas_atlas(items, size, padding, cancel, fast=method == "xatlas_fast")
                 used = "xatlas"
             except UVGenError as e:
                 if str(e) == "cancelled":
@@ -382,7 +385,7 @@ def generate_atlas(parts: list, method: str = "auto", size: int = 2048, padding:
                 note = f"xatlas could not be used ({e}); the built-in box method was used instead."
             except Exception as e:
                 note = f"xatlas failed ({type(e).__name__}); the built-in box method was used instead."
-        elif method == "xatlas":
+        elif method in ("xatlas", "xatlas_fast"):
             note = xatlas_missing_note()
     if per is None:
         per = _box_atlas(items, size, padding, cancel)
@@ -426,7 +429,7 @@ def _box_atlas(items, size, padding, cancel):
     return per
 
 
-def _xatlas_atlas(items, size, padding, cancel):
+def _xatlas_atlas(items, size, padding, cancel, fast: bool = False):
     welds, meshes = [], []
     for _i, p, t, good in items:
         weld = weld_ids(p)
@@ -435,7 +438,7 @@ def _xatlas_atlas(items, size, padding, cancel):
         meshes.append((p[first].astype(np.float32), weld[t[good]].astype(np.uint32)))
         welds.append(weld)
     _check(cancel)
-    res = run_xatlas(meshes, size, padding, cancel)
+    res = run_xatlas(meshes, size, padding, cancel, **_FAST_ENV if fast else {})
     w, h = res["width"], res["height"]
     per = []
     for m, (_i, p, t, good) in enumerate(items):
@@ -558,7 +561,9 @@ def _run_worker(xw, meshes, size, padding, cancel, env: dict) -> dict:
         try:
             proc = subprocess.Popen(_worker_command(job, out), **kw)
         except OSError:
-            return xw.run_job(meshes, size, padding)              # cannot start a process: do it here
+            if env.get("GLEEK_XATLAS_FAST") == "1":                # cannot start a process: do it here
+                return xw.run_job(meshes, size, padding, fast=True)
+            return xw.run_job(meshes, size, padding)
         err = []
         t1 = threading.Thread(target=_watch_output, args=(proc.stdout,), daemon=True)
         t2 = threading.Thread(target=lambda: err.append(proc.stderr.read().decode("utf-8", "replace")), daemon=True)

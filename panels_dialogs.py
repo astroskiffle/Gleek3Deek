@@ -177,6 +177,7 @@ class UVGenDialog(QDialog):
         self.method = QComboBox()
         self.method.addItem("Automatic (xatlas if installed)" if have_xatlas else "Automatic (built-in box method)", "auto")
         self.method.addItem("xatlas (better islands)" + ("" if have_xatlas else " – not installed"), "xatlas")
+        self.method.addItem("xatlas – fast (looser packing)" + ("" if have_xatlas else " – not installed"), "xatlas_fast")
         self.method.addItem("Built-in box method (fast)", "box")
         self.method.setCurrentIndex(max(0, self.method.findData(method)))
         form.addRow("Method", self.method)

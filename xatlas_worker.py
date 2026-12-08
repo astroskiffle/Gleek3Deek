@@ -42,7 +42,7 @@ def unpack_result(z) -> dict:
             "width": float(z["width"]), "height": float(z["height"]), "charts": int(z["charts"])}
 
 
-def run_job(meshes: list, size: int, padding: int, verbose: bool = False) -> dict:
+def run_job(meshes: list, size: int, padding: int, verbose: bool = False, fast: bool = False) -> dict:
     """Run xatlas on the meshes (one atlas) and return the result dict of pack_result()."""
     import xatlas
     atlas = xatlas.Atlas()
@@ -51,7 +51,7 @@ def run_job(meshes: list, size: int, padding: int, verbose: bool = False) -> dic
     chart_opt = xatlas.ChartOptions()
     pack_opt = xatlas.PackOptions()
     for k, v in (("resolution", int(size)), ("padding", int(padding)), ("bilinear", True),
-                 ("rotate_charts", True), ("create_image", False)):
+                 ("rotate_charts", not fast), ("create_image", False)):
         if hasattr(pack_opt, k):
             setattr(pack_opt, k, v)
     atlas.generate(chart_options=chart_opt, pack_options=pack_opt, verbose=verbose)
@@ -88,7 +88,8 @@ def main(argv: list) -> int:
         with np.load(argv[0]) as z:
             meshes, size, padding = unpack_job(z)
         print("@stage generate", flush=True)
-        res = run_job(meshes, size, padding, verbose=os.environ.get("GLEEK_XATLAS_VERBOSE", "0") == "1")
+        res = run_job(meshes, size, padding, verbose=os.environ.get("GLEEK_XATLAS_VERBOSE", "0") == "1",
+                      fast=os.environ.get("GLEEK_XATLAS_FAST") == "1")
         print("@stage done", flush=True)
         np.savez(argv[1], **pack_result(res))
         return 0

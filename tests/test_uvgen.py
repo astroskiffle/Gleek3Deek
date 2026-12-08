@@ -394,3 +394,64 @@ def test_the_generated_cube_has_no_stretch_even_from_a_non_square_atlas(monkeypa
     from analysis import uv_metrics
     m = uv_metrics(v[res["vmap"]], res["uv"], res["tris"])
     assert np.allclose(m["stretch"], 1.0, atol=1e-6)
+
+
+def test_the_fast_xatlas_method_asks_the_worker_for_no_chart_rotation(monkeypatch):
+    seen = []
+
+    def fake_run(meshes, size, padding, cancel=None, env=None):
+        seen.append(env)
+        pos, idx = meshes[0]
+        n = len(idx)
+        ni = np.arange(n * 3, dtype=np.int64).reshape(n, 3)
+        return {"meshes": [(np.asarray(idx).reshape(-1), ni, np.random.rand(n * 3, 2))], "width": 1.0, "height": 1.0, "charts": 1}
+    monkeypatch.setattr(uvgen, "have_xatlas", lambda: True)
+    monkeypatch.setattr(uvgen, "run_xatlas", fake_run)
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], float)
+    f = np.array([[0, 1, 2], [1, 3, 2]])
+    assert "xatlas_fast" in uvgen.METHODS
+    assert uvgen.generate_uvs(v, f, "xatlas_fast", 256, 4)["method"] == "xatlas"
+    assert uvgen.generate_uvs(v, f, "xatlas", 256, 4)["method"] == "xatlas"
+    assert seen == [{"GLEEK_XATLAS_FAST": "1"}, None]
+    uvgen.generate_atlas([(v, f)], "xatlas_fast", 256, 4)
+    assert seen[-1] == {"GLEEK_XATLAS_FAST": "1"}
+
+
+def test_the_fast_xatlas_method_without_xatlas_falls_back_to_box(monkeypatch):
+    monkeypatch.setattr(uvgen, "have_xatlas", lambda: False)
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    res = uvgen.generate_uvs(v, np.array([[0, 1, 2]]), "xatlas_fast", 256, 4)
+    assert res["method"] == "box" and res["note"]
+
+
+def test_the_worker_turns_chart_rotation_off_for_the_fast_run(monkeypatch):
+    import sys
+    import types
+    import xatlas_worker
+    seen = {}
+
+    class PackOptions:
+        rotate_charts = True
+        resolution = 0
+        padding = 0
+        bilinear = False
+        create_image = True
+
+    class Atlas:
+        width = height = 1
+        chart_count = 1
+
+        def add_mesh(self, *a):
+            pass
+
+        def generate(self, chart_options=None, pack_options=None, verbose=False):
+            seen["rotate"] = pack_options.rotate_charts
+
+        def get_mesh(self, i):
+            return (np.zeros(3), np.zeros((1, 3)), np.zeros((3, 2)))
+    fake = types.SimpleNamespace(Atlas=Atlas, ChartOptions=lambda: object(), PackOptions=PackOptions)
+    monkeypatch.setitem(sys.modules, "xatlas", fake)
+    xatlas_worker.run_job([(np.zeros((3, 3), np.float32), np.zeros((1, 3), np.uint32))], 256, 4, fast=True)
+    assert seen["rotate"] is False
+    xatlas_worker.run_job([(np.zeros((3, 3), np.float32), np.zeros((1, 3), np.uint32))], 256, 4)
+    assert seen["rotate"] is True
