@@ -1109,3 +1109,14 @@ def test_every_qt_name_the_uv_view_module_uses_is_imported():
     defined = {n.name for n in ast.walk(tree) if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
     used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and re.match(r"Q[A-Z]", n.id)}
     assert not (used - imported - defined)
+
+
+@needs_stubs
+def test_switching_the_heatmap_off_removes_the_test_grid_from_a_part_that_had_no_texture():
+    v = make_viewer("Y")
+    actor, mapper, pd = MagicMock(), MagicMock(), MagicMock()
+    v._uv_saved = {1: {"actor": actor, "m": mapper, "pd": pd, "old": None, "vis": True, "smode": 0, "cmode": 0,
+                       "tex": None, "light": True, "interp": 1, "ptex": {}}}
+    v._uv_restore_heatmap()
+    actor.SetTexture.assert_called_once_with(None)
+    assert v._uv_saved == {}

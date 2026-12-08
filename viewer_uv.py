@@ -469,8 +469,7 @@ class UvMixin:
                 prop.SetLighting(st.get("light", True))
                 if "interp" in st:
                     prop.SetInterpolation(st["interp"])
-                if st["tex"] is not None:
-                    st["actor"].SetTexture(st["tex"])
+                st["actor"].SetTexture(st["tex"])          # also None: a part that had no texture must lose the test grid
                 for tn, t in (st.get("ptex") or {}).items():
                     set_prop_texture(prop, tn, t)
             except Exception:
