@@ -1732,3 +1732,89 @@ def test_the_worker_is_used_only_where_mitsuba_cannot_load_in_process(tmp_path, 
     assert pt_backend.use_worker() is False
     (tmp_path / "extras").mkdir()
     assert pt_backend.use_worker() is True
+
+
+class _HalfDenoiser(FakeTracer):
+    def denoise(self, arr):
+        out = arr.copy()
+        out[..., :3] *= 0.5
+        return out
+
+
+@needs_qt
+def test_denoise_choice_for_screenshots_and_turntable_frames(monkeypatch, tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, media_export
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", _HalfDenoiser)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.env.update(enabled=False)
+        v.set_pathtrace(True)
+
+        def mean(img):
+            a = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[:, :img.width() * 3]
+            return float(a.mean())
+        off, light, full = (mean(v.grab_pathtraced(120, 8, d)) for d in ("off", "light", "full"))
+        assert abs(light - off) < 1.0 and full < off - 5                      # a flat picture is not grainy: light leaves it, full denoises it
+        v.pt_denoise = False
+        assert abs(mean(v.grab_pathtraced(120, 8)) - off) < 1.0               # None follows the viewport's switch
+        v.pt_denoise = True
+        assert abs(mean(v.grab_pathtraced(120, 8)) - light) < 1.0
+        dlg = media_export.TurntableDialog(v, "x", True)
+        assert dlg.values()["denoise"] in ("light", "full")
+        dlg.pt_spp.setCurrentIndex(0)
+        dlg.pt_den.setCurrentIndex(dlg.pt_den.findData("full"))
+        assert dlg.values()["denoise"] == "full" and dlg.values()["pt_spp"] == 64
+        v.pt_denoise = False
+        assert media_export.TurntableDialog(v, "x", True).values()["denoise"] == "off"
+        v.pt_denoise = True
+        seen = []
+        orig = v.grab_pathtraced
+        v.grab_pathtraced = lambda ls=0, spp=None, den=None: (seen.append(den), orig(ls, spp, den))[1]
+        media_export.export_turntable(v, {"fmt": "png", "frames": 8, "fps": 24, "long_side": 120, "clockwise": True,
+                                          "follow_light": False, "pt_spp": 8, "denoise": "full"}, str(tmp_path / "f"))
+        assert seen == ["full"] * 8
+    finally:
+        v.close()
+
+
+@needs_qt
+def test_screenshot_and_turntable_work_through_the_worker_process(monkeypatch, tmp_path):
+    """The packaged program draws through a separate ray-tracer process: a screenshot and a turntable must come out the same."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, media_export
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+
+    def make(meshes, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
+        spawn, _srv = _worker_pair(_HalfDenoiser)
+        return pt_backend.RemotePathTracer(meshes, env_image=env_image, env_rgb=env_rgb, sun=sun, _spawn=spawn)
+    monkeypatch.setattr(pt_backend, "create_tracer", make)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model([_box_actor()], "x", "")
+        v.env.update(enabled=True, lighting=True, sun_int=0.5)
+        v.set_pathtrace(True)
+        _tick_settled(v)
+        assert isinstance(v._pt, pt_backend.RemotePathTracer)
+        shot = v._screenshot_image()
+        assert not shot.isNull() and shot.width() >= 400
+        FakeTracer.set_calls = 0
+        out = tmp_path / "frames"
+        media_export.export_turntable(v, {"fmt": "png", "frames": 6, "fps": 24, "long_side": 120, "clockwise": True,
+                                          "follow_light": True, "pt_spp": 8, "denoise": "full"}, str(out))
+        assert len(list(out.glob("*.png"))) == 6 and FakeTracer.set_calls == 6      # every frame came back, the light turned each time
+        gif = tmp_path / "t.gif"
+        media_export.export_turntable(v, {"fmt": "gif", "frames": 4, "fps": 12, "long_side": 120, "clockwise": True,
+                                          "follow_light": False, "pt_spp": 8, "denoise": "light"}, str(gif))
+        assert gif.stat().st_size > 100
+        v._pt.close()
+    finally:
+        v.close()

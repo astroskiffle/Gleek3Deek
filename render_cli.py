@@ -377,7 +377,8 @@ def run(argv: list) -> int:
                 else:
                     export_turntable(v, {"fmt": args.turntable, "frames": args.frames, "fps": args.fps,
                                          "long_side": args.turn_size, "follow_light": not args.no_follow_light,
-                                         "pt_spp": look.get("samples") or 128, "transparent": bool(look.get("transparent"))}, dest,
+                                         "pt_spp": look.get("samples") or 128, "transparent": bool(look.get("transparent")),
+                                         "denoise": "off" if look.get("denoise") is False else ("full" if (look.get("samples") or 128) <= 64 else "light")}, dest,
                                      None if args.quiet else (lambda i, n: print(f"  turntable {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:

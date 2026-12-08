@@ -74,7 +74,7 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
             if app is not None:
                 app.processEvents()
             if use_pt:
-                img = viewer.pt_frame(int(opts.get("long_side", 0)), int(opts.get("pt_spp", 128)), relight)
+                img = viewer.pt_frame(int(opts.get("long_side", 0)), int(opts.get("pt_spp", 128)), relight, opts.get("denoise") or None)
             else:
                 img = viewer.grab_image()
             if img is None or img.isNull():
@@ -148,6 +148,7 @@ class TurntableDialog(QDialog):
         self.direction.addItems(["Default direction", "Reverse direction"])
         form.addRow("Turn", self.direction)
         self.pt_spp = None
+        self.pt_den = None
         if path_traced:
             self.pt_spp = QComboBox()
             for label, n in (("Draft (64 samples per frame)", 64), ("Good (128)", 128), ("High (256)", 256), ("Best (512)", 512)):
@@ -156,6 +157,14 @@ class TurntableDialog(QDialog):
             q = getattr(parent, "pt_quality", "good")                                       # starts on the viewport's level
             self.pt_spp.setCurrentIndex(max(0, list(pt_core.PT_QUALITY).index(q) if q in pt_core.PT_QUALITY else 1))
             form.addRow("Path-traced quality", self.pt_spp)
+            self.pt_den = QComboBox()                                                       # grain at few samples: the denoiser smooths it
+            for label, key in (("Off", "off"), ("Light: only where grainy (keeps texture crisp)", "light"),
+                               ("Full: smoothest (a little softer)", "full")):
+                self.pt_den.addItem(label, key)
+            start = "off" if not getattr(parent, "pt_denoise", True) else ("full" if self.pt_spp.currentData() <= 64 else "light")
+            self.pt_den.setCurrentIndex(self.pt_den.findData(start))                        # starts from the viewport's switch and level
+            self.pt_den.setToolTip("The OptiX AI denoiser. Draft frames are grainy without it; Full suits few samples, Light suits many.")
+            form.addRow("Denoise", self.pt_den)
         root.addLayout(form)
         self.follow = QCheckBox("Lighting turns with the camera (like a model spinning under fixed lights)")
         self.follow.setChecked(True)
@@ -195,7 +204,8 @@ class TurntableDialog(QDialog):
                 "long_side": self.size.value(), "clockwise": self.direction.currentIndex() == 0,
                 "follow_light": self.follow.isChecked(),
                 "transparent": self.transparent.isEnabled() and self.transparent.isChecked(),
-                "pt_spp": self.pt_spp.currentData() if self.pt_spp is not None else 0}
+                "pt_spp": self.pt_spp.currentData() if self.pt_spp is not None else 0,
+                "denoise": self.pt_den.currentData() if self.pt_spp is not None else ""}
 
 
 def run_turntable_dialog(viewer):

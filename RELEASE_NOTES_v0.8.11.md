@@ -12,6 +12,8 @@
 
 - **Ray tracer for the packaged .exe.** `install_raytracing_exe.bat` (shipped beside the .exe by `build_exe.bat`, with `exe_python.txt` naming the Python version to use) installs Mitsuba into an `extras` folder next to the program, which is added to the import path at start-up. Until now the .exe could not use the path-traced view at all. Before the path-traced view turns on, the .exe starts Mitsuba in a separate test process (`mitsuba-probe`), so a crash while loading it shows a message with the last step reached and a report in the temp folder instead of closing the program. With an `extras` folder the ray tracer then runs in a worker process of its own (`mitsuba-worker`), because Mitsuba crashed the program when loaded into its own process; a fault in the ray tracer ends only the worker. `build_exe.bat` also builds on python.org Python, never the Microsoft Store copy, and remakes a build environment whose Python was uninstalled.
 
+- **Turntable export: Denoise choice (path-traced).** Off, Light (denoiser mixed in only where a frame is grainy; the old behaviour) or Full (whole frame denoised, for grainy Draft frames). Starts on Full at Draft, Light otherwise, Off if the viewport's Denoise switch is off. The command-line turntable picks Full at 64 samples or fewer. Screenshots and turntables are tested through the ray tracer's worker process too.
+
 ## Changed
 
 - Behind the scenes: every on/off setting is now read through one shared helper (`settings_util.setting_bool`) instead of 40 copies of the same line, so a saved value is always interpreted the same way.

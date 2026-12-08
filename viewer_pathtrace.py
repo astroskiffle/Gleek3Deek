@@ -718,7 +718,7 @@ class PathTraceMixin:
             lab.update()
 
     # ----- turntable frames
-    def pt_frame(self, long_side: int, spp: int, relight: bool):
+    def pt_frame(self, long_side: int, spp: int, relight: bool, denoise: str | None = None):
         """One turntable frame in the path-traced view. With `relight` the sky and sun are taken from the Environment panel
         again first (the turntable turns them with the camera)."""
         if relight and self._pt is not None:
@@ -728,7 +728,7 @@ class PathTraceMixin:
                 self._pt_env = img
             except Exception as e:
                 self.message.emit(f"The path tracer could not follow the light: {str(e)[:120]}")
-        img = self.grab_pathtraced(long_side, spp)
+        img = self.grab_pathtraced(long_side, spp, denoise)
         if img is not None and self._pt_label is not None:        # the viewport shows each frame as it is finished
             self._pt_label.setPixmap(QPixmap.fromImage(img))
         return img
@@ -741,9 +741,11 @@ class PathTraceMixin:
             self._pt_sig, self._pt_pending = None, None
 
     # ----- screenshots
-    def grab_pathtraced(self, long_side: int = 0, spp: int | None = None):
+    def grab_pathtraced(self, long_side: int = 0, spp: int | None = None, denoise: str | None = None):
         """A screenshot of the path-traced view: the same camera, rendered at the screenshot scale to PT_SHOT_SPP samples per
-        pixel (the denoiser is mixed in only where the picture is grainy), finished like the live picture. Transparent background if that is set."""
+        pixel (the denoiser is mixed in only where the picture is grainy), finished like the live picture. Transparent background if that is set.
+        `denoise`: "off", "light" (the denoiser mixed in only where the picture is grainy: crisp texture stays) or "full" (the whole
+        picture denoised, for few samples); None follows the viewport's Denoise switch (light, or off)."""
         if not (self.pt_on and self._pt is not None):
             return None
         cam = self.renderer.GetActiveCamera()
@@ -767,11 +769,12 @@ class PathTraceMixin:
                 QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             lin = pt_core.final_clean(prog.mean())
             ok = getattr(self._pt, "denoise_ok", True)
-            den = self._pt.denoise(lin) if self.pt_denoise else lin      # grain left in shadows and glass; mixed in only where grainy
+            mode = denoise or ("light" if self.pt_denoise else "off")
+            den = self._pt.denoise(lin) if mode != "off" else lin        # grain left in shadows and glass; "light" mixes it in only where grainy
             if hasattr(self._pt, "denoise_ok"):
                 self._pt.denoise_ok = ok                       # a failure on a very large shot must not switch off the live one
             if den is not lin:
-                lin = pt_core.blend_denoised(lin, den)
+                lin = den if mode == "full" else pt_core.blend_denoised(lin, den)
         except Exception as e:
             self.message.emit(f"The path-traced screenshot failed: {str(e)[:140]}")
             return None
