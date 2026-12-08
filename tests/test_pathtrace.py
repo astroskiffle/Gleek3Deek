@@ -2011,3 +2011,13 @@ def test_gltf_specular_strength_scales_the_highlight():
     assert "specular" not in pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img), _tex)
     assert abs(pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img, specular=0.3), _tex)["specular"] - 0.15) < 1e-9
     assert pt_core.bsdf_dict(PtMesh("a", v, f, base_tex=img, specular=5.0), _tex)["specular"] == 1.0
+
+
+def test_sharpen_alpha_removes_faint_edges_and_keeps_solid_ones():
+    from viewer_pathtrace import sharpen_alpha
+    a = np.array([0, 40, 64, 128, 191, 220, 255], np.uint8)
+    out = sharpen_alpha(a)
+    assert out[0] == 0 and out[1] == 0 and out[2] == 0          # faint: gone
+    assert abs(int(out[3]) - 128) <= 2                           # the middle stays the middle
+    assert out[5] == 255 and out[6] == 255 and out[4] >= 240     # near-solid: solid
+    assert (np.diff(out.astype(int)) >= 0).all()

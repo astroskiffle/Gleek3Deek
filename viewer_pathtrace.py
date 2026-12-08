@@ -67,9 +67,16 @@ def texture_alpha(tex):
         a = arr[..., 3]
         if float(np.mean(a < 250)) < 0.01:
             return None
-        return np.ascontiguousarray(a[::-1])
+        return np.ascontiguousarray(sharpen_alpha(a[::-1]))
     except Exception:
         return None
+
+
+def sharpen_alpha(a: np.ndarray) -> np.ndarray:
+    """Make a blended picture's soft edge firmer: below about a quarter coverage nothing is drawn, above about three quarters it
+    is solid. The faint, pale strands at the fringe's edge otherwise add up, over its many layers, to a bright grey band."""
+    x = np.clip((np.asarray(a, np.float32) / 255.0 - 0.25) / 0.5, 0.0, 1.0)
+    return (x * x * (3.0 - 2.0 * x) * 255.0 + 0.5).astype(np.uint8)
 
 
 def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh | None:
