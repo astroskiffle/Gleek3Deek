@@ -8,6 +8,7 @@
 - **Path-traced view: fringes, leaves and other blended or cut-out parts.** The colour picture's own alpha channel is used for glTF parts marked BLEND or MASK even when the picture is a PBR property texture; the soft edge is made firmer so faint tips no longer add up to a pale band; and such parts are lit from both sides (they were black from behind).
 - **Path-traced view: fabrics with no metallic setting are no longer metal.** A glTF fabric (sheen extension) that gives no `metallicFactor` and has no metallic map is treated as non-metal in the path tracer, where the glTF default had made the sofa's fringe a dark mirror of the room.
 - **Path-traced view: `KHR_materials_specular` strength** now scales the highlight of plain surfaces (matte fabrics were too shiny).
+- **Path-traced view: pale rim around fringes and cut-outs.** The model-versus-sky measurement ended inside a see-through strand, so the background colour (or a transparent PNG's alpha) bled into fringe edges even with a cushion behind. It now looks through to what lies behind.
 - **Transparent path-traced screenshots** carry no colour under clear pixels.
 
 ## Known
