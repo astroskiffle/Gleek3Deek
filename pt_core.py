@@ -565,6 +565,8 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
 
     def T(arr, name, mode, raw=False, k=None):
         """tex() with the map's own texture-coordinate transform when it has one."""
+        if k == "normal" and os.environ.get("GLEEK_PT_NO_NORMAL_TILING"):          # a test switch: a bump map seam from tiling?
+            return tex(arr, name, mode, raw)
         return tex(arr, name, mode, raw, xf=xf[k]) if k in xf else tex(arr, name, mode, raw)
     base = (T(m.base_tex, "base", "RGB", False, "base") if m.base_tex is not None
             else {"type": "mesh_attribute", "name": "vertex_color"} if m.vcol is not None and not m.glass
