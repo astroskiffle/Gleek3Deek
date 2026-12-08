@@ -2829,6 +2829,7 @@ def _import_actors(path: str, ext: str) -> list:
             if prim is not None:
                 a._path = prim.get("path")                # the node names above this part (the Parts tree)
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
+                a._alpha_mode = prim.get("alpha_mode")                          # OPAQUE, MASK or BLEND
                 a._uv_xf = prim.get("uv_xf")                                    # see uv_transforms (the path tracer uses it)
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:
                     a._emis_flat = prim["emissive"]       # a plain emissive colour (a flame, an LED) with no map

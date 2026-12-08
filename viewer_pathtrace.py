@@ -50,6 +50,27 @@ def _texture_array(tex):
         return None
 
 
+def texture_alpha(tex):
+    """The alpha channel of a vtkTexture's image as an H x W uint8 array in picture order (top row first), or None when the
+    image has no alpha channel or is (almost) fully opaque."""
+    try:
+        from vtkmodules.util import numpy_support
+        img = tex.GetInput() or tex.GetInputDataObject(0, 0)
+        w, h, _ = img.GetDimensions()
+        sc = img.GetPointData().GetScalars()
+        if sc.GetNumberOfComponents() != 4:
+            return None
+        arr = numpy_support.vtk_to_numpy(sc).reshape(h, w, 4)
+        if arr.dtype != np.uint8:
+            return None
+        a = arr[..., 3]
+        if float(np.mean(a < 250)) < 0.01:
+            return None
+        return np.ascontiguousarray(a[::-1])
+    except Exception:
+        return None
+
+
 def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh | None:
     """One actor as a PtMesh (geometry in the part's own coordinates, its matrix, its material), or None if it has no surface."""
     from vtkmodules.util import numpy_support
@@ -124,6 +145,10 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
                 alpha = np.ascontiguousarray(orig.reshape(h, w)[::-1])
     except Exception:
         alpha = None
+    if alpha is None and respect_transparency and albedo is not None and getattr(a, "_alpha_mode", None) in ("BLEND", "MASK"):
+        # a glTF PBR part keeps its colour picture as a property texture, not the actor's own, so the lookup above misses
+        # it: take the picture's own alpha channel (fringes, leaves, lace)
+        alpha = texture_alpha(albedo)
     glass = bool(see and not cut and alpha is None and op < 0.99)
     return PtMesh(
         name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
