@@ -170,6 +170,17 @@ def plan_outputs(args, models, maps, look, use_comfy, out_dir):
     return out
 
 
+def pt_state_line(tracer):
+    """One line for --verbose about the ray tracer: where it runs and whether the denoisers worked."""
+    if tracer is None:
+        return "ray tracer: not running"
+    where = "helper process" if type(tracer).__name__ == "RemotePathTracer" else "in this process"
+    den = "denoiser ok" if getattr(tracer, "denoise_ok", False) else "denoiser unavailable: " + (getattr(tracer, "denoise_error", "") or "unknown")
+    g = getattr(tracer, "guided_ok", None)
+    guided = "" if g is None else ("; guided denoise: no error" if g else "; guided denoise failed, plain one used: " + (getattr(tracer, "guided_error", "") or "unknown"))
+    return f"ray tracer ({where}): {den}{guided}"
+
+
 def snapshot(models):
     """{path: (mtime, size)} for the files that exist; used by --watch to spot changes."""
     snap = {}
@@ -478,6 +489,8 @@ def run(argv: list) -> int:
                 if pic is None:
                     raise RuntimeError("the viewport could not be captured")
                 save(pic, stem, "screenshot")
+                if look.get("raytrace"):
+                    vb.say(pt_state_line(getattr(v, "_pt", None)))
             if args.contact_sheet:
                 pic = shot(v, look, args.cell * 2 if look.get("raytrace") else 0)
                 if pic is None:

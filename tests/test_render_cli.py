@@ -226,3 +226,16 @@ def test_strip_watch():
     import render_cli
     assert render_cli._strip_watch(["m.obj", "--watch", "--watch-interval", "2", "--out", "o"]) == ["m.obj", "--out", "o"]
     assert render_cli._strip_watch(["m.obj", "--watch-interval=3", "--watch"]) == ["m.obj"]
+
+
+def test_pt_state_line_reports_denoiser_status():
+    import render_cli
+
+    class T:
+        denoise_ok, denoise_error, guided_ok, guided_error = True, "", False, "no guides"
+    assert "denoiser ok" in render_cli.pt_state_line(T()) and "guided denoise failed" in render_cli.pt_state_line(T())
+    T.guided_ok = True
+    assert render_cli.pt_state_line(T()).endswith("guided denoise: no error")
+    T.denoise_ok, T.denoise_error = False, "no OptiX"
+    assert "unavailable: no OptiX" in render_cli.pt_state_line(T())
+    assert "not running" in render_cli.pt_state_line(None)
