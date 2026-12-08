@@ -2607,6 +2607,14 @@ def _uv_matrix(info):
     return m
 
 
+def _fabric_without_metal(m: dict) -> bool:
+    """True for a glTF fabric (a material with the sheen extension) that never says how metallic it is: no metallicFactor and no
+    metallic-roughness map. The glTF default would make it fully metal (a dark mirror of the room); a fabric is not meant to be."""
+    pbr = m.get("pbrMetallicRoughness", {})
+    return bool("KHR_materials_sheen" in (m.get("extensions") or {}) and "metallicFactor" not in pbr
+                and pbr.get("metallicRoughnessTexture") is None)
+
+
 def uv_transforms(material: dict) -> dict | None:
     """The KHR_texture_transform of each map of a glTF material, as 3x3 matrices (nested tuples) for the maps that have one:
     {'base', 'normal', 'mr', 'emissive'}. None when no map is transformed. The mesh keeps the file's plain texture
@@ -2695,6 +2703,7 @@ def gltf_primitive_materials(path: str) -> list:
             out.append({"color": tuple(col), "emissive": em, "occlusion": occ,
                         "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces, "path": node_path,
                         "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr"), "uv_xf": uv_transforms(m),
+                        "unmetal": _fabric_without_metal(m),
                         "specular": float((m.get("extensions", {}).get("KHR_materials_specular") or {}).get("specularFactor", 1.0))})
         return out
     except Exception:
@@ -2831,6 +2840,8 @@ def _import_actors(path: str, ext: str) -> list:
                 a._path = prim.get("path")                # the node names above this part (the Parts tree)
                 a._ao_xf, a._mr_xf = prim.get("ao_xf"), prim.get("mr_xf")       # see uv_correction
                 a._specular = prim.get("specular", 1.0)                         # KHR_materials_specular strength (the path tracer scales its highlights by it)
+                if prim.get("unmetal") and getattr(a, "_pbr", None):
+                    a._pbr = (0.0, a._pbr[1])                                   # see _fabric_without_metal
                 a._alpha_mode = prim.get("alpha_mode")                          # OPAQUE, MASK or BLEND
                 a._uv_xf = prim.get("uv_xf")                                    # see uv_transforms (the path tracer uses it)
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:

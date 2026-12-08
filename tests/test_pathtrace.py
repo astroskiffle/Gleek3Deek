@@ -2021,3 +2021,12 @@ def test_sharpen_alpha_removes_faint_edges_and_keeps_solid_ones():
     assert abs(int(out[3]) - 128) <= 2                           # the middle stays the middle
     assert out[5] == 255 and out[6] == 255 and out[4] >= 240     # near-solid: solid
     assert (np.diff(out.astype(int)) >= 0).all()
+
+
+def test_a_fabric_that_never_says_it_is_metal_is_not_metal():
+    import formats
+    sheen = {"KHR_materials_sheen": {}}
+    assert formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"roughnessFactor": 0.8}})
+    assert not formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"metallicFactor": 1.0}})
+    assert not formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 2}}})
+    assert not formats._fabric_without_metal({"pbrMetallicRoughness": {}})                    # no sheen: the glTF default stands
