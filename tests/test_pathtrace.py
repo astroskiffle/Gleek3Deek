@@ -1566,6 +1566,11 @@ def test_packaged_program_tells_how_to_add_the_ray_tracer(tmp_path, monkeypatch)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "Gleek3Deek.exe"))
     monkeypatch.setitem(sys.modules, "mitsuba", None)              # not importable
+    import subprocess
+
+    class Started:
+        returncode = 0
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Started())
     monkeypatch.setattr(pt_backend, "_PROBE", None)
     ok, why = pt_backend.probe()
     assert not ok and "install_raytracing_exe.bat" in why and "extras folder is there" not in why
@@ -1588,3 +1593,37 @@ def test_the_exe_installer_script_is_shipped_and_matches_the_build():
     assert b"\n" not in bat.replace(b"\r\n", b"")                   # batch labels need Windows line ends throughout
     build = (root / "build_exe.bat").read_text(encoding="utf-8")
     assert "install_raytracing_exe.bat" in build and "exe_python.txt" in build
+
+
+def test_mitsuba_probe_reports_each_step_and_a_missing_package(tmp_path, monkeypatch):
+    import sys
+    import mitsuba_probe
+    monkeypatch.setitem(sys.modules, "mitsuba", None)
+    monkeypatch.setitem(sys.modules, "drjit", None)
+    report = tmp_path / "r.txt"
+    assert mitsuba_probe.main([str(report)]) == 1
+    text = report.read_text(encoding="utf-8")
+    assert text.startswith("python ") and "numpy " in text and "error " in text
+
+
+def test_a_crash_in_the_test_process_becomes_a_message_not_a_crash(tmp_path, monkeypatch):
+    import subprocess, sys
+    import pt_backend
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Gleek3Deek.exe"))
+    (tmp_path / "extras").mkdir()
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    (tmp_path / "gleek3deek_mitsuba_probe.txt").write_text("python 3.13.1 (packaged)\nnumpy 2.3\ndrjit 1.5.0\nFatal Python error: Aborted\n", encoding="utf-8")
+
+    class R:
+        returncode = 0xC0000409                                   # what an abort() ends a Windows process with
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
+    monkeypatch.setattr(pt_backend, "_PROBE", None)
+    ok, why = pt_backend.probe()
+    assert not ok and "0xc0000409" in why and "drjit 1.5.0" in why and "gleek3deek_mitsuba_probe.txt" in why
+    monkeypatch.setattr(pt_backend, "_PROBE", None)
+    R.returncode = 0                                              # started fine: falls through to the normal import (absent here)
+    monkeypatch.setitem(sys.modules, "mitsuba", None)
+    ok, why = pt_backend.probe()
+    assert not ok and "install_raytracing_exe.bat" in why or "did not load" in why
+    monkeypatch.setattr(pt_backend, "_PROBE", None)

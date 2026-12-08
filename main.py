@@ -24,6 +24,10 @@ import extras_path
 
 extras_path.add_extras()                                         # packages installed beside the program (the ray tracer)
 
+if len(sys.argv) > 1 and sys.argv[1] == "mitsuba-probe":       # tries to start the ray tracer in a process of its own (see mitsuba_probe.py)
+    from mitsuba_probe import main as _mitsuba_probe_main
+    sys.exit(_mitsuba_probe_main(sys.argv[2:]))
+
 if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator's separate xatlas process: no window, no Qt
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))

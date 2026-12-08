@@ -19,10 +19,44 @@ INSTALL_HINT_EXE = ("The path-traced view needs an NVIDIA RTX graphics card and 
                     "Run install_raytracing_exe.bat (in the folder with Gleek3Deek.exe), then restart the app.")
 
 
+def _probe_in_child() -> str:
+    """Packaged program with an `extras` folder: start Mitsuba in a process of its own first. A crash there (it is a compiled
+    package loaded from outside the program) then costs nothing but a message. Returns '' when it started, else why not."""
+    import subprocess
+    import sys
+    import tempfile
+    report = os.path.join(tempfile.gettempdir(), "gleek3deek_mitsuba_probe.txt")
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        r = subprocess.run([sys.executable, "mitsuba-probe", report], capture_output=True, timeout=300, creationflags=flags)
+        code = r.returncode
+    except Exception as e:
+        return f"Mitsuba could not be started in a test process ({type(e).__name__}: {e})."
+    if code == 0:
+        return ""
+    try:
+        with open(report, encoding="utf-8", errors="replace") as f:
+            lines = [ln.strip() for ln in f.read().splitlines() if ln.strip()]
+    except OSError:
+        lines = []
+    steps = [ln for ln in lines if not ln.startswith(("File ", "Thread ", "Current thread", "Fatal", "Windows fatal", "Extension"))]
+    last = steps[-1] if steps else "nothing"
+    return (f"Mitsuba from the extras folder stopped the test start (exit code {code & 0xFFFFFFFF:#x}; last step done: {last}). "
+            f"Details are in {report}. The path-traced view stays off.")
+
+
 def probe() -> tuple:
     """(True, '') when the GPU renderer can be used, else (False, why). Checked once."""
     global _PROBE
     if _PROBE is None:
+        import sys
+        if getattr(sys, "frozen", False):
+            from extras_path import extras_dir
+            if extras_dir().is_dir():
+                why = _probe_in_child()
+                if why:
+                    _PROBE = (False, why)
+                    return _PROBE
         try:
             import mitsuba as mi
         except Exception as e:
