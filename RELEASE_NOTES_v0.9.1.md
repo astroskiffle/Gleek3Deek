@@ -4,7 +4,7 @@
 
 ## New
 
-- **Export animation** (File menu; replaces "Export turntable"). One dialog for a turntable, an explode, or both at once: explode start and end % (partial ranges), direction (radial, X, Y, Z), ease, still frames at each end, come-back-together loop, camera turn from 0 to 360 degrees, "frame the fully exploded model", frames, fps, size, GIF / MP4 / PNG frames, and the path tracer at Draft to Best with denoise. Command line: `--animate gif|mp4|png` with `--explode-from`, `--explode-to`, `--turn`, `--hold`, `--pingpong`, `--ease`, `--explode-style`. Path-traced explode frames move the parts inside the ray tracer's scene instead of rebuilding it for every picture (models whose parts are cut into pieces for exploding, and the cross-section view, still rebuild each frame).
+- **Export animation** (File menu; replaces "Export turntable"). One dialog for a turntable, an explode, or both at once: explode start and end % (partial ranges), direction (radial, X, Y, Z), ease, still frames at each end, come-back-together loop, camera turn from 0 to 360 degrees, "frame the fully exploded model", frames, fps, size, GIF / MP4 / PNG frames, and the path tracer at Draft to Best with denoise. A "Zoom out" option starts the shot as you have it framed (say, close in) and pulls the camera back as the parts move apart, ending on the fully exploded model. Command line: `--animate gif|mp4|png` with `--explode-from`, `--explode-to`, `--turn`, `--hold`, `--pingpong`, `--ease`, `--explode-style`, `--zoom-out`. Path-traced explode frames move the parts inside the ray tracer's scene instead of rebuilding it for every picture (models whose parts are cut into pieces for exploding, and the cross-section view, still rebuild each frame).
 
 ## Fixed
 

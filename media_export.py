@@ -42,13 +42,31 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
     return export_animation(viewer, dict(opts, explode_from=None, explode_to=None), out_path, progress, cancelled)
 
 
+def _zoom_camera(viewer, zoom, z: float):
+    """Pull the camera back along its line of sight (and slide its target) by the fraction z of the way from the framing
+    the person had to the framing of the fully exploded model. The turn already applied to the camera is kept."""
+    fp0, fp1, d1, d0, s1, s0 = zoom[0], zoom[1], zoom[2], zoom[3], zoom[4], zoom[5]
+    z = min(1.0, max(0.0, float(z)))
+    cam = viewer.renderer.GetActiveCamera()
+    cur_fp = np.array(cam.GetFocalPoint())
+    rel = np.array(cam.GetPosition()) - cur_fp
+    n = float(np.linalg.norm(rel)) or 1.0
+    fp = fp0 + (fp1 - fp0) * z
+    dist = d0 + (d1 - d0) * z
+    cam.SetFocalPoint(*fp)
+    cam.SetPosition(*(fp + rel / n * dist))
+    cam.SetParallelScale(s0 + (s1 - s0) * z)
+    viewer.renderer.ResetCameraClippingRange()
+    viewer.rw.Render()
+
+
 def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
     """Grab a picture for each step of an animation (the camera turning, the parts moving apart, or both), and write the result.
 
     opts: fmt ('gif' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light,
     turn (degrees of camera turn, default 360; 0 = the camera stays), explode_from / explode_to (0..1; None = no explode),
     explode_style (radial | x | y | z; None = as set now), ease, hold (still frames at each end), pingpong (out and back),
-    fit_exploded (frame the fully exploded model from the start).
+    fit_exploded (frame the fully exploded model from the start), zoom_out (start as framed now and pull back to the fully exploded framing).
     out_path: the file to write (a folder for 'png'). Returns the path written. The camera, lighting, explode and style are put back."""
     fmt = opts.get("fmt", "gif")
     n = max(2, int(opts.get("frames", 72)))
@@ -69,6 +87,8 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
         factors = T.explode_factors(n, float(exp_from), float(exp_to), opts.get("ease", "smooth"), int(opts.get("hold", 0)),
                                     bool(opts.get("pingpong", False)))
     rig = False
+    zoom = None
+    zoom_out = bool(opts.get("zoom_out")) and factors is not None and max(factors) > min(factors)
     old_explode = float(getattr(viewer, "explode", 0.0))
     old_style = viewer._explode_style() if hasattr(viewer, "_explode_style") else None
     state = viewer.turntable_state()
@@ -88,7 +108,20 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
         if factors is not None:
             if opts.get("explode_style") and opts["explode_style"] != old_style:
                 viewer.set_explode_style(opts["explode_style"])
-            if opts.get("fit_exploded", True):
+            if zoom_out:                                   # start as framed now, end framed on the model at its widest
+                viewer.set_explode(max(factors))
+                viewer.fit_model(announce=False)
+                cam = viewer.renderer.GetActiveCamera()
+                fp1 = np.array(cam.GetFocalPoint())
+                dist1 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp1))
+                scale1 = float(cam.GetParallelScale())
+                viewer.turntable_restore(state)
+                cam = viewer.renderer.GetActiveCamera()
+                fp0 = np.array(cam.GetFocalPoint())
+                dist0 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp0))
+                scale0 = float(cam.GetParallelScale())
+                zoom = (fp0, fp1, max(dist0, dist1), dist0, max(scale0, scale1), scale0)
+            elif opts.get("fit_exploded", True):
                 viewer.set_explode(max(factors))           # frame the model at its widest, so no frame cuts a part off
                 viewer.fit_model(announce=False)
             if use_pt:                                     # build the scene so parts can be shifted in place from frame to frame
@@ -106,6 +139,8 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                         raise RuntimeError("the path tracer could not follow the moving parts")
                     rig = False
             viewer.turntable_step(step, bool(opts.get("follow_light", True)))
+            if zoom is not None:
+                _zoom_camera(viewer, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)))
             if app is not None:
                 app.processEvents()
             if use_pt:
@@ -231,7 +266,11 @@ class TurntableDialog(QDialog):
         self.ex_fit = QCheckBox("Frame the fully exploded model (nothing leaves the picture)")
         self.ex_fit.setChecked(True)
         form.addRow("", self.ex_fit)
-        self._ex_rows = [self.ex_from, self.ex_to, self.ex_style, self.ex_ease, self.ex_hold, self.ex_back, self.ex_fit]
+        self.ex_zoom = QCheckBox("Zoom out: start as framed now, pull back to show the fully exploded model")
+        self.ex_zoom.setToolTip("Frame a close shot first. The camera backs away as the parts move apart.")
+        self.ex_zoom.toggled.connect(lambda on: self.ex_fit.setEnabled(not on and self.preset.currentData() != "turn"))
+        form.addRow("", self.ex_zoom)
+        self._ex_rows = [self.ex_from, self.ex_to, self.ex_style, self.ex_ease, self.ex_hold, self.ex_back, self.ex_fit, self.ex_zoom]
         self.preset.currentIndexChanged.connect(self._preset)
         self.preset.setCurrentIndex(self.preset.count() - 1)          # "Explode while turning" when it is possible
         self._preset()
@@ -280,6 +319,8 @@ class TurntableDialog(QDialog):
         ex = kind in ("explode", "both")
         for w in self._ex_rows:
             w.setEnabled(ex)
+        if ex and self.ex_zoom.isChecked():
+            self.ex_fit.setEnabled(False)
         self.turn.setEnabled(kind != "explode")
         self.direction.setEnabled(kind != "explode")
         if kind == "explode":
@@ -319,7 +360,7 @@ def _animation_values_impl(self) -> dict:
     if kind in ("explode", "both"):
         out.update(explode_from=self.ex_from.value() / 100.0, explode_to=self.ex_to.value() / 100.0,
                    explode_style=self.ex_style.currentData(), ease=self.ex_ease.currentData(), hold=self.ex_hold.value(),
-                   pingpong=self.ex_back.isChecked(), fit_exploded=self.ex_fit.isChecked())
+                   pingpong=self.ex_back.isChecked(), fit_exploded=self.ex_fit.isChecked(), zoom_out=self.ex_zoom.isChecked())
     return out
 
 

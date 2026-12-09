@@ -98,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--hold", type=int, default=0, metavar="N", help="animation: still frames at each end of the explode")
     t.add_argument("--pingpong", action="store_true", help="animation: explode out and come back together")
     t.add_argument("--ease", choices=["smooth", "linear", "in", "out"], default="smooth", help="animation: explode motion (default smooth)")
+    t.add_argument("--zoom-out", action="store_true", help="animation: start as framed (--view/--zoom) and pull the camera back to show the fully exploded model")
     t.add_argument("--no-fit-exploded", action="store_true", help="animation: keep the camera as it is instead of framing the fully exploded model")
     t.add_argument("--contact-sheet", action="store_true", help="also make one picture with every model (contact_sheet.png in --out). The view defaults to iso")
     t.add_argument("--cols", type=int, default=0, metavar="N", help="contact sheet: columns (default automatic)")
@@ -534,7 +535,7 @@ def run(argv: list) -> int:
                             "explode_from": (args.explode_from or 0.0) if exploding else None,
                             "explode_to": (1.0 if args.explode_to is None else args.explode_to) if exploding else None,
                             "explode_style": args.explode_style, "ease": args.ease, "hold": args.hold,
-                            "pingpong": args.pingpong, "fit_exploded": not args.no_fit_exploded}
+                            "pingpong": args.pingpong, "fit_exploded": not args.no_fit_exploded, "zoom_out": args.zoom_out}
                     export_animation(v, opts, dest, None if args.quiet else (lambda i, n: print(f"  animation {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:

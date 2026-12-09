@@ -300,3 +300,39 @@ def test_export_animation_explodes_turns_and_restores(tmp_path):
             media_export.export_animation(v, opts, str(tmp_path / "one"))
     finally:
         v.close()
+
+
+class _Cam:
+    def __init__(self):
+        self.fp, self.pos, self.scale = [0.0, 0.0, 0.0], [0.0, 0.0, 10.0], 5.0
+
+    def GetFocalPoint(self): return tuple(self.fp)
+    def GetPosition(self): return tuple(self.pos)
+    def GetParallelScale(self): return self.scale
+    def SetFocalPoint(self, *a): self.fp = list(a)
+    def SetPosition(self, *a): self.pos = list(a)
+    def SetParallelScale(self, s): self.scale = s
+
+
+def test_zoom_camera_backs_away_and_keeps_the_turn():
+    pytest.importorskip("PySide6")
+    import numpy as np
+    import media_export
+
+    class R:
+        cam = _Cam()
+        def GetActiveCamera(self): return self.cam
+        def ResetCameraClippingRange(self): pass
+    class V:
+        renderer = R()
+        class rw:
+            @staticmethod
+            def Render(): pass
+    v = V()
+    zoom = (np.array([0.0, 0, 0]), np.array([2.0, 0, 0]), 30.0, 10.0, 15.0, 5.0)
+    v.renderer.cam.pos = [10.0, 0.0, 0.0]                      # already turned a quarter: the direction must stay
+    media_export._zoom_camera(v, zoom, 0.0)
+    assert np.allclose(v.renderer.cam.pos, [10, 0, 0]) and v.renderer.cam.scale == 5.0
+    media_export._zoom_camera(v, zoom, 1.0)
+    c = v.renderer.cam
+    assert np.allclose(c.fp, [2, 0, 0]) and np.allclose(np.array(c.pos) - np.array(c.fp), [30, 0, 0]) and c.scale == 15.0
