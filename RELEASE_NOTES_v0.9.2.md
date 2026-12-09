@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.2
 
-(In progress. Entries are added here as each change is made.)
+Version 0.9.2: the Animation tab in the Scene panel (with Shape, WebP and length in seconds), default materials for CAD and other plain meshes, and path-traced fixes for black patches and clamped textures.
 
 ## New
 
