@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.1
 
-(In progress. Entries are added here as each change is made.)
+Version 0.9.1: Export animation (explode and turntable in one dialog, with a preview slider), path-traced fixes for fringes and tiled textures, and a faster UV view.
 
 ## New
 
