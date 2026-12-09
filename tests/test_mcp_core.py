@@ -256,3 +256,22 @@ def test_compact_audit_refuses_bad_limits():
     for lim, srt in ((0, "order"), (501, "order"), (True, "order"), (10, "alphabet")):
         with pytest.raises(core.ToolError):
             core.compact_audit(_audit_with_parts(), lim, srt)
+
+
+def test_show_and_hide_parts_become_flags_and_are_checked(tmp_path):
+    cfg = core.Config(roots=[str(tmp_path)], out=str(tmp_path / "o"))
+    m = tmp_path / "a.glb"
+    a = core.render_args(cfg, m, tmp_path, {"show_parts": [15, "Bezel Frame"], "hide_parts": "3-4"})
+    assert a[a.index("--show-parts") + 1] == '15,"Bezel Frame"' and a[a.index("--hide-parts") + 1] == "3-4"
+    b = core.animate_args(cfg, m, tmp_path, {"show_parts": "1,2"})
+    assert b[b.index("--show-parts") + 1] == "1,2" and "--hide-parts" not in b
+    assert "--show-parts" not in core.render_args(cfg, m, tmp_path, {})
+    for bad in ("", "0", "5-2", [True], ['a"b'], 3.5):
+        with pytest.raises(core.ToolError):
+            core.render_args(cfg, m, tmp_path, {"show_parts": bad})
+
+
+def test_the_more_note_only_suggests_sorting_when_unsorted():
+    d = _audit_with_parts(5)
+    assert "sort" in core.compact_audit(d, parts_limit=2)["files"][0]["part_list"]["more"]
+    assert "sort" not in core.compact_audit(d, parts_limit=2, parts_sort="faces")["files"][0]["part_list"]["more"]

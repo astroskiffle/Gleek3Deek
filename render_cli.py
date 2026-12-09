@@ -103,6 +103,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="material for parts that came with none (CAD, STL, PLY, plain OBJ): auto (aluminium for CAD; the default), none "
                         "(the plain grey-blue), aluminium, abs, powder or enamel")
     t.add_argument("--default-material-colour", default="", metavar="#RRGGBB", help="colour for abs, powder or enamel")
+    t.add_argument("--show-parts", default=None, metavar="LIST",
+                   help="show only these parts (the rest are hidden): numbers as in the Parts tab (from 1), ranges and names, e.g. 1,15-17,\"Bezel Frame\". "
+                        "A name matches every part with it, and every part in a folder of that name. Applies to every picture and animation")
+    t.add_argument("--hide-parts", default=None, metavar="LIST", help="hide these parts (same list format; applied after --show-parts)")
     t.add_argument("--aspect", choices=["16:9", "4:3", "1:1", "4:5", "9:16"], default=None,
                    help="animation: cut the pictures to this shape from the middle of the view (default: the view's own shape)")
     t.add_argument("--zoom-out", action="store_true", help="animation: start as framed (--view/--zoom) and pull the camera back to show the fully exploded model")
@@ -308,6 +312,13 @@ def run(argv: list) -> int:
     try:
         win = parse_window(args.window)
         maps = parse_maps(args.maps)
+        from part_select import parse_spec
+        for flag, text in (("--show-parts", args.show_parts), ("--hide-parts", args.hide_parts)):
+            if text is not None:
+                try:
+                    parse_spec(text)
+                except ValueError as e:
+                    raise ValueError(f"{flag}: {e}")
     except ValueError as e:
         print("error: " + str(e), file=sys.stderr)
         return 2
@@ -453,6 +464,10 @@ def run(argv: list) -> int:
             pump()
             if args.default_material:
                 v.set_default_material(args.default_material, args.default_material_colour)
+                pump()
+            if args.show_parts or args.hide_parts:
+                from part_select import apply_to_viewer
+                _say(args, "  " + apply_to_viewer(v, args.show_parts, args.hide_parts))
                 pump()
             if args.fov is not None:
                 v.set_fov(args.fov)

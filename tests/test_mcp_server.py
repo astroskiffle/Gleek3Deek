@@ -118,3 +118,15 @@ def test_inspect_refuses_a_bad_parts_limit_and_offers_the_new_options(setup):
     t = {x.name: x for x in asyncio.run(app.list_tools())}["gleek_inspect"].input_schema["properties"]
     assert "parts_limit" in t and "parts_sort" in t
     assert '"ok": false' in texts(call(app, "gleek_inspect", {"path": str(models / "a.glb"), "parts_limit": 9999}))
+
+
+def test_show_and_hide_parts_reach_the_render_command(setup):
+    app, cfg, models = setup
+    props = {t.name: t for t in asyncio.run(app.list_tools())}
+    assert "show_parts" in props["gleek_render"].input_schema["properties"]
+    assert "hide_parts" in props["gleek_animate"].input_schema["properties"]
+    r = call(app, "gleek_render", {"path": str(models / "a.glb"), "show_parts": [15, "Bezel Frame"], "hide_parts": "3-4"})
+    assert '"ok": true' in texts(r)
+    args = open(os.path.join(os.path.dirname(cfg.out), "last_args.txt")).read()
+    assert '--show-parts 15,"Bezel Frame"' in args and "--hide-parts 3-4" in args
+    assert '"ok": false' in texts(call(app, "gleek_animate", {"path": str(models / "a.glb"), "show_parts": "0"}))

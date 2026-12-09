@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import part_select
+
 VIEWS = ("front", "back", "left", "right", "top", "bottom", "iso")
 MAPS = ("depth", "normal", "canny", "lines", "parts")
 SHEETS = ("ortho4", "hybrid4")
@@ -209,6 +211,12 @@ def look_args(cfg: Config, p: dict) -> list:
         a += ["--explode", str(_num("explode", g("explode"), 0, 1))]
     if g("explode_style") is not None:
         a += ["--explode-style", _choice("explode_style", g("explode_style"), EXPLODE_STYLES)]
+    for key in ("show_parts", "hide_parts"):
+        if g(key) is not None:
+            try:
+                a += ["--" + key.replace("_", "-"), part_select.spec_from(g(key), key)]
+            except ValueError as e:
+                raise ToolError(str(e))
     if g("default_material") is not None:
         a += ["--default-material", _choice("default_material", g("default_material"), DEFAULT_MATERIALS)]
     if g("default_material_colour"):
@@ -483,8 +491,8 @@ def compact_audit(data: dict, parts_limit: int = 100, parts_sort: str = "order")
                               "format": "number. name [folders] | size | faces | colour maps",
                               "parts": lines}
             if len(rows) > len(shown) or pl.get("truncated"):
-                f["part_list"]["more"] = ("more parts exist than are listed: raise parts_limit (up to 500), or sort by faces "
-                                          "or size to see the biggest first")
+                f["part_list"]["more"] = ("more parts exist than are listed: raise parts_limit (up to 500)"
+                                          + ("" if parts_sort != "order" else ", or sort by faces or size to see the biggest first"))
         tx = f.get("textures")
         if isinstance(tx, dict) and isinstance(tx.get("entries"), list):
             tx = dict(tx)
