@@ -6,3 +6,4 @@ cadquery       # STEP / STP fallback when your VTK build has no OpenCASCADE modu
 usd-core       # USD / USDA / USDC / USDZ files (imported as pxr)
 mitsuba        # Look > Path-traced view: a ray tracer on an NVIDIA RTX card (OptiX); needs an NVIDIA GPU
 xatlas         # automatic UV generation with better islands (Generate UVs…); without it a built-in method is used
+mcp            # `main.py mcp`: lets an AI assistant inspect and render models (the MCP server)

@@ -40,6 +40,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))
 
+if len(sys.argv) > 1 and sys.argv[1] == "mcp":                  # the MCP server (stdio): no window, no Qt; needs the optional 'mcp' package
+    from mcp_server import main as _mcp_main
+    sys.exit(_mcp_main(sys.argv[2:]))
+
 if any(a in ("--version", "--list-formats") for a in sys.argv[1:]):   # answers at once, in any mode, without opening anything
     import cli_info
     try:

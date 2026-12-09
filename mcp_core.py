@@ -1,0 +1,424 @@
+"""The logic behind the MCP server (see mcp_server.py), with no MCP package and no Qt: which folders may be read, how a tool's
+parameters become command-line flags, the limits, and running the existing `render` and `--info` commands as separate processes.
+
+The server never draws anything itself. Each tool call runs `main.py render ...` (or `cli.py --info`) in a process of its own, one
+at a time, so a render that crashes cannot take the server down and the app's saved settings are never touched (render mode uses
+isolated settings). Models are read only from the folders the user allowed; pictures are written only inside the output folder, in
+a new sub-folder per call, so nothing is ever replaced, moved or deleted.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+VIEWS = ("front", "back", "left", "right", "top", "bottom", "iso")
+MAPS = ("depth", "normal", "canny", "lines", "parts")
+SHEETS = ("ortho4", "hybrid4")
+ENVS = ("Studio Soft", "Overcast", "Midday Sun", "Golden Hour", "Blue Hour", "Dramatic Rim", "Neutral Grey", "Photo Studio")
+BACKGROUNDS = ("dark-gradient", "mid-grey", "light-grey", "white", "black", "transparent")
+DEFAULT_MATERIALS = ("auto", "none", "aluminium", "abs", "powder", "enamel")
+ANIM_FORMATS = ("gif", "webp", "mp4", "png")
+EASES = ("smooth", "linear", "in", "out")
+EXPLODE_STYLES = ("radial", "x", "y", "z")
+STAGGER_ORDERS = ("outer", "inner")
+ASPECTS = ("16:9", "4:3", "1:1", "4:5", "9:16")
+FRAMES = ("fit", "tight")
+HDRI_EXTS = (".hdr", ".jpg", ".jpeg", ".png")
+# Types the listing tool shows (the app reads more; `gleek_version` lists them all). A file with another extension can still be named directly.
+MODEL_EXTS = (".glb", ".gltf", ".obj", ".stl", ".ply", ".fbx", ".dae", ".3mf", ".off", ".x3d", ".wrl", ".usd", ".usda", ".usdc", ".usdz",
+              ".step", ".stp", ".iges", ".igs", ".brep", ".brp", ".blend", ".abc", ".3ds", ".lwo", ".ase", ".ms3d")
+
+COLOUR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_LISTED = 500
+LOG_TAIL = 1500
+
+
+class ToolError(ValueError):
+    """A problem with a tool call that the client should be told about in plain words."""
+
+
+@dataclass
+class Config:
+    roots: list = field(default_factory=list)      # folders models (and panoramas) may be read from
+    out: Path | None = None                        # where pictures are written; a sub-folder per call
+    max_samples: int = 512
+    max_frames: int = 240
+    max_size: int = 4096
+    timeout: int = 1800                            # seconds for one call
+    python: str = ""                               # the interpreter; default is this one
+    main: str = ""                                 # main.py; default is the one beside this file
+
+    def __post_init__(self):
+        self.roots = [Path(os.path.realpath(r)) for r in self.roots]
+        if self.out is not None:
+            self.out = Path(os.path.realpath(self.out))
+        if not self.python:
+            self.python = sys.executable
+        if not self.main:
+            self.main = str(Path(__file__).resolve().with_name("main.py"))
+
+
+# ----- paths
+
+def _inside(root: Path, p: Path) -> bool:
+    try:
+        p.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def check_readable(cfg: Config, path: str, want: str = "file") -> Path:
+    """The real path of `path` if it is an existing file (or folder, want='dir') inside an allowed folder; otherwise a ToolError.
+    A symbolic link is never followed out of the allowed folders: the check is on the fully resolved path."""
+    if not cfg.roots:
+        raise ToolError("no folders are allowed: start the server with --allow FOLDER (one or more times)")
+    if not isinstance(path, str) or not path.strip() or "\0" in path:
+        raise ToolError("path is empty or invalid")
+    p = Path(path.strip())
+    if not p.is_absolute():
+        raise ToolError("path must be absolute")
+    real = Path(os.path.realpath(p))
+    if not any(_inside(r, real) for r in cfg.roots):
+        raise ToolError("that path is outside the allowed folders: " + ", ".join(str(r) for r in cfg.roots))
+    if os.path.islink(p):
+        raise ToolError("symbolic links are not followed")
+    if want == "dir":
+        if not real.is_dir():
+            raise ToolError("not a folder: " + str(p))
+    elif not real.is_file():
+        raise ToolError("no such file: " + str(p))
+    return real
+
+
+def new_out_dir(cfg: Config, stem: str, now: float | None = None) -> Path:
+    """A new, empty folder inside the output folder for one call. Never reuses an existing one."""
+    if cfg.out is None:
+        raise ToolError("no output folder: start the server with --out FOLDER")
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", stem)[:60] or "model"
+    base = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+    cfg.out.mkdir(parents=True, exist_ok=True)
+    for n in range(1000):
+        d = cfg.out / f"{safe}_{base}" if n == 0 else cfg.out / f"{safe}_{base}_{n}"
+        try:
+            d.mkdir()
+            return d
+        except FileExistsError:
+            continue
+    raise ToolError("could not make an output folder")
+
+
+def list_models(cfg: Config, folder: str, recursive: bool = False, limit: int = 200) -> dict:
+    root = check_readable(cfg, folder, "dir")
+    limit = max(1, min(int(limit), MAX_LISTED))
+    out, total = [], 0
+    stack = [root]
+    while stack:
+        d = stack.pop()
+        try:
+            entries = sorted(os.scandir(d), key=lambda e: e.name.lower())
+        except OSError:
+            continue
+        for e in entries:
+            if e.is_symlink():
+                continue                                    # links are never followed
+            if e.is_dir():
+                if recursive:
+                    stack.append(Path(e.path))
+            elif e.is_file() and e.name.lower().endswith(MODEL_EXTS):
+                total += 1
+                if len(out) < limit:
+                    try:
+                        size = e.stat().st_size
+                    except OSError:
+                        size = None
+                    out.append({"path": e.path, "mb": None if size is None else round(size / 1048576, 2)})
+    return {"folder": str(root), "count": total, "shown": len(out), "truncated": total > len(out), "models": out}
+
+
+# ----- parameters to flags
+
+def _num(name, v, lo, hi, kind=float):
+    try:
+        x = kind(v)
+    except (TypeError, ValueError):
+        raise ToolError(f"{name} must be a number") from None
+    if not (lo <= x <= hi):
+        raise ToolError(f"{name} must be between {lo} and {hi}")
+    return x
+
+
+def _choice(name, v, options):
+    if v not in options:
+        raise ToolError(f"{name} must be one of: " + ", ".join(options))
+    return v
+
+
+def look_args(cfg: Config, p: dict) -> list:
+    """Flags for the options shared by stills and animations. Unset (None) options add nothing, so the app's defaults apply."""
+    a = []
+    g = p.get
+    if g("view") is not None:
+        a += ["--view", _choice("view", g("view"), VIEWS)]
+    if g("fov") is not None:
+        a += ["--fov", str(_num("fov", g("fov"), 10, 90))]
+    if g("ortho"):
+        a += ["--ortho"]
+    if g("azimuth") is not None:
+        a += ["--azimuth", str(_num("azimuth", g("azimuth"), -360, 360))]
+    if g("elevation") is not None:
+        a += ["--elevation", str(_num("elevation", g("elevation"), -88, 88))]
+    if g("zoom") is not None:
+        a += ["--zoom", str(_num("zoom", g("zoom"), 0.1, 10))]
+    if g("frame") is not None:
+        a += ["--frame", _choice("frame", g("frame"), FRAMES)]
+    if g("up") is not None:
+        a += ["--up", _choice("up", str(g("up")).upper(), ("Y", "Z"))]
+    if g("env"):
+        a += ["--env", _choice("env", g("env"), ENVS)]
+    if g("hdri"):
+        h = check_readable(cfg, g("hdri"))
+        if h.suffix.lower() not in HDRI_EXTS:
+            raise ToolError("hdri must be one of: " + ", ".join(HDRI_EXTS))
+        a += ["--hdri", str(h)]
+    for name in ("skybox", "axes", "grid", "floor", "shadow"):
+        if g(name) is not None:
+            a += ["--" + name if g(name) else "--no-" + name]
+    if g("exposure") is not None:
+        a += ["--exposure", str(_num("exposure", g("exposure"), -3, 3))]
+    if g("background"):
+        b = str(g("background"))
+        if b not in BACKGROUNDS and not COLOUR_RE.match(b):
+            raise ToolError("background must be #rrggbb or one of: " + ", ".join(BACKGROUNDS))
+        a += ["--background", b]
+    if g("section_axis"):
+        pos = _num("section_pos", g("section_pos", 0.5), 0, 1)
+        a += ["--section", f"{_choice('section_axis', str(g('section_axis')).lower(), ('x', 'y', 'z'))}:{pos}"]
+        if g("section_flip"):
+            a += ["--section-flip"]
+    if g("explode") is not None:
+        a += ["--explode", str(_num("explode", g("explode"), 0, 1))]
+    if g("explode_style") is not None:
+        a += ["--explode-style", _choice("explode_style", g("explode_style"), EXPLODE_STYLES)]
+    if g("default_material") is not None:
+        a += ["--default-material", _choice("default_material", g("default_material"), DEFAULT_MATERIALS)]
+    if g("default_material_colour"):
+        c = str(g("default_material_colour"))
+        if not COLOUR_RE.match(c):
+            raise ToolError("default_material_colour must look like #1E5AA8")
+        a += ["--default-material-colour", c]
+    if g("raytrace"):
+        a += ["--raytrace"]
+        if g("samples") is not None:
+            a += ["--samples", str(_num("samples", g("samples"), 1, cfg.max_samples, int))]
+        if g("denoise") is False:
+            a += ["--no-denoise"]
+    elif g("samples") is not None:
+        raise ToolError("samples only applies with raytrace on")
+    return a
+
+
+def window_args(p: dict, cfg: Config) -> list:
+    w, h = p.get("width"), p.get("height")
+    if w is None and h is None:
+        return []
+    w = _num("width", w if w is not None else 1024, 256, 2048, int)
+    h = _num("height", h if h is not None else 768, 256, 2048, int)
+    return ["--window", f"{w}x{h}"]
+
+
+def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
+    """Arguments after `main.py render` for a still."""
+    a = [str(model), "--out", str(out_dir)]
+    kind = p.get("kind", "screenshot")
+    if kind == "screenshot":
+        a += ["--screenshot"]
+    elif kind == "maps":
+        maps = p.get("maps") or ["depth", "normal", "canny"]
+        if not isinstance(maps, (list, tuple)) or not maps:
+            raise ToolError("maps must be a list")
+        a += ["--maps", ",".join(_choice("maps", m, MAPS) for m in maps)]
+    elif kind == "sheet":
+        a += ["--sheet", _choice("sheet", p.get("sheet", "ortho4"), SHEETS)]
+    else:
+        raise ToolError("kind must be one of: screenshot, maps, sheet")
+    if p.get("size") is not None:
+        a += ["--size", str(_num("size", p["size"], 128, cfg.max_size, int))]
+    return a + window_args(p, cfg) + look_args(cfg, p)
+
+
+def animate_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
+    """Arguments after `main.py render` for an animation (a turntable when nothing else is set, an explode when it is)."""
+    a = [str(model), "--out", str(out_dir), "--animate", _choice("format", p.get("format", "gif"), ANIM_FORMATS)]
+    if p.get("duration") is not None:
+        a += ["--duration", str(_num("duration", p["duration"], 0.5, 30))]
+    elif p.get("frames") is not None:
+        a += ["--frames", str(_num("frames", p["frames"], 8, cfg.max_frames, int))]
+    if p.get("fps") is not None:
+        a += ["--fps", str(_num("fps", p["fps"], 1, 60))]
+    if p.get("size") is not None:
+        a += ["--turn-size", str(_num("size", p["size"], 128, 1440, int))]
+    if p.get("turn") is not None:
+        a += ["--turn", str(_num("turn", p["turn"], 0, 360))]
+    for key, flag in (("explode_from", "--explode-from"), ("explode_to", "--explode-to")):
+        if p.get(key) is not None:
+            a += [flag, str(_num(key, p[key], 0, 1))]
+    if p.get("hold") is not None:
+        a += ["--hold", str(_num("hold", p["hold"], 0, 60, int))]
+    if p.get("pingpong"):
+        a += ["--pingpong"]
+    if p.get("ease") is not None:
+        a += ["--ease", _choice("ease", p["ease"], EASES)]
+    if p.get("stagger") is not None:
+        a += ["--stagger", str(_num("stagger", p["stagger"], 0, 90))]
+    if p.get("stagger_order") is not None:
+        a += ["--stagger-order", _choice("stagger_order", p["stagger_order"], STAGGER_ORDERS)]
+    if p.get("aspect") is not None:
+        a += ["--aspect", _choice("aspect", p["aspect"], ASPECTS)]
+    if p.get("zoom_out"):
+        a += ["--zoom-out"]
+    if p.get("fit_exploded") is False:
+        a += ["--no-fit-exploded"]
+    if p.get("moving_ground"):
+        a += ["--moving-ground"]
+    if p.get("follow_light") is False:
+        a += ["--no-follow-light"]
+    q = dict(p)
+    for k in ("explode",):                                  # a single explode amount belongs to stills; animations use from/to
+        q.pop(k, None)
+    return a + window_args(p, cfg) + look_args(cfg, q)
+
+
+def info_args(model: Path, sections: tuple = ("textures", "mesh", "measure")) -> list:
+    ok = {"textures", "mesh", "uv", "measure"}
+    bad = [s for s in sections if s not in ok]
+    if bad:
+        raise ToolError("sections must be from: " + ", ".join(sorted(ok)))
+    return [str(model), "--json"] + ["--" + s for s in sections]
+
+
+# ----- running
+
+_run_lock = threading.Lock()
+
+
+def command(cfg: Config, mode: str, args: list) -> list:
+    """The full command line. mode 'render' runs `main.py render`, 'info' runs `main.py <model> --info` (the same audit as cli.py)."""
+    base = [cfg.python] if getattr(sys, "frozen", False) else [cfg.python, cfg.main]
+    if mode == "render":
+        return base + ["render"] + args
+    if mode == "info":
+        return base + args + ["--info"]
+    if mode == "version":
+        return base + ["--version"]
+    if mode == "formats":
+        return base + ["--list-formats"]
+    raise ToolError("unknown mode")
+
+
+@dataclass
+class Result:
+    code: int | None
+    stdout: str
+    stderr: str
+    seconds: float
+    timed_out: bool = False
+
+
+def run(cfg: Config, cmd: list, timeout: int | None = None) -> Result:
+    """Run one command, waiting for the lock first: only one render at a time. A busy server refuses at once rather than queueing."""
+    if not _run_lock.acquire(blocking=False):
+        raise ToolError("another render is already running; wait for it to finish")
+    t0 = time.time()
+    try:
+        flags = 0x08000000 if os.name == "nt" else 0           # CREATE_NO_WINDOW: no console flashes up
+        try:
+            cp = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                timeout=timeout or cfg.timeout, creationflags=flags, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as e:
+            return Result(None, _text(e.stdout), _text(e.stderr), time.time() - t0, True)
+        return Result(cp.returncode, cp.stdout or "", cp.stderr or "", time.time() - t0)
+    finally:
+        _run_lock.release()
+
+
+def _text(x) -> str:
+    return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")
+
+
+def tail(text: str, n: int = LOG_TAIL) -> str:
+    text = (text or "").strip().replace("\r", "\n")
+    return text if len(text) <= n else "..." + text[-n:]
+
+
+def files_in(d: Path) -> list:
+    out = []
+    for root, _dirs, names in os.walk(d):
+        for n in sorted(names):
+            out.append(str(Path(root) / n))
+    return sorted(out)
+
+
+def summarise(res: Result, out_dir: Path | None) -> dict:
+    """The result of a render call as plain data. `ok` is True only when the command succeeded and made at least one file."""
+    files = files_in(out_dir) if out_dir else []
+    d = {"ok": False, "seconds": round(res.seconds, 1), "output_dir": str(out_dir) if out_dir else None, "files": files}
+    if res.timed_out:
+        d["message"] = "timed out after %d s; try fewer samples, a smaller size or fewer frames" % round(res.seconds)
+    elif res.code == 0 and files:
+        d["ok"] = True
+    elif res.code == 0:
+        d["message"] = "the command finished but made no file"
+    elif res.code == 2:
+        d["message"] = "the render command refused these settings: " + tail(res.stderr or res.stdout, 600)
+    elif res.code == 3:
+        d["message"] = "the model could not be rendered: " + tail(res.stderr or res.stdout, 600)
+    else:
+        d["message"] = ("the render command failed (exit %s). A render needs an unlocked desktop session; "
+                        "it cannot run while the screen is locked or a remote session is disconnected. " % res.code) + tail(res.stderr, 600)
+    log = tail(res.stdout)
+    if log:
+        d["log"] = log
+    return d
+
+
+def preview_png(path: str, max_side: int = 1024) -> bytes | None:
+    """The first frame of a picture as PNG bytes, scaled to at most max_side on the long side; None when Pillow cannot read it."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.seek(0)
+            im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+            im.thumbnail((max_side, max_side))
+            buf = io.BytesIO()
+            im.save(buf, "PNG")
+            return buf.getvalue()
+    except Exception:
+        return None
+
+
+def preview_files(files: list, limit: int = 4) -> list:
+    """Paths worth showing in a reply: still pictures and animated pictures (a video has no preview here)."""
+    shown = [f for f in files if f.lower().endswith((".png", ".gif", ".webp", ".jpg", ".jpeg"))]
+    return shown[:limit]
+
+
+def parse_info(res: Result):
+    """The JSON the audit printed, or None."""
+    try:
+        return json.loads(res.stdout)
+    except Exception:
+        return None
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")

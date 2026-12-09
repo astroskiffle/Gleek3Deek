@@ -1,0 +1,199 @@
+"""The MCP server's rules (mcp_core): which files may be read, how tool parameters become flags, the limits and the result summary."""
+import os
+import sys
+import threading
+
+import pytest
+
+import mcp_core as core
+from mcp_core import ToolError
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "a.glb").write_bytes(b"x")
+    (models / "b.STL").write_bytes(b"x")
+    (models / "notes.txt").write_text("x")
+    sub = models / "sub"
+    sub.mkdir()
+    (sub / "c.obj").write_bytes(b"x")
+    return core.Config(roots=[str(models)], out=str(tmp_path / "out"))
+
+
+def model(cfg, name="a.glb"):
+    return core.check_readable(cfg, str(cfg.roots[0] / name))
+
+
+def test_reads_only_inside_the_allowed_folders(cfg, tmp_path):
+    assert model(cfg).name == "a.glb"
+    outside = tmp_path / "secret.glb"
+    outside.write_bytes(b"x")
+    for bad in (str(outside), str(cfg.roots[0] / ".." / "secret.glb"), "relative/a.glb", "", "a\0b"):
+        with pytest.raises(ToolError):
+            core.check_readable(cfg, bad)
+    with pytest.raises(ToolError):
+        core.check_readable(cfg, str(cfg.roots[0] / "missing.glb"))
+    with pytest.raises(ToolError):
+        core.check_readable(core.Config(roots=[]), str(cfg.roots[0] / "a.glb"))      # nothing allowed: refuse everything
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symbolic links need extra rights on Windows")
+def test_symbolic_links_are_not_followed(cfg, tmp_path):
+    secret = tmp_path / "secret.glb"
+    secret.write_bytes(b"x")
+    link = cfg.roots[0] / "link.glb"
+    os.symlink(secret, link)
+    with pytest.raises(ToolError):
+        core.check_readable(cfg, str(link))                                      # points outside
+    inner = cfg.roots[0] / "inner_link.glb"
+    os.symlink(cfg.roots[0] / "a.glb", inner)
+    with pytest.raises(ToolError):
+        core.check_readable(cfg, str(inner))                                     # even inside: links are refused
+    names = [os.path.basename(m["path"]) for m in core.list_models(cfg, str(cfg.roots[0]))["models"]]
+    assert not any("link" in n for n in names)
+
+
+def test_listing(cfg):
+    r = core.list_models(cfg, str(cfg.roots[0]))
+    assert [os.path.basename(m["path"]) for m in r["models"]] == ["a.glb", "b.STL"]   # no .txt, no sub-folder files
+    assert core.list_models(cfg, str(cfg.roots[0]), recursive=True)["count"] == 3
+    assert core.list_models(cfg, str(cfg.roots[0]), recursive=True, limit=1)["truncated"] is True
+    with pytest.raises(ToolError):
+        core.list_models(cfg, str(cfg.roots[0] / "a.glb"))                        # a file, not a folder
+
+
+def test_each_call_gets_its_own_new_output_folder(cfg):
+    a = core.new_out_dir(cfg, "a", now=1000)
+    b = core.new_out_dir(cfg, "a", now=1000)
+    assert a != b and a.parent == cfg.out and b.parent == cfg.out and not os.listdir(a)
+    assert "/" not in core.new_out_dir(cfg, "../../evil name", now=1000).name        # a stem can't climb out
+    with pytest.raises(ToolError):
+        core.new_out_dir(core.Config(roots=[]), "a")
+
+
+def test_render_flags(cfg):
+    m, out = model(cfg), cfg.out
+    a = core.render_args(cfg, m, out, {"kind": "screenshot", "view": "iso", "env": "Photo Studio", "skybox": False, "background": "white",
+                                       "floor": False, "raytrace": True, "samples": 64, "default_material": "enamel",
+                                       "default_material_colour": "#1E5AA8", "size": 800, "width": 640, "height": 480})
+    assert a[:4] == [str(m), "--out", str(out), "--screenshot"]
+    for pair in (["--view", "iso"], ["--env", "Photo Studio"], ["--background", "white"], ["--samples", "64"],
+                 ["--default-material", "enamel"], ["--default-material-colour", "#1E5AA8"], ["--size", "800"], ["--window", "640x480"]):
+        assert a[a.index(pair[0]):a.index(pair[0]) + 2] == pair
+    assert "--no-skybox" in a and "--no-floor" in a and "--raytrace" in a
+    maps = core.render_args(cfg, m, out, {"kind": "maps", "maps": ["depth", "lines"]})
+    assert maps[maps.index("--maps") + 1] == "depth,lines"
+    assert core.render_args(cfg, m, out, {"kind": "sheet", "sheet": "hybrid4"})[-2:] == ["--sheet", "hybrid4"]
+    assert "--view" not in core.render_args(cfg, m, out, {})                          # unset: the app's defaults apply
+
+
+@pytest.mark.parametrize("bad", [
+    {"view": "sideways"}, {"fov": 5}, {"fov": "wide"}, {"env": "/etc/passwd"}, {"background": "red; rm -rf /"},
+    {"default_material_colour": "blue"}, {"samples": 8}, {"raytrace": True, "samples": 100000}, {"size": 100000},
+    {"kind": "movie"}, {"kind": "maps", "maps": ["depth", "../x"]}, {"exposure": 9}, {"section_axis": "w"}, {"hdri": "/etc/passwd"},
+    {"width": 99999}])
+def test_bad_parameters_are_refused(cfg, bad):
+    with pytest.raises(ToolError):
+        core.render_args(cfg, model(cfg), cfg.out, bad)
+
+
+def test_no_value_can_become_a_flag(cfg):
+    """Every free-text value is checked against a list or a pattern, so none can smuggle in an extra option."""
+    for key, val in (("env", "--out"), ("background", "--force"), ("default_material", "--out")):
+        with pytest.raises(ToolError):
+            core.render_args(cfg, model(cfg), cfg.out, {key: val})
+
+
+def test_hdri_must_be_inside_the_allowed_folders(cfg, tmp_path):
+    ok = cfg.roots[0] / "sky.hdr"
+    ok.write_bytes(b"x")
+    a = core.render_args(cfg, model(cfg), cfg.out, {"hdri": str(ok)})
+    assert a[a.index("--hdri") + 1] == str(ok.resolve())
+    far = tmp_path / "sky.hdr"
+    far.write_bytes(b"x")
+    with pytest.raises(ToolError):
+        core.render_args(cfg, model(cfg), cfg.out, {"hdri": str(far)})
+
+
+def test_animation_flags_and_limits(cfg):
+    m = model(cfg)
+    a = core.animate_args(cfg, m, cfg.out, {"format": "webp", "duration": 3, "fps": 24, "explode_from": 0, "explode_to": 1, "stagger": 25,
+                                            "aspect": "9:16", "zoom_out": True, "pingpong": True, "explode": 0.5})
+    assert ["--animate", "webp"] == a[a.index("--animate"):a.index("--animate") + 2]
+    assert "--duration" in a and "--frames" not in a and "--zoom-out" in a and "--pingpong" in a
+    assert "--explode" not in a                                                    # one amount is for stills
+    assert core.animate_args(cfg, m, cfg.out, {"frames": 60})[-2:] == ["--frames", "60"] or "--frames" in core.animate_args(cfg, m, cfg.out, {"frames": 60})
+    for bad in ({"format": "avi"}, {"frames": 100000}, {"duration": 600}, {"fps": 500}, {"stagger": 200}, {"aspect": "2:1"}, {"turn": 720}):
+        with pytest.raises(ToolError):
+            core.animate_args(cfg, m, cfg.out, bad)
+
+
+def test_info_flags(cfg):
+    a = core.info_args(model(cfg), ("mesh", "uv"))
+    assert a[1:] == ["--json", "--mesh", "--uv"]
+    with pytest.raises(ToolError):
+        core.info_args(model(cfg), ("lod",))                                        # the slow one is not offered
+
+
+def test_command_lines(cfg):
+    c = core.command(cfg, "render", ["x"])
+    assert c[0] == sys.executable and c[-2:] == ["render", "x"] and c[1].endswith("main.py")
+    assert core.command(cfg, "info", ["m", "--json"])[-1] == "--info"
+    with pytest.raises(ToolError):
+        core.command(cfg, "shell", [])
+
+
+def test_run_captures_output_and_times_out(cfg):
+    r = core.run(cfg, [sys.executable, "-c", "print('hi')"], 20)
+    assert r.code == 0 and r.stdout.strip() == "hi"
+    r = core.run(cfg, [sys.executable, "-c", "import time; time.sleep(30)"], 1)
+    assert r.timed_out and r.code is None
+
+
+def test_only_one_run_at_a_time(cfg):
+    started, release, errors = threading.Event(), threading.Event(), []
+
+    def slow():
+        core._run_lock.acquire()
+        started.set()
+        release.wait(5)
+        core._run_lock.release()
+    t = threading.Thread(target=slow)
+    t.start()
+    started.wait(5)
+    try:
+        with pytest.raises(ToolError, match="already running"):
+            core.run(cfg, [sys.executable, "-c", "pass"], 5)
+    finally:
+        release.set()
+        t.join()
+    assert core.run(cfg, [sys.executable, "-c", "pass"], 5).code == 0                # free again
+
+
+def test_summaries(tmp_path):
+    d = tmp_path / "o"
+    d.mkdir()
+    (d / "m_screenshot.png").write_bytes(b"x")
+    ok = core.summarise(core.Result(0, "wrote m_screenshot.png", "", 2.0), d)
+    assert ok["ok"] and ok["files"] == [str(d / "m_screenshot.png")]
+    assert not core.summarise(core.Result(0, "", "", 1.0), tmp_path / "empty")["ok"]
+    assert "refused" in core.summarise(core.Result(2, "", "error: bad", 1.0), d)["message"]
+    assert "could not be rendered" in core.summarise(core.Result(3, "", "", 1.0), d)["message"]
+    assert "desktop session" in core.summarise(core.Result(1, "", "boom", 1.0), d)["message"]
+    assert "timed out" in core.summarise(core.Result(None, "", "", 5.0, True), d)["message"]
+
+
+def test_preview_is_scaled_and_survives_junk(tmp_path):
+    PIL = pytest.importorskip("PIL.Image")
+    p = tmp_path / "big.png"
+    PIL.new("RGB", (3000, 1500), (10, 20, 30)).save(p)
+    from PIL import Image
+    import io
+    png = core.preview_png(str(p), 1024)
+    assert Image.open(io.BytesIO(png)).size == (1024, 512)
+    junk = tmp_path / "junk.png"
+    junk.write_bytes(b"not a picture")
+    assert core.preview_png(str(junk)) is None
+    assert core.preview_png(str(tmp_path / "missing.png")) is None

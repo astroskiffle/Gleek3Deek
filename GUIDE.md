@@ -41,6 +41,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [AI actions and texture editing](#ai-actions-and-texture-editing)
   - [Command-line mode](#command-line-mode)
   - [Render mode (command line)](#render-mode-command-line)
+  - [AI assistant access (MCP server)](#ai-assistant-access-mcp-server)
 - **Reference**
   - [Supported formats](#supported-formats)
   - [Building the Windows .exe](#building-the-windows-exe)
@@ -725,6 +726,29 @@ python main.py render --help
 - **Other:** `--max-files`, `-q` (quiet), `--force`. Exit codes: 0 done, 2 bad usage, 3 some files could not be rendered.
 - **The packaged .exe** accepts `render` too. It prints nothing to the console, so start it with `start /wait` or redirect its output to a file if you need to see messages.
 
+## AI assistant access (MCP server)
+
+`python main.py mcp --allow "D:\Models" --out "D:\Models\renders"` starts a small server that lets an AI assistant (Claude, or any MCP client) look at your models: find files, read their audit, and make pictures and animations, then see the result. Nothing is sent anywhere and nothing opens a network port: it talks to the assistant over standard input and output, on this computer only. It needs the optional `mcp` package (`pip install mcp`, listed in `requirements-optional.txt`) and runs from source or your `.venv`; the packaged .exe does not include it yet.
+
+To connect an assistant that reads a config file (Claude's desktop app, for example), add an entry like this, with your own paths:
+
+```
+{
+  "mcpServers": {
+    "gleek3deek": {
+      "command": "D:\\Gleek3Deek\\.venv\\Scripts\\python.exe",
+      "args": ["D:\\Gleek3Deek\\main.py", "mcp", "--allow", "D:\\Models", "--out", "D:\\Models\\renders"]
+    }
+  }
+}
+```
+
+- **Tools:** `gleek_version` (version and file types), `gleek_list_models` (model files in an allowed folder), `gleek_inspect` (the read-only audit of one model: counts, textures, mesh problems, UV tests, measurements), `gleek_render` (a screenshot, control maps or a reference sheet, with the camera, look, cut and explode, default material and path-tracing options of the render command) and `gleek_animate` (a turntable or an explode animation as GIF, WebP, MP4 or PNG frames, with the options of the Animation tab). Each picture comes back in the reply, scaled to at most 1024 px, and the full-size files stay on disk with their paths returned.
+- **What it can touch:** models are read only from the `--allow` folders (give the option more than once for more folders; a symbolic link is never followed). Pictures are written only inside `--out`, in a new sub-folder for each call, so nothing is ever replaced. It cannot move, edit or delete anything, and it does not change your saved settings. There is no free-text options field: every value is checked against a list or a range.
+- **Limits:** one render at a time (a second call is refused, not queued), `--max-samples` (default 512), `--max-frames` (default 240) and `--timeout` (default 1800 seconds) for one call. Path tracing needs an NVIDIA RTX card and is much slower, so keep frames and samples low.
+- **A render needs a desktop.** The renderer opens the 3D view briefly, so a call fails while the screen is locked or a remote desktop session is disconnected; the error says so.
+- **Not included yet:** controlling the open window, editing models, and ComfyUI generation.
+
 ## Supported formats
 
 | Format | Extensions | How it's read | Notes |
@@ -794,6 +818,7 @@ Gleek3Deek/
 ├── analysis.py               # texture audit, mesh checks, measurements, UV maths, LOD, export (no windows)
 ├── cli.py                    # command-line mode (read-only audit of a file or folder)
 ├── render_cli.py             # render mode: control maps, reference sheets, screenshots and AI pictures from the command line
+├── mcp_server.py, mcp_core.py # the MCP server (`main.py mcp`): tools for an AI assistant; the rules and the command runner live in mcp_core
 ├── comfy_client.py           # talks to a ComfyUI server: uploads maps, builds or fills workflows, fetches the result (no windows)
 ├── comfy_actions.py          # saved actions, built-in upscale and edit workflows, upscale planning, UV masks and tiling maths (no windows)
 ├── selftest.py               # self-test of the viewer on real models (selftest.bat)
