@@ -128,5 +128,8 @@ def test_show_and_hide_parts_reach_the_render_command(setup):
     r = call(app, "gleek_render", {"path": str(models / "a.glb"), "show_parts": [15, "Bezel Frame"], "hide_parts": "3-4"})
     assert '"ok": true' in texts(r)
     args = open(os.path.join(os.path.dirname(cfg.out), "last_args.txt")).read()
-    assert '--show-parts 15,"Bezel Frame"' in args and "--hide-parts 3-4" in args
+    assert '--show-parts 15,"Bezel Frame"' in args and "--hide-parts 3-4" in args and "--explode-visible-only" not in args
+    call(app, "gleek_animate", {"path": str(models / "a.glb"), "show_parts": "1-3", "explode_to": 1, "explode_visible_only": True})
+    assert "--explode-visible-only" in open(os.path.join(os.path.dirname(cfg.out), "last_args.txt")).read()
+    assert "explode_visible_only" in props["gleek_render"].input_schema["properties"]
     assert '"ok": false' in texts(call(app, "gleek_animate", {"path": str(models / "a.glb"), "show_parts": "0"}))

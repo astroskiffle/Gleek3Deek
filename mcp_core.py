@@ -211,6 +211,8 @@ def look_args(cfg: Config, p: dict) -> list:
         a += ["--explode", str(_num("explode", g("explode"), 0, 1))]
     if g("explode_style") is not None:
         a += ["--explode-style", _choice("explode_style", g("explode_style"), EXPLODE_STYLES)]
+    if g("explode_visible_only"):
+        a += ["--explode-visible-only"]
     for key in ("show_parts", "hide_parts"):
         if g(key) is not None:
             try:
@@ -376,6 +378,17 @@ def files_in(d: Path) -> list:
     return sorted(out)
 
 
+def reason(text: str, n: int = 600) -> str:
+    """Why a render stopped, from what it printed: the lines the render command writes for a failure ('failed: ...' or 'error: ...')
+    come first, whatever the model loader printed before them. Falls back to the end of the output."""
+    lines = [ln.strip() for ln in (text or "").replace("\r", "\n").splitlines()]
+    why = [re.sub(r"^(failed|error):\s*", "", ln, flags=re.I) for ln in lines if re.match(r"^(failed|error):", ln, re.I)]
+    if why:
+        out = "; ".join(dict.fromkeys(why))
+        return out if len(out) <= n else out[:n] + "..."
+    return tail(text, n)
+
+
 def summarise(res: Result, out_dir: Path | None) -> dict:
     """The result of a render call as plain data. `ok` is True only when the command succeeded and made at least one file."""
     files = files_in(out_dir) if out_dir else []
@@ -387,9 +400,9 @@ def summarise(res: Result, out_dir: Path | None) -> dict:
     elif res.code == 0:
         d["message"] = "the command finished but made no file"
     elif res.code == 2:
-        d["message"] = "the render command refused these settings: " + tail(res.stderr or res.stdout, 600)
+        d["message"] = "the render command refused these settings: " + reason(res.stderr or res.stdout)
     elif res.code == 3:
-        d["message"] = "the model could not be rendered: " + tail(res.stderr or res.stdout, 600)
+        d["message"] = "the model could not be rendered: " + reason(res.stderr or res.stdout)
     else:
         d["message"] = ("the render command failed (exit %s). A render needs an unlocked desktop session; "
                         "it cannot run while the screen is locked or a remote session is disconnected. " % res.code) + tail(res.stderr, 600)

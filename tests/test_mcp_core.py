@@ -275,3 +275,26 @@ def test_the_more_note_only_suggests_sorting_when_unsorted():
     d = _audit_with_parts(5)
     assert "sort" in core.compact_audit(d, parts_limit=2)["files"][0]["part_list"]["more"]
     assert "sort" not in core.compact_audit(d, parts_limit=2, parts_sort="faces")["files"][0]["part_list"]["more"]
+
+
+NOISE = ("2026-12-09 20:17:28.253 (   1.700s) [386EEE447E2F9B06]    vtkGLTFImporter.cxx:293   WARN| vtkGLTFImporter (000001FBD0545690): "
+         "Using multiple texture coordinates for the same model is not supported.\n")
+
+
+def test_a_failure_message_leads_with_the_reason_not_the_loader_noise(tmp_path):
+    err = NOISE * 3 + "  failed: no part or folder is named 'Strap'. Names in this model: A, B\n"
+    s = core.summarise(core.Result(3, "", err, 2.0, False), tmp_path)
+    assert s["message"] == "the model could not be rendered: no part or folder is named 'Strap'. Names in this model: A, B"
+    s = core.summarise(core.Result(2, "", "error: --show-parts: the parts list is empty\n", 0.1, False), tmp_path)
+    assert s["message"].endswith("--show-parts: the parts list is empty") and "error:" not in s["message"]
+    assert core.reason(NOISE + "  failed: a\n  failed: a\n  failed: b\n") == "a; b"              # repeats are collapsed
+    assert core.reason("just some output\nwith no failure line") == "just some output\nwith no failure line"
+    assert len(core.reason("failed: " + "x" * 2000)) <= 604
+
+
+def test_explode_visible_only_becomes_a_flag(tmp_path):
+    cfg = core.Config(roots=[str(tmp_path)], out=str(tmp_path / "o"))
+    m = tmp_path / "a.glb"
+    assert "--explode-visible-only" in core.render_args(cfg, m, tmp_path, {"explode_visible_only": True})
+    assert "--explode-visible-only" in core.animate_args(cfg, m, tmp_path, {"explode_visible_only": True, "show_parts": "1-3"})
+    assert "--explode-visible-only" not in core.animate_args(cfg, m, tmp_path, {"explode_visible_only": False})

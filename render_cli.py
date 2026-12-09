@@ -107,6 +107,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="show only these parts (the rest are hidden): numbers as in the Parts tab (from 1), ranges and names, e.g. 1,15-17,\"Bezel Frame\". "
                         "A name matches every part with it, and every part in a folder of that name. Applies to every picture and animation")
     t.add_argument("--hide-parts", default=None, metavar="LIST", help="hide these parts (same list format; applied after --show-parts)")
+    t.add_argument("--explode-visible-only", action="store_true",
+                   help="with --show-parts / --hide-parts: work the explode out from the parts that are shown, so they open up around their own "
+                        "middle (default: they move as in the full explode, which is centred on the whole model)")
     t.add_argument("--aspect", choices=["16:9", "4:3", "1:1", "4:5", "9:16"], default=None,
                    help="animation: cut the pictures to this shape from the middle of the view (default: the view's own shape)")
     t.add_argument("--zoom-out", action="store_true", help="animation: start as framed (--view/--zoom) and pull the camera back to show the fully exploded model")
@@ -468,6 +471,9 @@ def run(argv: list) -> int:
             if args.show_parts or args.hide_parts:
                 from part_select import apply_to_viewer
                 _say(args, "  " + apply_to_viewer(v, args.show_parts, args.hide_parts))
+                pump()
+            if args.explode_visible_only:
+                v.set_explode_visible_only(True)
                 pump()
             if args.fov is not None:
                 v.set_fov(args.fov)

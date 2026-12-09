@@ -212,6 +212,8 @@ class SceneMixin:
         self._after_visibility()
 
     def _after_visibility(self):
+        if self._explode_visible_only() and getattr(self, "explode", 0) > 0:
+            self.set_explode(self.explode, render=False)      # the explode follows which parts are shown
         self._section_sync_vis()
         self._sync_ground()
         self._sync_floor()

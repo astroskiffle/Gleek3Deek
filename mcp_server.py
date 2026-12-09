@@ -125,14 +125,14 @@ def build_server(cfg: core.Config):
         floor: bool | None = None, grid: bool | None = None, axes: bool | None = None, shadow: bool | None = None,
         section_axis: Literal["x", "y", "z"] | None = None, section_pos: float = 0.5, section_flip: bool = False,
         explode: float | None = None, explode_style: Literal["radial", "x", "y", "z"] | None = None,
-        show_parts: PartSel = None, hide_parts: PartSel = None,
+        show_parts: PartSel = None, hide_parts: PartSel = None, explode_visible_only: bool = False,
         default_material: Mat | None = None,
         default_material_colour: Annotated[str | None, "#RRGGBB for abs, powder or enamel"] = None,
         raytrace: bool = False, samples: int | None = None, denoise: bool = True,
     ) -> list:
         """Render a still of a model. kind: screenshot, maps (depth/normal/canny/lines/parts) or a reference sheet. Options mirror the
         render command: camera (view, fov, azimuth, elevation, zoom), look (env, background, floor...), cut and explode, the default
-        material for parts with none, which parts to show (show_parts / hide_parts: numbers from gleek_inspect, ranges or names), and path tracing (raytrace, samples). Returns the output file paths and the pictures."""
+        material for parts with none, which parts to show (show_parts / hide_parts: numbers from gleek_inspect, ranges or names; explode_visible_only works an explode out from the shown parts), and path tracing (raytrace, samples). Returns the output file paths and the pictures."""
         p = _params(dict(locals()))
         model = core.check_readable(cfg, path)
         core.render_args(cfg, model, cfg.out or model, p)               # refuse bad values before any folder is made
@@ -161,12 +161,12 @@ def build_server(cfg: core.Config):
         env: Env | None = None, hdri: str | None = None, skybox: bool | None = None, exposure: float | None = None,
         background: str | None = None,
         floor: bool | None = None, grid: bool | None = None, axes: bool | None = None, shadow: bool | None = None,
-        show_parts: PartSel = None, hide_parts: PartSel = None,
+        show_parts: PartSel = None, hide_parts: PartSel = None, explode_visible_only: bool = False,
         default_material: Mat | None = None, default_material_colour: str | None = None,
         raytrace: bool = False, samples: int | None = None, denoise: bool = True,
     ) -> list:
         """Render an animation: a turntable (the camera turns, the default) or parts moving apart (explode_from/explode_to,
-        with stagger, hold, pingpong, zoom_out, aspect; show_parts / hide_parts pick which parts appear, numbers from gleek_inspect, ranges or names). Formats: gif, webp, mp4 (needs ffmpeg) or png frames. Length: duration
+        with stagger, hold, pingpong, zoom_out, aspect; show_parts / hide_parts pick which parts appear, numbers from gleek_inspect, ranges or names; explode_visible_only opens the shown parts around their own middle instead of the whole model's). Formats: gif, webp, mp4 (needs ffmpeg) or png frames. Length: duration
         in seconds or frames, with fps. Path tracing makes it much slower; keep frames and samples low."""
         p = _params(dict(locals()))
         model = core.check_readable(cfg, path)

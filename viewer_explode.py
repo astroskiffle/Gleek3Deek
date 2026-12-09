@@ -155,6 +155,17 @@ class ExplodeMixin:
         self._explode_cache = None
         self.set_explode(self.explode)
 
+    def _explode_visible_only(self) -> bool:
+        return bool(getattr(self, "_explode_visible", False))
+
+    def set_explode_visible_only(self, on: bool):
+        """True: work the explode out from the parts that are shown (the model centre, the spread and the order are theirs), so a
+        chosen few open up around their own middle. Hidden parts do not move. False (the default): every part, hidden ones included,
+        so a part moves as it does in the full explode."""
+        self._explode_visible = bool(on)
+        self._explode_cache = None
+        self.set_explode(self.explode)
+
     def set_explode_split(self, mode: str):
         self._explode_split_choice = mode if mode in ("auto", "on", "off") else "auto"
         self._explode_cache = None
@@ -278,11 +289,19 @@ class ExplodeMixin:
     def _explode_full(self):
         """(world offsets of every unit at 100 %, the units), cached for the model, style and settings."""
         style, avoid, split = self._explode_style(), self._explode_avoid(), self._explode_splitting()
-        key = (style, avoid, split, len(self.actors), id(self.actors[0]) if self.actors else 0)
+        vis_only = self._explode_visible_only()
+        key = (style, avoid, split, len(self.actors), id(self.actors[0]) if self.actors else 0,
+               tuple(bool(a.GetVisibility()) for a in self.actors) if vis_only else None)
         cache = getattr(self, "_explode_cache", None)
         if cache is not None and cache[0] == key:
             return cache[1], cache[2]
         lo, hi, units = self._part_boxes()
+        sel = None
+        if vis_only:                                    # only the shown parts take part; the others stay where they are
+            m = np.array([bool(self.actors[i].GetVisibility()) for i, _g in units], bool)
+            if m.any() and not m.all():
+                sel = m
+                lo, hi = lo[m], hi[m]
         centres = (lo + hi) / 2.0
         mid = (lo.min(axis=0) + hi.max(axis=0)) / 2.0
         off = (centres - mid) * EXPLODE_REACH
@@ -299,7 +318,11 @@ class ExplodeMixin:
                 ext = np.maximum(hi.max(axis=0) - lo.min(axis=0), diag * 1e-3)   # flattest direction (the height of a car) is not favoured
                 weights = 1.0 / ext
             off = spread_offsets(lo, hi, off, axes, gap=diag * 0.01, weights=weights)
-        self._explode_cache = (key, off, units)
+        if sel is not None:
+            whole = np.zeros((len(units), 3))
+            whole[sel] = off
+            off = whole
+        self._explode_cache = (key, off, units, sel)
         return off, units
 
     def can_explode(self) -> bool:
@@ -312,6 +335,15 @@ class ExplodeMixin:
         travel furthest go first, 'inner' = the nearest go first. Used to stagger an animation."""
         full, units = self._explode_full()
         mag = np.linalg.norm(np.asarray(full, float).reshape(-1, 3), axis=1)
+        sel = self._explode_cache[3] if getattr(self, "_explode_cache", None) else None
+        if sel is not None:                             # shown parts only: the hidden ones do not take a place in the order
+            out = np.zeros(len(mag))
+            out[sel] = self._rank_units(mag[sel], order)
+            return out
+        return self._rank_units(mag, order)
+
+    @staticmethod
+    def _rank_units(mag, order: str) -> np.ndarray:
         n = len(mag)
         if n < 2:
             return np.zeros(n)

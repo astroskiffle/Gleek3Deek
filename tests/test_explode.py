@@ -1,4 +1,5 @@
 """Exploded view: parts move apart from the model's centre and come back together."""
+import numpy as np
 import pytest
 
 import viewer as viewer_mod
@@ -512,3 +513,85 @@ def test_crop_image():
     out = M.crop_image(img, (1, 1))
     assert (out.width(), out.height()) == (500, 500)
     assert M.crop_image(img, None) is img
+
+
+# ---- explode from the shown parts only -----------------------------------------------------------------------------
+class _Act:
+    def __init__(self, vis=True):
+        self.vis = vis
+
+    def GetVisibility(self):
+        return self.vis
+
+
+class _Rig(ex.ExplodeMixin):
+    """Just enough of the viewer for the explode offsets: parts as boxes along X, the first three shown."""
+    def __init__(self, vis):
+        self.actors = [_Act(v) for v in vis]
+        self._explode_cache = None
+        n = len(vis)
+        self._lo = np.array([[i * 4.0, 0.0, 0.0] for i in range(n)])
+        self._hi = self._lo + 1.0
+
+    def _part_boxes(self):
+        return self._lo.copy(), self._hi.copy(), [(i, None) for i in range(len(self.actors))]
+
+    def _explode_style(self):
+        return "radial"
+
+    def _explode_avoid(self):
+        return False
+
+    def _explode_splitting(self):
+        return False
+
+
+def test_default_explode_counts_hidden_parts_in_the_centre():
+    r = _Rig([True, True, True, False, False, False])
+    off, _u = r._explode_full()
+    mid = (r._lo.min(0) + r._hi.max(0)) / 2.0                           # the middle of all six boxes
+    assert np.allclose(off[0], ((r._lo[0] + r._hi[0]) / 2 - mid) * 1.5)
+    assert off[0][0] < -5.0                                             # the first part is far left of the whole model's centre
+
+
+def test_visible_only_explode_opens_the_shown_parts_around_their_own_middle():
+    r = _Rig([True, True, True, False, False, False])
+    r._explode_visible = True                                           # (the real setter also moves the parts: set the flag directly)
+    off, units = r._explode_full()
+    assert len(off) == len(units) == 6
+    assert np.allclose(off[3:], 0.0)                                    # hidden parts do not move
+    sub_mid = (r._lo[:3].min(0) + r._hi[:3].max(0)) / 2.0
+    assert np.allclose(off[1], ((r._lo[1] + r._hi[1]) / 2 - sub_mid) * 1.5) and np.allclose(off[1], 0.0)   # the middle one stays
+    assert off[0][0] < 0 < off[2][0] and abs(off[0][0]) == pytest.approx(off[2][0])   # the outer two open symmetrically
+
+
+def test_visible_only_with_everything_shown_or_nothing_shown_is_the_normal_explode():
+    base = _Rig([True] * 4)
+    normal, _ = base._explode_full()
+    r = _Rig([True] * 4)
+    r._explode_visible = True
+    same, _ = r._explode_full()
+    assert np.allclose(normal, same)
+    none = _Rig([False] * 4)
+    none._explode_visible = True
+    assert np.allclose(none._explode_full()[0], normal)                 # nothing shown: no subset to work from
+
+
+def test_the_explode_is_recalculated_when_the_shown_parts_change():
+    r = _Rig([True, True, True, False])
+    r._explode_visible = True
+    first = r._explode_full()[0].copy()
+    r.actors[2].vis = False
+    r.actors[3].vis = True
+    second = r._explode_full()[0]
+    assert not np.allclose(first, second) and np.allclose(second[2], 0.0)
+
+
+def test_stagger_order_only_ranks_the_shown_parts():
+    r = _Rig([True, True, True, False, False])
+    r._explode_visible = True
+    ranks = r.explode_unit_ranks("outer")
+    assert np.allclose(ranks[3:], 0.0)
+    assert sorted(ranks[:3]) == [0.0, 0.5, 1.0]                          # the three shown parts take the whole 0..1 order
+    full = _Rig([True] * 5).explode_unit_ranks("outer")
+    assert sorted(full) == pytest.approx([0.0, 0.25, 0.5, 0.75, 1.0])    # unchanged without the option
