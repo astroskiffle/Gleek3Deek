@@ -140,13 +140,17 @@ class AnimationPanel(QWidget):
         self.direction.addItems(["Default direction", "Reverse direction"])
         f.addRow("Turn direction", self.direction)
         self._view_rows = {}
-        for key, label in (("start", "Start view"), ("end", "End view")):
+        note = QLabel("The animation starts from the camera as it is in the viewport. Set an end view to make the camera fly there.")
+        note.setObjectName("barLabel")
+        note.setWordWrap(True)
+        f.addRow(note)
+        for key, label in (("end", "End view"),):
             box = QHBoxLayout()
             box.setContentsMargins(0, 0, 0, 0)
-            status = QLabel("as it is now")
+            status = QLabel("not set: the camera stays")
             status.setObjectName("barLabel")
             set_b, show_b, clear_b = QPushButton("Set"), QPushButton("Show"), QPushButton("Clear")
-            set_b.setToolTip(f"Remember the camera as it is now as the {key} of the animation.")
+            set_b.setToolTip("Remember the camera as it is now as where the animation ends. It starts from the camera you have when you preview or export.")
             show_b.setToolTip("Move the camera to this view.")
             clear_b.setToolTip("Forget it: the animation uses the camera as it is when you export.")
             for b in (set_b, show_b, clear_b):
@@ -317,7 +321,7 @@ class AnimationPanel(QWidget):
                     w.setCurrentIndex(i)
         v = d.get("views")
         if isinstance(v, dict):
-            self._views = {"start": self._clean_view(v.get("start")), "end": self._clean_view(v.get("end")), "path": str(v.get("path") or "")}
+            self._views = {"start": None, "end": self._clean_view(v.get("end")), "path": str(v.get("path") or "")}
         if isinstance(d.get("duration"), (int, float)):
             self.duration.setValue(float(d["duration"]))
         if d.get("preset") in dict(PRESETS):
@@ -479,7 +483,7 @@ class AnimationPanel(QWidget):
         ok = self._views["path"] == self._model_path()
         for key, (status, show_b, clear_b) in self._view_rows.items():
             have = bool(self._views[key]) and ok
-            status.setText("saved" if have else "as it is now")
+            status.setText("saved" if have else "not set: the camera stays")
             show_b.setEnabled(have)
             clear_b.setEnabled(have)
 
@@ -576,7 +580,7 @@ class AnimationPanel(QWidget):
                "turn": float(self.turn.value()) if kind != "explode" else 0.0, "explode_from": None, "explode_to": None,
                "aspect": self.aspect.currentData(), "ease": self.ex_ease.currentData()}
         if self._views_set():
-            out.update(start_view=self._views["start"], end_view=self._views["end"])
+            out.update(start_view=None, end_view=self._views["end"])        # the start is always the camera as it is in the viewport
         if kind in ("explode", "both"):
             out.update(explode_from=self.ex_from.value() / 100.0, explode_to=self.ex_to.value() / 100.0,
                        explode_style=self.ex_style.currentData(), ease=self.ex_ease.currentData(), hold=self.ex_hold.value(),
