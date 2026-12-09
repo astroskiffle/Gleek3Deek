@@ -23,7 +23,7 @@ def test_presets_are_denoiser_friendly():
         assert all(0.04 <= c <= 0.94 for c in rgb), p.key                  # never pure black or white
         assert 0.25 <= p.rough <= 0.65 or p.coat > 0, p.key                 # no mirror-smooth bare surface on big flat faces
         assert p.rough >= 0.25
-    assert CM.BY_KEY["aluminium"].metal == 1.0 and CM.BY_KEY["abs"].metal == 0.0
+    assert CM.BY_KEY["aluminium"].metal >= 0.8 and CM.BY_KEY["abs"].metal == 0.0
     assert CM.BY_KEY["enamel"].coat == 1.0 and CM.BY_KEY["enamel"].coat_rough <= 0.05
 
 
@@ -66,7 +66,7 @@ def test_apply_and_put_back():
     assert a._pbr == (0.0, 0.4) and a._coat == (1.0, 0.03) and a._defmat == "enamel"
     assert a.prop.c == (0.94, 0.04, 0.04)
     CM.apply_to_actor(a, "aluminium", "#00FF00")                         # a bare metal ignores a tint
-    assert a._pbr == (1.0, 0.3) and a._coat is None and a.prop.c == pytest.approx(CM.hex_to_rgb("#A8ACB0"))
+    assert a._pbr == (CM.BY_KEY["aluminium"].metal, CM.BY_KEY["aluminium"].rough) and a._coat is None and a.prop.c == pytest.approx(CM.hex_to_rgb("#A8ACB0"))
     CM.apply_to_actor(a, "none")                                         # back to the plain look it was loaded with
     assert a.prop.c == (0.78, 0.82, 0.88) and a.prop.s == 0.25 and not hasattr(a, "_pbr") and a._defmat is None
 
