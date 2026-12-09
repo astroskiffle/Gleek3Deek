@@ -461,7 +461,7 @@ def test_panel_remembers_its_settings_and_follows_the_model():
 
 
 @needs_qt
-def test_panel_preview_is_always_on_while_the_tab_is_open():
+def test_panel_preview_is_an_explicit_mode():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     import gpucheck
@@ -475,22 +475,30 @@ def test_panel_preview_is_always_on_while_the_tab_is_open():
             pytest.skip("test scene has one part")
         p = AnimationPanel(v)
         cam0 = v.renderer.GetActiveCamera().GetPosition()
-        assert p.pv_slider.minimum() == 1 and p._pv is None                         # nothing is shown until the tab is in front
         p.show(); app.processEvents()
-        assert p._pv is not None and p.pv_slider.value() == 1                       # the first frame, without touching the slider
-        p.pv_slider.setValue(20)                                                    # a frame in the middle
-        assert v.renderer.GetActiveCamera().GetPosition() != cam0
+        assert not p._on and p._pv is None and p.mode_view.isChecked()              # opening the tab changes nothing in the viewport
+        assert v.renderer.GetActiveCamera().GetPosition() == cam0
+        assert all(b.isEnabled() for b in p._set_buttons)                           # views are set from the person's own view
+        p.pv_slider.setValue(20)                                                    # moving the slider only (no click) does not start it
+        p._set_mode(True)                                                           # the Preview button, or touching the slider
+        assert p._on and p._pv is not None and p.mode_prev.isChecked()
+        assert v.renderer.GetActiveCamera().GetPosition() != cam0 and not any(b.isEnabled() for b in p._set_buttons)
         p._interaction()                                                            # the person grabs the viewport
-        assert p._pv is None and p.pv_slider.value() == 20                          # their own view is back; the frame is remembered
+        assert not p._on and p._pv is None and p.pv_slider.value() == 20 and p.mode_view.isChecked()
         assert v.renderer.GetActiveCamera().GetPosition() == cam0 and v.explode == 0.0
-        p._interaction_done(); app.processEvents(); app.processEvents()
-        assert p._pv is not None and p.pv_slider.value() == 20                      # and the preview returns at the same frame
-        p.hide(); app.processEvents()
-        assert p._pv is None and v.renderer.GetActiveCamera().GetPosition() == cam0  # leaving the tab puts the view back
+        p._set_mode(True)                                                           # preview again, then the Parts panel's explode
+        p._explode_edit()
+        assert not p._on and v.renderer.GetActiveCamera().GetPosition() == cam0
+        p._set_mode(True)
+        p.hide(); app.processEvents()                                               # leaving the tab puts the view back
+        assert not p._on and p._pv is None and v.renderer.GetActiveCamera().GetPosition() == cam0
         p.show(); app.processEvents()
-        assert p._pv is not None and p.pv_slider.value() == 20
-        p.on_context_changed()                                                      # same model, view changed: still previewing it
-        assert p._pv is not None
+        assert not p._on and p.pv_slider.value() == 20                              # it reopens in the person's view, frame remembered
+        p._set_mode(True)
+        p.on_context_changed()                                                      # the path-traced view changed: back to the person's view
+        assert not p._on and v.renderer.GetActiveCamera().GetPosition() == cam0
+        p._set_view("start")                                                        # composing: the saved camera is the one the person sees
+        assert p._views["start"] is not None
     finally:
         v.close()
 
