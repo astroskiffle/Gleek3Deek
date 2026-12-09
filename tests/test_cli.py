@@ -143,3 +143,9 @@ def test_animation_flags_parse_and_check():
     a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "gif", "--explode-from", "0", "--explode-to", "0.8",
                                               "--turn", "90", "--hold", "4", "--pingpong", "--ease", "linear", "--explode-style", "z"])
     assert a.animate == "gif" and a.explode_to == 0.8 and a.turn == 90 and a.hold == 4 and a.pingpong and a.explode_style == "z"
+
+
+def test_animation_stagger_flags_parse():
+    import render_cli
+    a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "mp4", "--stagger", "40", "--stagger-order", "inner", "--moving-ground"])
+    assert a.stagger == 40 and a.stagger_order == "inner" and a.moving_ground

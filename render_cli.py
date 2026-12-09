@@ -99,6 +99,9 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--pingpong", action="store_true", help="animation: explode out and come back together")
     t.add_argument("--ease", choices=["smooth", "linear", "in", "out"], default="smooth", help="animation: explode motion (default smooth)")
     t.add_argument("--zoom-out", action="store_true", help="animation: start as framed (--view/--zoom) and pull the camera back to show the fully exploded model")
+    t.add_argument("--stagger", type=float, default=0.0, metavar="PCT", help="animation: parts set off one after another, 0 (together) to 90 (default 0)")
+    t.add_argument("--stagger-order", choices=["outer", "inner"], default="outer", help="animation: which parts go first when staggered (default outer)")
+    t.add_argument("--moving-ground", action="store_true", help="animation: let the floor follow the lowest part (default: it stays at its starting level)")
     t.add_argument("--no-fit-exploded", action="store_true", help="animation: keep the camera as it is instead of framing the fully exploded model")
     t.add_argument("--contact-sheet", action="store_true", help="also make one picture with every model (contact_sheet.png in --out). The view defaults to iso")
     t.add_argument("--cols", type=int, default=0, metavar="N", help="contact sheet: columns (default automatic)")
@@ -535,7 +538,9 @@ def run(argv: list) -> int:
                             "explode_from": (args.explode_from or 0.0) if exploding else None,
                             "explode_to": (1.0 if args.explode_to is None else args.explode_to) if exploding else None,
                             "explode_style": args.explode_style, "ease": args.ease, "hold": args.hold,
-                            "pingpong": args.pingpong, "fit_exploded": not args.no_fit_exploded, "zoom_out": args.zoom_out}
+                            "pingpong": args.pingpong, "fit_exploded": not args.no_fit_exploded, "zoom_out": args.zoom_out,
+                            "stagger": max(0.0, min(90.0, args.stagger)) / 100.0, "stagger_order": args.stagger_order,
+                            "ground_fixed": not args.moving_ground}
                     export_animation(v, opts, dest, None if args.quiet else (lambda i, n: print(f"  animation {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:

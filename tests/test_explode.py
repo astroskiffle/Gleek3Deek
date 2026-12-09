@@ -336,3 +336,35 @@ def test_zoom_camera_backs_away_and_keeps_the_turn():
     media_export._zoom_camera(v, zoom, 1.0)
     c = v.renderer.cam
     assert np.allclose(c.fp, [2, 0, 0]) and np.allclose(np.array(c.pos) - np.array(c.fp), [30, 0, 0]) and c.scale == 15.0
+
+
+@needs_qt
+def test_per_unit_explode_ranks_and_ground_lock():
+    pytest.importorskip("PySide6")
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+    import gpucheck
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model(gpucheck.build_emissive_scene(), "t", "")
+        if len(v.actors) < 2:
+            pytest.skip("test scene has one part")
+        v.set_explode_split("off")
+        r = v.explode_unit_ranks("outer")
+        assert len(r) == len(v.actors) and r.min() == 0.0 and r.max() == 1.0
+        assert list(v.explode_unit_ranks("inner")) != list(r) or len(set(r)) == 1
+        pos0 = [a.GetPosition() for a in v.actors]
+        v.set_explode(1.0, per_unit=np.zeros(len(v.actors)))                  # each part's own amount: none
+        assert [a.GetPosition() for a in v.actors] == pos0
+        v.set_explode(1.0, per_unit=np.ones(len(v.actors)))
+        assert [a.GetPosition() for a in v.actors] != pos0
+        v.set_explode(0.0)
+        g0 = v._ground_level()
+        v._ground_lock = g0 + 5.0
+        assert v._ground_level() == g0 + 5.0
+        v._ground_lock = None
+        assert v._ground_level() == g0
+    finally:
+        v.close()

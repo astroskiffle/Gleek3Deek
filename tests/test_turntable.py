@@ -215,3 +215,17 @@ def test_explode_factors_shapes():
     e = T.explode_factors(9, 0, 1, "in")
     assert e[4] < 0.5 and T.explode_factors(9, 0, 1, "out")[4] > 0.5      # ease in starts slowly, ease out ends slowly
     assert T.explode_factors(5, 0.5, 0.5) == [0.5] * 5
+
+
+def test_stagger_unit_factors():
+    ranks = np.array([0.0, 0.5, 1.0])
+    assert list(T.stagger_unit_factors(0.4, 0, 1, ranks, 0)) == [0.4, 0.4, 0.4]       # no stagger: all together
+    start = T.stagger_unit_factors(0.0, 0, 1, ranks, 0.5)
+    assert list(start) == [0.0, 0.0, 0.0]
+    mid = T.stagger_unit_factors(0.5, 0, 1, ranks, 0.5)
+    assert mid[0] > mid[1] > mid[2] == 0.0                                              # the first part is furthest along
+    end = T.stagger_unit_factors(1.0, 0, 1, ranks, 0.5)
+    assert np.allclose(end, 1.0)                                                          # all arrive together
+    part = T.stagger_unit_factors(0.6, 0.2, 0.8, ranks, 0.4)                              # a partial range stays inside it
+    assert (part >= 0.2 - 1e-9).all() and (part <= 0.8 + 1e-9).all()
+    assert list(T.stagger_unit_factors(0.5, 0.5, 0.5, ranks, 0.5)) == [0.5, 0.5, 0.5]    # nothing to stagger

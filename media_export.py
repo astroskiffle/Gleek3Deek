@@ -15,7 +15,7 @@ import numpy as np
 from PySide6.QtCore import QRect, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QLabel, QLineEdit, QMessageBox, QProgressDialog, QSpinBox, QVBoxLayout)
+                               QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressDialog, QSlider, QSpinBox, QVBoxLayout)
 
 import turntable as T
 
@@ -60,13 +60,105 @@ def _zoom_camera(viewer, zoom, z: float):
     viewer.rw.Render()
 
 
+def _zoom_ends(viewer, state, top: float):
+    """The two framings of a zoom-out: as the person has it (in `state`) and the whole model fully exploded to `top`."""
+    viewer.set_explode(top)
+    viewer.fit_model(announce=False)
+    cam = viewer.renderer.GetActiveCamera()
+    fp1 = np.array(cam.GetFocalPoint())
+    dist1 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp1))
+    scale1 = float(cam.GetParallelScale())
+    viewer.turntable_restore(state)
+    cam = viewer.renderer.GetActiveCamera()
+    fp0 = np.array(cam.GetFocalPoint())
+    dist0 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp0))
+    scale0 = float(cam.GetParallelScale())
+    return (fp0, fp1, max(dist0, dist1), dist0, max(scale0, scale1), scale0)
+
+
+def _explode_to(viewer, f: float, opts: dict, ranks):
+    """Move the parts to amount `f`, each one's own share if they are set to move one after another."""
+    st = float(opts.get("stagger", 0.0))
+    per = None
+    if st > 0 and ranks is not None and opts.get("explode_from") is not None:
+        per = T.stagger_unit_factors(f, float(opts["explode_from"]), float(opts["explode_to"]), ranks, st)
+    viewer.set_explode(f, per_unit=per)
+
+
+def _plan(opts: dict, n: int):
+    """(camera steps, explode amounts or None) for an animation of n pictures."""
+    steps = T.turn_steps(n, float(opts.get("turn", 360.0)), bool(opts.get("clockwise", True)))
+    a, b = opts.get("explode_from"), opts.get("explode_to")
+    factors = None if a is None or b is None else T.explode_factors(
+        n, float(a), float(b), opts.get("ease", "smooth"), int(opts.get("hold", 0)), bool(opts.get("pingpong", False)))
+    return steps, factors
+
+
+class AnimationPreview:
+    """Shows one picture of an animation in the viewport (the dialog's slider), and puts everything back afterwards."""
+
+    def __init__(self, viewer):
+        self.v = viewer
+        self.base = viewer.turntable_state()
+        self.explode = float(getattr(viewer, "explode", 0.0))
+        self.style = viewer._explode_style() if hasattr(viewer, "_explode_style") else None
+        self.cache = {}
+        self.active = False
+
+    def show(self, opts: dict, i: int):
+        v = self.v
+        n = max(2, int(opts.get("frames", 72)))
+        i = min(max(0, int(i)), n - 1)
+        steps, factors = _plan(opts, n)
+        self.active = True
+        v.turntable_restore(self.base)
+        ranks = zoom = None
+        if factors is not None and v.can_explode():
+            style = opts.get("explode_style") or self.style
+            if style and style != v._explode_style():
+                v.set_explode_style(style)
+            if opts.get("ground_fixed", True):
+                key = ("lock", style, factors[0])
+                if key not in self.cache:
+                    v._ground_lock = None
+                    v.set_explode(factors[0])
+                    self.cache[key] = v._ground_level()
+                v._ground_lock = self.cache[key]
+            else:
+                v._ground_lock = None
+            if opts.get("zoom_out") and max(factors) > min(factors):
+                key = ("zoom", style, max(factors))
+                if key not in self.cache:
+                    self.cache[key] = _zoom_ends(v, self.base, max(factors))
+                zoom = self.cache[key]
+            if float(opts.get("stagger", 0.0)) > 0:
+                ranks = v.explode_unit_ranks(opts.get("stagger_order", "outer"))
+            _explode_to(v, factors[i], opts, ranks)
+        v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)))
+        if zoom is not None:
+            _zoom_camera(v, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)))
+        v.rw.Render()
+
+    def end(self):
+        if not self.active:
+            return
+        self.active = False
+        v = self.v
+        v._ground_lock = None
+        if self.style and self.style != v._explode_style():
+            v.set_explode_style(self.style)
+        v.set_explode(self.explode)
+        v.turntable_restore(self.base)
+
+
 def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
     """Grab a picture for each step of an animation (the camera turning, the parts moving apart, or both), and write the result.
 
     opts: fmt ('gif' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light,
     turn (degrees of camera turn, default 360; 0 = the camera stays), explode_from / explode_to (0..1; None = no explode),
     explode_style (radial | x | y | z; None = as set now), ease, hold (still frames at each end), pingpong (out and back),
-    fit_exploded (frame the fully exploded model from the start), zoom_out (start as framed now and pull back to the fully exploded framing).
+    fit_exploded (frame the fully exploded model from the start), zoom_out (start as framed now and pull back to the fully exploded framing),
+    stagger (0..0.9: parts set off one after another), stagger_order ('outer' | 'inner'), ground_fixed (default True: the ground stays at its first level).
     out_path: the file to write (a folder for 'png'). Returns the path written. The camera, lighting, explode and style are put back."""
     fmt = opts.get("fmt", "gif")
     n = max(2, int(opts.get("frames", 72)))
@@ -78,14 +170,10 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             raise RuntimeError("MP4 needs ffmpeg, which was not found. Install ffmpeg (or set GLEEK_FFMPEG to its path), "
                                "or choose GIF or PNG frames.")
     app = QApplication.instance()
-    steps = T.turn_steps(n, float(opts.get("turn", 360.0)), bool(opts.get("clockwise", True)))
-    exp_from, exp_to = opts.get("explode_from"), opts.get("explode_to")
-    factors = None
-    if exp_from is not None and exp_to is not None:
-        if not viewer.can_explode():
-            raise RuntimeError("this model has one piece, so there is nothing to explode")
-        factors = T.explode_factors(n, float(exp_from), float(exp_to), opts.get("ease", "smooth"), int(opts.get("hold", 0)),
-                                    bool(opts.get("pingpong", False)))
+    steps, factors = _plan(opts, n)
+    if factors is not None and not viewer.can_explode():
+        raise RuntimeError("this model has one piece, so there is nothing to explode")
+    ranks = None
     rig = False
     zoom = None
     zoom_out = bool(opts.get("zoom_out")) and factors is not None and max(factors) > min(factors)
@@ -108,19 +196,13 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
         if factors is not None:
             if opts.get("explode_style") and opts["explode_style"] != old_style:
                 viewer.set_explode_style(opts["explode_style"])
+            if opts.get("ground_fixed", True):             # the ground stays where it is at the first picture
+                viewer.set_explode(factors[0])
+                viewer._ground_lock = viewer._ground_level()
+            if float(opts.get("stagger", 0.0)) > 0:
+                ranks = viewer.explode_unit_ranks(opts.get("stagger_order", "outer"))
             if zoom_out:                                   # start as framed now, end framed on the model at its widest
-                viewer.set_explode(max(factors))
-                viewer.fit_model(announce=False)
-                cam = viewer.renderer.GetActiveCamera()
-                fp1 = np.array(cam.GetFocalPoint())
-                dist1 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp1))
-                scale1 = float(cam.GetParallelScale())
-                viewer.turntable_restore(state)
-                cam = viewer.renderer.GetActiveCamera()
-                fp0 = np.array(cam.GetFocalPoint())
-                dist0 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp0))
-                scale0 = float(cam.GetParallelScale())
-                zoom = (fp0, fp1, max(dist0, dist1), dist0, max(scale0, scale1), scale0)
+                zoom = _zoom_ends(viewer, state, max(factors))
             elif opts.get("fit_exploded", True):
                 viewer.set_explode(max(factors))           # frame the model at its widest, so no frame cuts a part off
                 viewer.fit_model(announce=False)
@@ -132,7 +214,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             if cancelled and cancelled():
                 raise Cancelled()
             if factors is not None and factors[i] != last_f:
-                viewer.set_explode(factors[i])
+                _explode_to(viewer, factors[i], opts, ranks)
                 last_f = factors[i]
                 if use_pt and not (rig and viewer.pt_rig_move()):          # shift the parts in place, or read them all again
                     if not viewer._pt_build():
@@ -161,6 +243,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                 progress(i + 1, n)
     finally:
         viewer.shot_transparent = was_transparent
+        viewer._ground_lock = None
         if factors is not None:
             if old_style and old_style != viewer._explode_style():
                 viewer.set_explode_style(old_style)
@@ -270,7 +353,22 @@ class TurntableDialog(QDialog):
         self.ex_zoom.setToolTip("Frame a close shot first. The camera backs away as the parts move apart.")
         self.ex_zoom.toggled.connect(lambda on: self.ex_fit.setEnabled(not on and self.preset.currentData() != "turn"))
         form.addRow("", self.ex_zoom)
-        self._ex_rows = [self.ex_from, self.ex_to, self.ex_style, self.ex_ease, self.ex_hold, self.ex_back, self.ex_fit, self.ex_zoom]
+        self.ex_stagger = QSpinBox()
+        self.ex_stagger.setRange(0, 90)
+        self.ex_stagger.setValue(25)
+        self.ex_stagger.setSuffix(" %")
+        self.ex_stagger.setToolTip("0 = all parts move together. Higher: parts set off one after another, each starting a little later.")
+        form.addRow("Stagger parts", self.ex_stagger)
+        self.ex_order = QComboBox()
+        self.ex_order.addItem("Outer parts first", "outer")
+        self.ex_order.addItem("Inner parts first", "inner")
+        form.addRow("Stagger order", self.ex_order)
+        self.ex_ground = QCheckBox("Keep the ground at its starting level")
+        self.ex_ground.setChecked(True)
+        self.ex_ground.setToolTip("Otherwise the floor follows the lowest part as the parts move, so the model can seem to sink.")
+        form.addRow("", self.ex_ground)
+        self._ex_rows = [self.ex_from, self.ex_to, self.ex_style, self.ex_ease, self.ex_hold, self.ex_back, self.ex_fit, self.ex_zoom,
+                         self.ex_stagger, self.ex_order, self.ex_ground]
         self.preset.currentIndexChanged.connect(self._preset)
         self.preset.setCurrentIndex(self.preset.count() - 1)          # "Explode while turning" when it is possible
         self._preset()
@@ -301,6 +399,21 @@ class TurntableDialog(QDialog):
         self._transparent_choice = self.transparent.isChecked()
         self.transparent.toggled.connect(lambda on: setattr(self, "_transparent_choice", bool(on)) if self.transparent.isEnabled() else None)
         root.addWidget(self.transparent)
+        self._pv = None                                           # the picture shown in the viewport while the slider is moved
+        self._pv_ok = parent is not None and hasattr(parent, "turntable_state") and hasattr(parent, "renderer")
+        self.pv_row = QHBoxLayout()
+        self.pv_label = QLabel("Preview")
+        self.pv_slider = QSlider(Qt.Horizontal)
+        self.pv_slider.setRange(0, self.frames.value())
+        self.pv_slider.setToolTip("Drag to see a frame of the animation in the viewport (0 = your own view). The view is put back when this closes.")
+        self.pv_text = QLabel("off")
+        self.pv_text.setMinimumWidth(70)
+        self.pv_row.addWidget(self.pv_label)
+        self.pv_row.addWidget(self.pv_slider, 1)
+        self.pv_row.addWidget(self.pv_text)
+        if self._pv_ok:
+            root.addLayout(self.pv_row)
+        self.pv_slider.valueChanged.connect(self._preview)
         self.info = QLabel("")
         self.info.setWordWrap(True)
         root.addWidget(self.info)
@@ -309,8 +422,12 @@ class TurntableDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         root.addWidget(bb)
-        for w in (self.frames, self.fps, self.turn, self.ex_from, self.ex_to, self.ex_hold):
+        for w in (self.frames, self.fps, self.turn, self.ex_from, self.ex_to, self.ex_hold, self.ex_stagger):
             w.valueChanged.connect(self._update)
+        for w in (self.ex_style, self.ex_ease, self.ex_order, self.direction):
+            w.currentIndexChanged.connect(self._update)
+        for w in (self.ex_back, self.ex_fit, self.ex_zoom, self.ex_ground, self.follow):
+            w.toggled.connect(self._update)
         self.fmt.currentIndexChanged.connect(self._update)
         self._update()
 
@@ -332,7 +449,42 @@ class TurntableDialog(QDialog):
         if hasattr(self, "info"):
             self._update()
 
+    def _preview(self, *_):
+        if not self._pv_ok or not hasattr(self, "pv_slider"):
+            return
+        i = self.pv_slider.value()
+        try:
+            if i <= 0:
+                self.pv_text.setText("off")
+                if self._pv is not None:
+                    self._pv.end()
+                return
+            if self._pv is None:
+                self._pv = AnimationPreview(self.parent())
+            self.pv_text.setText(f"{i} / {self.frames.value()}")
+            self._pv.show(self.values(), i - 1)
+        except Exception as e:                                    # a preview must never get in the way of exporting
+            self.pv_text.setText("n/a")
+            self.pv_text.setToolTip(str(e)[:200])
+            try:
+                if self._pv is not None:
+                    self._pv.end()
+            except Exception:
+                pass
+            self._pv = None
+
+    def done(self, r):
+        try:
+            if self._pv is not None:
+                self._pv.end()
+        except Exception:
+            pass
+        self._pv = None
+        super().done(r)
+
     def _update(self):
+        if hasattr(self, "pv_slider") and self.pv_slider.maximum() != self.frames.value():
+            self.pv_slider.setMaximum(self.frames.value())
         secs = self.frames.value() / float(self.fps.value())
         note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
         slow = "  Path-traced frames take longer to render than normal ones." if self.pt_spp is not None else ""
@@ -343,6 +495,8 @@ class TurntableDialog(QDialog):
         self.transparent.setChecked(self._transparent_choice and png)
         self.transparent.blockSignals(False)
         self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}")
+        if hasattr(self, "pv_slider") and self.pv_slider.value() > 0:
+            self._preview()
 
     def values(self) -> dict:
         return {"fmt": self.fmt.currentData(), "frames": self.frames.value(), "fps": self.fps.value(),
@@ -360,7 +514,9 @@ def _animation_values_impl(self) -> dict:
     if kind in ("explode", "both"):
         out.update(explode_from=self.ex_from.value() / 100.0, explode_to=self.ex_to.value() / 100.0,
                    explode_style=self.ex_style.currentData(), ease=self.ex_ease.currentData(), hold=self.ex_hold.value(),
-                   pingpong=self.ex_back.isChecked(), fit_exploded=self.ex_fit.isChecked(), zoom_out=self.ex_zoom.isChecked())
+                   pingpong=self.ex_back.isChecked(), fit_exploded=self.ex_fit.isChecked(), zoom_out=self.ex_zoom.isChecked(),
+                   stagger=self.ex_stagger.value() / 100.0, stagger_order=self.ex_order.currentData(),
+                   ground_fixed=self.ex_ground.isChecked())
     return out
 
 

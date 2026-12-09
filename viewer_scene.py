@@ -27,7 +27,10 @@ class SceneMixin:
 
     def _ground_level(self):
         """Height of the ground under the model (see viewer_helpers.ground_level, plus the floor offset set in the Environment panel):
-        what the blob, grid and floor rest on."""
+        what the blob, grid and floor rest on. An animation can hold it still (`_ground_lock`) while parts move."""
+        lock = getattr(self, "_ground_lock", None)
+        if lock is not None:
+            return float(lock)
         vis = [a for a in self.actors if a.GetVisibility()] or self.actors
         vax = 2 if self.up_axis == "Z" else 1
         bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)

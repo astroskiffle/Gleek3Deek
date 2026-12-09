@@ -81,6 +81,19 @@ def explode_factors(frames: int, start: float, end: float, mode: str = "smooth",
     return seq
 
 
+def stagger_unit_factors(f: float, start: float, end: float, ranks, stagger: float) -> np.ndarray:
+    """The explode amount of each part when the animation as a whole is at `f` (between start and end) and the parts set off one
+    after another: the part with rank 0 starts at once, the one with rank 1 starts `stagger` (0..0.9) of the way through, and
+    each takes the rest of the time. stagger 0 = all together."""
+    ranks = np.asarray(ranks, float)
+    stagger = min(0.9, max(0.0, float(stagger)))
+    if stagger <= 0 or abs(end - start) < 1e-9:
+        return np.full(len(ranks), float(f))
+    p = (float(f) - start) / (end - start)
+    local = np.clip((p - stagger * ranks) / (1.0 - stagger), 0.0, 1.0)
+    return start + (end - start) * local
+
+
 def even(n: int) -> int:
     """MP4 (yuv420p) needs even picture sizes."""
     n = max(2, int(n))

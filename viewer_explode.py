@@ -307,8 +307,23 @@ class ExplodeMixin:
             return True
         return len(self.actors) == 1 and self._explode_splitting() and self._split_info(self.actors[0]) is not None
 
-    def set_explode(self, factor: float, render: bool = True):
-        """Move the parts apart (0 = together, 1 = fully apart). Works on every part, hidden ones included."""
+    def explode_unit_ranks(self, order: str = "outer") -> np.ndarray:
+        """0..1 for each unit that moves in an explode (a part, or a piece of a part): 0 = moves first. 'outer' = the parts that
+        travel furthest go first, 'inner' = the nearest go first. Used to stagger an animation."""
+        full, units = self._explode_full()
+        mag = np.linalg.norm(np.asarray(full, float).reshape(-1, 3), axis=1)
+        n = len(mag)
+        if n < 2:
+            return np.zeros(n)
+        key = mag if order == "inner" else -mag
+        rank = np.empty(n)
+        rank[np.argsort(key, kind="stable")] = np.arange(n)
+        return rank / (n - 1)
+
+    def set_explode(self, factor: float, render: bool = True, per_unit=None):
+        """Move the parts apart (0 = together, 1 = fully apart). Works on every part, hidden ones included.
+        `per_unit`: an amount for each unit (see explode_unit_ranks) instead of one for all, for an animation where the parts
+        set off one after another. `factor` then still stands for the overall amount."""
         factor = max(0.0, min(1.0, float(factor)))
         if not self.can_explode():
             factor = 0.0
@@ -316,13 +331,16 @@ class ExplodeMixin:
             self.set_measure_mode(False)              # distances would be measured between moved parts
             self.message.emit("Measure turned off: it measures the model as it is, not exploded")
         self.explode = factor
-        if factor > 0:
+        if factor > 0 or per_unit is not None:
             full, units = self._explode_full()
         else:
             full, units = np.zeros((len(self.actors), 3)), [(i, None) for i in range(len(self.actors))]
         whole = {}                                      # actor index -> its offset, or the offsets of its groups
         groups = {}
-        for (i, g), o in zip(units, full * factor):
+        scale = factor
+        if per_unit is not None and len(per_unit) == len(units):
+            scale = np.clip(np.asarray(per_unit, float), 0.0, 1.0)[:, None]
+        for (i, g), o in zip(units, full * scale):
             if g is None:
                 whole[i] = o
             else:
