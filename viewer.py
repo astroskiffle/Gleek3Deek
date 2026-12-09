@@ -94,7 +94,6 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
 
     lod_changed = Signal()                # LOD generation progress, results or shown level changed
 
-    explode_edited = Signal()             # the person used the Parts panel's explode controls (an animation preview in progress ends first)
     animation_context_changed = Signal()  # a model opened, or the path-traced view or the explode direction changed (the Animation tab follows)
 
     compare_requested = Signal()          # start or stop the side-by-side compare

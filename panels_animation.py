@@ -26,11 +26,7 @@ class AnimationPanel(QWidget):
         self._loading = True
         self._pref_preset = "both"
         self._pt_touched = False
-        self._pv = None                                           # the picture shown in the viewport while this tab is open
-        self._pv_sig = None                                       # which parts it was made for
-        self._shown = False                                       # this tab is the one in front
-        self._dock_on = True                                      # and its dock is showing (not hidden behind another panel's tab)
-        self._on = False                                          # preview mode: the viewport shows an animation frame instead of the person's view
+        self._pv = None                                           # the picture shown in the viewport while the slider is used
         self._views = {"start": None, "end": None, "path": ""}    # camera views captured for the animation to fly between
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -47,25 +43,12 @@ class AnimationPanel(QWidget):
         top = QVBoxLayout()
         top.setContentsMargins(8, 8, 8, 0)
         row = QHBoxLayout()
-        self.mode_view = QPushButton("Your view")
-        self.mode_prev = QPushButton("Preview")
-        for b in (self.mode_view, self.mode_prev):
-            b.setCheckable(True)
-        self.mode_view.setChecked(True)
-        self.mode_view.setToolTip("The viewport is yours: orbit, set the start and end views, change parts. Nothing is moved for the animation.")
-        self.mode_prev.setToolTip("The viewport shows a frame of the animation (drag the slider or press Play). Touching the viewport, "
-                                  "the Parts panel's explode controls, or leaving this tab gives your own view back.")
-        self.mode_view.clicked.connect(lambda: self._set_mode(False))
-        self.mode_prev.clicked.connect(lambda: self._set_mode(True))
-        row.addWidget(self.mode_view)
-        row.addWidget(self.mode_prev)
-        top.addLayout(row)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Frame"))
+        row.addWidget(QLabel("Preview"))
         self.pv_slider = QSlider(Qt.Horizontal)
-        self.pv_slider.setRange(1, 72)
-        self.pv_slider.setToolTip("Drag to preview a frame of the animation in the viewport. The frame is remembered.")
-        self.pv_text = QLabel("1 / 72")
+        self.pv_slider.setRange(0, 72)
+        self.pv_slider.setToolTip("Drag to see a frame of the animation in the viewport (0 = your own view). Touching the viewport, "
+                                  "or leaving this tab, puts the view back.")
+        self.pv_text = QLabel("off")
         self.pv_text.setMinimumWidth(64)
         row.addWidget(self.pv_slider, 1)
         row.addWidget(self.pv_text)
@@ -115,10 +98,8 @@ class AnimationPanel(QWidget):
         f.addRow("Explode from", pair)
         self.ex_style = QComboBox()
         import viewer_explode
-        self.ex_style.addItem("As in the Parts panel", None)
         for key, label in viewer_explode.STYLES:
             self.ex_style.addItem(label, key)
-        self.ex_style.setToolTip("The animation can use its own direction. The default follows the Style set in the Materials panel's Parts tab.")
         f.addRow("Direction", self.ex_style)
         self.ex_ease = QComboBox()
         for key, label in T.EASES:
@@ -171,7 +152,6 @@ class AnimationPanel(QWidget):
             for b in (set_b, show_b, clear_b):
                 b.setMaximumWidth(56)
             set_b.clicked.connect(lambda _=False, k=key: self._set_view(k))
-            self._set_buttons = getattr(self, "_set_buttons", []) + [set_b]
             show_b.clicked.connect(lambda _=False, k=key: self._show_view(k))
             clear_b.clicked.connect(lambda _=False, k=key: self._clear_view(k))
             box.addWidget(status, 1)
@@ -272,15 +252,12 @@ class AnimationPanel(QWidget):
         for sig in (getattr(viewer, "animation_context_changed", None),):
             if sig is not None:
                 sig.connect(self.on_context_changed)
-        if hasattr(viewer, "explode_edited"):
-            viewer.explode_edited.connect(self._explode_edit)
         style = getattr(viewer, "style", None)
         if style is not None:
             style.AddObserver("StartInteractionEvent", lambda *a: self._interaction())
 
     # ----- wiring -------------------------------------------------------------------------------------------------
     def _wire(self):
-        self.pv_slider.actionTriggered.connect(lambda *_: self._set_mode(True))      # touching the slider means "show me the frame"
         self.pv_slider.valueChanged.connect(self._preview)
         self.duration.valueChanged.connect(self._length_changed)
         self.frames.valueChanged.connect(self._frames_changed)
@@ -335,7 +312,7 @@ class AnimationPanel(QWidget):
         for n in self._COMBOS:
             if n in d:
                 w = getattr(self, n)
-                i = d[n] if n == "direction" and isinstance(d[n], int) else (0 if d[n] is None else w.findData(d[n]))
+                i = d[n] if n == "direction" and isinstance(d[n], int) else w.findData(d[n])
                 if isinstance(i, int) and 0 <= i < w.count():
                     w.setCurrentIndex(i)
         v = d.get("views")
@@ -345,6 +322,11 @@ class AnimationPanel(QWidget):
             self.duration.setValue(float(d["duration"]))
         if d.get("preset") in dict(PRESETS):
             self._pref_preset = d["preset"]
+        else:                                                 # first time: the explode direction the viewport has now
+            try:
+                self.ex_style.setCurrentIndex(max(0, self.ex_style.findData(self.viewer._explode_style())))
+            except Exception:
+                pass
 
     def _save(self):
         try:
@@ -413,15 +395,11 @@ class AnimationPanel(QWidget):
 
     def on_context_changed(self):
         """A model was opened, or the path-traced view or the explode direction changed."""
-        if self._pv is not None:
-            if self._pv_sig == self._scene_sig():              # the same model (the path-traced view changed): put the view back first
-                self.end_preview()
-            else:                                             # a new model: the preview belonged to the old scene, nothing to put back
-                self._stop_play()
-                self._pv.discard()
-                self._pv = None
-        self._on = False                                       # back to the person's own view
-        self._sync_mode()
+        if self._pv is not None:                              # the preview belonged to the old scene: drop it without putting anything back
+            self._stop_play()
+            self._pv.discard()
+            self._pv = None
+            self._set_slider(0)
         if self._views["path"] != self._model_path():          # views belong to the model they were set on
             self._views = {"start": None, "end": None, "path": ""}
         self._loading = True
@@ -433,7 +411,6 @@ class AnimationPanel(QWidget):
         self._update()
 
     def showEvent(self, e):
-        self._shown = True
         self._rebuild_preset()
         self._sync_pt_defaults()
         self._sync_view_rows()
@@ -444,8 +421,7 @@ class AnimationPanel(QWidget):
         super().showEvent(e)
 
     def hideEvent(self, e):
-        self._shown = False
-        self._set_mode(False)
+        self.end_preview()
         self._sync_guide(False)
         self._save()
         super().hideEvent(e)
@@ -454,7 +430,7 @@ class AnimationPanel(QWidget):
     def _sync_guide(self, visible=None):
         """The outline of the picture shape, over the viewport while this tab is showing."""
         try:
-            on = (self._shown and self._dock_on) if visible is None else visible
+            on = self.isVisible() if visible is None else visible
             key = self.aspect.currentData()
             ratio = T.aspect_ratio(key) if on else None
             self.viewer.set_frame_guide(ratio, key if ratio else "")
@@ -475,15 +451,12 @@ class AnimationPanel(QWidget):
         w.visibilityChanged.connect(self._dock_visible)
 
     def _dock_visible(self, visible: bool):
-        self._dock_on = bool(visible)
-        if not visible:
-            self._set_mode(False)
-            self._sync_guide(False)
-        else:                                                 # once the dock has finished showing: the outline comes back
+        shown = bool(visible) and self.isVisible()
+        if not shown:
+            self.end_preview()
+        self._sync_guide(shown)
+        if visible:                                           # once the dock has finished showing, whether this tab is the one in front
             QTimer.singleShot(0, self._sync_guide)
-
-    def _scene_sig(self):
-        return tuple(id(a) for a in getattr(self.viewer, "actors", []))
 
     def _model_path(self) -> str:
         return str(getattr(self.viewer, "path", "") or "")
@@ -509,15 +482,12 @@ class AnimationPanel(QWidget):
             status.setText("saved" if have else "as it is now")
             show_b.setEnabled(have)
             clear_b.setEnabled(have)
-        for b in getattr(self, "_set_buttons", []):               # views are set from the person's own view, never from a preview frame
-            b.setEnabled(not self._on)
-            b.setToolTip("Remember the camera as it is now." if not self._on else "Switch to Your view first: this takes the camera you see.")
 
     def _set_view(self, key):
         if not self.viewer.actors:
             self.viewer.message.emit("Open a model first")
             return
-        self._set_mode(False)
+        self.end_preview()
         if self._views["path"] != self._model_path():
             self._views = {"start": None, "end": None, "path": self._model_path()}
         self._views[key] = self._clean_view(self.viewer.turntable_state())
@@ -528,7 +498,7 @@ class AnimationPanel(QWidget):
     def _show_view(self, key):
         v = self._views.get(key)
         if v and self._views["path"] == self._model_path():
-            self._set_mode(False)
+            self.end_preview()
             self.viewer.turntable_restore(media_export._merge_view(self.viewer.turntable_state(), v))
 
     def _clear_view(self, key):
@@ -592,7 +562,8 @@ class AnimationPanel(QWidget):
             self._play_timer.setInterval(max(30, int(1000 / max(1, self.fps.value()))))
         if not self._loading:
             self._save_timer.start()
-        self._preview()
+        if self.pv_slider.value() > 0:
+            self._preview()
 
     def values(self) -> dict:
         kind = self.preset.currentData()
@@ -615,46 +586,25 @@ class AnimationPanel(QWidget):
         return out
 
     # ----- preview ------------------------------------------------------------------------------------------------
-    # Two explicit modes share the one viewport. "Your view": the viewport is the person's, untouched by the animation (this is where
-    # the start and end views are composed). "Preview": the viewport is lent to the animation and shows the chosen frame; leaving the
-    # mode puts the camera, explode amount and lighting back exactly. The tab always opens in "Your view".
-    def _can_preview(self) -> bool:
-        return (self._on and self._shown and self._dock_on and not self._loading
-                and bool(getattr(self.viewer, "actors", None)))
-
-    def _sync_mode(self):
-        for b, on in ((self.mode_view, not self._on), (self.mode_prev, self._on)):
-            b.blockSignals(True)
-            b.setChecked(on)
-            b.blockSignals(False)
-        self._sync_view_rows()
-
-    def _set_mode(self, preview: bool):
-        preview = bool(preview) and bool(getattr(self.viewer, "actors", None))
-        if preview == self._on:
-            self._sync_mode()
-            return
-        self._on = preview
-        if preview:
-            self._sync_mode()
-            self._preview()
-        else:
-            self.end_preview()
-            self._sync_mode()
+    def _set_slider(self, v: int):
+        self.pv_slider.blockSignals(True)
+        self.pv_slider.setValue(v)
+        self.pv_slider.blockSignals(False)
+        self.pv_text.setText("off" if v <= 0 else f"{v} / {self.frames.value()}")
 
     def _preview(self, *_):
-        n = self.frames.value()
-        i = max(1, min(self.pv_slider.value(), n))
-        self.pv_text.setText(f"{i} / {n}")
-        if not self._can_preview():
-            return
+        i = self.pv_slider.value()
         try:
+            if i <= 0 or not self.viewer.actors:
+                self.end_preview()
+                return
             if self._pv is None:
                 self._pv = media_export.AnimationPreview(self.viewer)
-                self._pv_sig = self._scene_sig()
+            self.pv_text.setText(f"{i} / {self.frames.value()}")
             self._pv.show(self.values(), i - 1)
-            self.pv_text.setToolTip("")
         except Exception as e:                                    # a preview must never get in the way of exporting
+            self.pv_text.setText("n/a")
+            self.pv_text.setToolTip(str(e)[:200])
             self._stop_play()
             try:
                 if self._pv is not None:
@@ -662,13 +612,11 @@ class AnimationPanel(QWidget):
             except Exception:
                 pass
             self._pv = None
-            self._on = False
-            self._sync_mode()
+            self._set_slider(0)
             self.pv_text.setText("n/a")
-            self.pv_text.setToolTip(str(e)[:200])
 
     def end_preview(self):
-        """Put the viewport back as it was before the preview, and stop playing. The chosen frame is kept."""
+        """Put the viewport back as it was before the preview, and stop playing."""
         self._stop_play()
         try:
             if self._pv is not None:
@@ -676,16 +624,12 @@ class AnimationPanel(QWidget):
         except Exception:
             pass
         self._pv = None
+        self._set_slider(0)
 
-    def _interaction(self, *_):
-        """The person grabbed the viewport: it is theirs again, so the preview ends (their view goes back first)."""
-        if self._on:
-            self._set_mode(False)
-
-    def _explode_edit(self, *_):
-        """The Parts panel's explode controls were used: the preview ends first, so the new setting applies to the person's own view."""
-        if self._on:
-            self._set_mode(False)
+    def _interaction(self):
+        """The person grabbed the viewport: the preview must not fight them, so the view goes back first."""
+        if self._pv is not None:
+            self.end_preview()
 
     # ----- playing ------------------------------------------------------------------------------------------------
     def _toggle_play(self):
@@ -694,9 +638,6 @@ class AnimationPanel(QWidget):
             return
         if not self.viewer.actors:
             self.viewer.message.emit("Open a model first")
-            return
-        self._set_mode(True)
-        if not self._on:
             return
         self.play_btn.setText("Stop")
         self._play_timer.start(max(30, int(1000 / max(1, self.fps.value()))))
@@ -715,6 +656,6 @@ class AnimationPanel(QWidget):
         if not self.viewer.actors:
             self.viewer.message.emit("Open a model first")
             return
-        self._set_mode(False)
+        self.end_preview()
         self._save()
         media_export.run_export(self.viewer, self.values())

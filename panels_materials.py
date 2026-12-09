@@ -145,24 +145,20 @@ class MaterialsPanel(QWidget):
             self.explode_style.addItem(label, key)
         self.explode_style.setToolTip("Radial: every part moves away from the centre of the model.\n"
                                       "Along X / Y / Z: parts move only along that axis, like a technical drawing.")
-        self.explode_style.currentIndexChanged.connect(lambda _i: (viewer.explode_edited.emit(), viewer.set_explode_style(self.explode_style.currentData())))
+        self.explode_style.currentIndexChanged.connect(lambda _i: viewer.set_explode_style(self.explode_style.currentData()))
         srow.addWidget(self.explode_style, 1)
         pl.addLayout(srow)
         self.explode_avoid = QCheckBox("Keep parts from overlapping")
         self.explode_avoid.setToolTip("After moving the parts, push apart any whose boxes still overlap, so a small part comes\n"
                                       "out of the shell around it. Skipped for models with more than 500 parts.")
-        self.explode_avoid.toggled.connect(lambda on: (viewer.explode_edited.emit(), viewer.set_explode_avoid(on)))
+        self.explode_avoid.toggled.connect(lambda on: viewer.set_explode_avoid(on))
         pl.addWidget(self.explode_avoid)
         self.explode_split = QCheckBox("Split parts into pieces")
         self.explode_split.setToolTip("For a model whose parts are each one big mesh (a whole car body, wheels and interior in a few objects):\n"
                                       "every separate piece inside a part is moved on its own, grouped by which side of the part it lies on.\n"
                                       "Ticked automatically for models with fewer than 30 parts. Tick or untick it to choose for this model.")
-        self.explode_split.toggled.connect(lambda on: (viewer.explode_edited.emit(), viewer.set_explode_split("on" if on else "off")))
+        self.explode_split.toggled.connect(lambda on: viewer.set_explode_split("on" if on else "off"))
         pl.addWidget(self.explode_split)
-        ahint = QLabel("To make an animation of the parts moving apart, see the Animation tab of the Scene panel.")
-        ahint.setObjectName("barLabel")
-        ahint.setWordWrap(True)
-        pl.addWidget(ahint)
         hint = QLabel("Untick a part (or a whole group) to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
                       "selects several (Ctrl+A selects all), and Space or the buttons show or hide the whole "
                       "selection. Hidden parts are left out of exports.")
@@ -640,7 +636,6 @@ class MaterialsPanel(QWidget):
 
     def _explode_changed(self, value: int):
         self.explode_label.setText(f"{value} %")
-        self.viewer.explode_edited.emit()                  # an animation preview ends (and puts its own explode back) before this takes over
         self.viewer.set_explode(value / 100.0)
 
     def _explode_sync(self):
