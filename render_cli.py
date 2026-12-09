@@ -99,6 +99,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--hold", type=int, default=0, metavar="N", help="animation: still frames at each end of the explode")
     t.add_argument("--pingpong", action="store_true", help="animation: explode out and come back together")
     t.add_argument("--ease", choices=["smooth", "linear", "in", "out"], default="smooth", help="animation: explode motion (default smooth)")
+    t.add_argument("--aspect", choices=["16:9", "4:3", "1:1", "4:5", "9:16"], default=None,
+                   help="animation: cut the pictures to this shape from the middle of the view (default: the view's own shape)")
     t.add_argument("--zoom-out", action="store_true", help="animation: start as framed (--view/--zoom) and pull the camera back to show the fully exploded model")
     t.add_argument("--stagger", type=float, default=0.0, metavar="PCT", help="animation: parts set off one after another, 0 (together) to 90 (default 0)")
     t.add_argument("--stagger-order", choices=["outer", "inner"], default="outer", help="animation: which parts go first when staggered (default outer)")
@@ -542,7 +544,7 @@ def run(argv: list) -> int:
                             "explode_style": args.explode_style, "ease": args.ease, "hold": args.hold,
                             "pingpong": args.pingpong, "fit_exploded": not args.no_fit_exploded, "zoom_out": args.zoom_out,
                             "stagger": max(0.0, min(90.0, args.stagger)) / 100.0, "stagger_order": args.stagger_order,
-                            "ground_fixed": not args.moving_ground}
+                            "ground_fixed": not args.moving_ground, "aspect": args.aspect}
                     export_animation(v, opts, dest, None if args.quiet else (lambda i, n: print(f"  animation {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
         except Exception as e:

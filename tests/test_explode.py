@@ -501,3 +501,20 @@ def test_webp_export_writes_an_animation(tmp_path):
         stills.append(media_export.encode_webp_still(img))
     data = media_export.T.encode_webp_anim(stills, (32, 24), 12)
     assert data[:4] == b"RIFF" and data[8:12] == b"WEBP" and b"ANMF" in data and b"ANIM" in data
+
+
+@needs_qt
+def test_crop_image_and_view_state():
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QImage
+    import media_export as M
+    img = QImage(1000, 500, QImage.Format_RGB32)
+    out = M.crop_image(img, (1, 1))
+    assert (out.width(), out.height()) == (500, 500)
+    assert M.crop_image(img, None) is img
+    base = {"pos": (0, 0, 10), "fp": (0, 0, 0), "up": (0, 1, 0), "angle": 30.0, "scale": 5.0, "ortho": False, "sun_az": 1.0, "yaw": 2.0}
+    assert M._view_state(base, {}, 0.5) is None
+    end = {"pos": (0, 0, 40), "fp": (0, 0, 0), "up": (0, 1, 0), "angle": 30.0, "scale": 20.0}
+    mid = M._view_state(base, {"end_view": end}, 0.5)                          # no start view: it starts from the camera as it is
+    assert abs(mid["pos"][2] - 20.0) < 1e-6 and mid["sun_az"] == 1.0 and mid["yaw"] == 2.0
+    assert M._view_state(base, {"end_view": end}, 1.0)["pos"][2] == pytest.approx(40.0)

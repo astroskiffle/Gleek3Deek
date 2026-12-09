@@ -155,3 +155,10 @@ def test_animation_webp_and_duration_flags_parse():
     import render_cli
     a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "webp", "--duration", "4", "--fps", "30"])
     assert a.animate == "webp" and a.duration == 4 and a.fps == 30
+
+
+def test_animation_aspect_flag_parses():
+    import render_cli
+    a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "webp", "--aspect", "9:16"])
+    assert a.aspect == "9:16"
+    assert render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "gif"]).aspect is None

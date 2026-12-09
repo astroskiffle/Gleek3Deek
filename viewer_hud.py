@@ -308,5 +308,6 @@ class HudMixin:
     def _place_hud(self):
         self.hud.adjustSize()
         self.hud.move(max(8, self.stage.width() - self.hud.width() - 12), 12)
+        self._place_guide()
         self.hud.raise_()
         self._place_info()

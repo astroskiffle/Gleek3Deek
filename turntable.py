@@ -110,6 +110,77 @@ def fit_long_side(w: int, h: int, long_side: int, make_even: bool = True) -> tup
     return (even(out[0]), even(out[1])) if make_even else out
 
 
+# ----- the shape of the pictures -------------------------------------------------------------------------------------
+ASPECTS = (("view", "As the viewport is", None), ("16:9", "16:9 (wide screen)", (16, 9)), ("4:3", "4:3", (4, 3)),
+           ("1:1", "1:1 (square)", (1, 1)), ("4:5", "4:5 (portrait post)", (4, 5)), ("9:16", "9:16 (tall, phone)", (9, 16)))
+
+
+def aspect_ratio(key):
+    """(w, h) for an ASPECTS key, or None for the viewport's own shape."""
+    for k, _label, r in ASPECTS:
+        if k == key:
+            return r
+    return None
+
+
+def crop_rect(w: int, h: int, ratio) -> tuple:
+    """(x, y, cw, ch): the biggest rectangle of shape `ratio` ((rw, rh), None = whole) centred in a w x h picture."""
+    w, h = max(1, int(w)), max(1, int(h))
+    if not ratio:
+        return (0, 0, w, h)
+    rw, rh = float(ratio[0]), float(ratio[1])
+    if w * rh >= h * rw:                                  # the picture is wider than the shape: trim the sides
+        ch, cw = h, max(1, int(round(h * rw / rh)))
+    else:
+        cw, ch = w, max(1, int(round(w * rh / rw)))
+    cw, ch = min(cw, w), min(ch, h)
+    return ((w - cw) // 2, (h - ch) // 2, cw, ch)
+
+
+def lerp_camera(a: dict, b: dict, t: float) -> dict:
+    """A camera between two views (dicts as turntable_state gives them: pos, fp, up, angle, scale, ortho). The target moves in a
+    straight line; the direction it is seen from swings round the shortest way, and the distance changes smoothly, so the camera
+    does not cut through the model on the way."""
+    import numpy as np
+    t = min(1.0, max(0.0, float(t)))
+    fa, fb = np.array(a["fp"], float), np.array(b["fp"], float)
+    oa, ob = np.array(a["pos"], float) - fa, np.array(b["pos"], float) - fb
+    da, db = float(np.linalg.norm(oa)), float(np.linalg.norm(ob))
+    ua, ub = np.array(a["up"], float), np.array(b["up"], float)
+    if da < 1e-12 or db < 1e-12:
+        d = oa + (ob - oa) * t
+        up = ua + (ub - ua) * t
+    else:
+        na, nb = oa / da, ob / db
+        dot = float(np.clip(np.dot(na, nb), -1.0, 1.0))
+        ang = float(np.arccos(dot))
+        if ang < 1e-6:
+            n = na
+        elif abs(np.pi - ang) < 1e-4:                     # straight across: swing about the up direction
+            ax = ua / (np.linalg.norm(ua) or 1.0)
+            n = na * np.cos(np.pi * t) + np.cross(ax, na) * np.sin(np.pi * t)
+        else:
+            n = (na * np.sin((1 - t) * ang) + nb * np.sin(t * ang)) / np.sin(ang)
+        d = n / (np.linalg.norm(n) or 1.0) * (da * (db / da) ** t)
+        up = ua + (ub - ua) * t
+    un = float(np.linalg.norm(up))
+    up = up / un if un > 1e-12 else ua
+    fp = fa + (fb - fa) * t
+    out = dict(a)
+    out.update(pos=tuple(float(x) for x in fp + d), fp=tuple(float(x) for x in fp), up=tuple(float(x) for x in up),
+               angle=float(a["angle"]) + (float(b["angle"]) - float(a["angle"])) * t,
+               scale=float(a["scale"]) * (float(b["scale"]) / float(a["scale"])) ** t if a["scale"] and b["scale"] else a["scale"])
+    return out
+
+
+def view_progress(i: int, n: int, factors, ease_name: str = "smooth") -> float:
+    """0..1 along a camera move for picture i of n: it follows the explode amount when the parts move (so it waits and comes back
+    with them), otherwise it runs evenly from the first picture to the last with the chosen easing."""
+    if factors is not None and max(factors) > min(factors):
+        return (factors[i] - min(factors)) / (max(factors) - min(factors))
+    return ease(i / float(max(1, n - 1)), ease_name)
+
+
 def wrap_degrees(a: float) -> float:
     return (a + 180.0) % 360.0 - 180.0
 

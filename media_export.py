@@ -131,6 +131,35 @@ def _explode_to(viewer, f: float, opts: dict, ranks, render: bool = True):
     viewer.set_explode(f, render=render, per_unit=per)
 
 
+def crop_image(img, ratio):
+    """The middle of a picture, cut to a shape ((w, h) ratio; None keeps it whole)."""
+    if not ratio or img is None or img.isNull():
+        return img
+    x, y, w, h = T.crop_rect(img.width(), img.height(), ratio)
+    return img if (w, h) == (img.width(), img.height()) else img.copy(x, y, w, h)
+
+
+def _view_state(base: dict, opts: dict, t: float, ends=None):
+    """`base` with the camera moved `t` of the way from the start view to the end view, or None when no views were set.
+    A view that was not set is the camera as it is now (`base`)."""
+    a, b = opts.get("start_view"), opts.get("end_view")
+    if not a and not b:
+        return None
+    a = ends[0] if ends else _merge_view(base, a)
+    b = ends[1] if ends else _merge_view(base, b)
+    cam = T.lerp_camera(a, b, t)
+    out = dict(base)
+    out.update({k: cam[k] for k in ("pos", "fp", "up", "angle", "scale")})
+    return out
+
+
+def _merge_view(base: dict, view):
+    out = dict(base)
+    if view:
+        out.update({k: view[k] for k in ("pos", "fp", "up", "angle", "scale") if k in view})
+    return out
+
+
 def _plan(opts: dict, n: int):
     """(camera steps, explode amounts or None) for an animation of n pictures."""
     steps = T.turn_steps(n, float(opts.get("turn", 360.0)), bool(opts.get("clockwise", True)))
@@ -172,7 +201,9 @@ class AnimationPreview:
                 v._ground_lock = self.cache[key]
             else:
                 v._ground_lock = None
-            if opts.get("zoom_out") and max(factors) > min(factors):
+            if opts.get("start_view") or opts.get("end_view"):
+                pass                                               # the camera is placed from the views below
+            elif opts.get("zoom_out") and max(factors) > min(factors):
                 key = ("zoom", style, max(factors))
                 if key not in self.cache:
                     self.cache[key] = _zoom_ends(v, self.base, max(factors), render=False)
@@ -187,6 +218,9 @@ class AnimationPreview:
             if float(opts.get("stagger", 0.0)) > 0:
                 ranks = v.explode_unit_ranks(opts.get("stagger_order", "outer"))
             _explode_to(v, factors[i], opts, ranks, render=False)
+        moved = _view_state(self.base, opts, T.view_progress(i, n, factors, opts.get("ease", "smooth")))
+        if moved is not None:                                      # a flight between two views: place the camera, then turn it
+            v.turntable_restore(moved, render=False)
         v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)), render=False)
         if zoom is not None:
             _zoom_camera(v, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)), render=False)
@@ -239,7 +273,10 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
     ranks = None
     rig = False
     zoom = None
-    zoom_out = bool(opts.get("zoom_out")) and factors is not None and max(factors) > min(factors)
+    views = bool(opts.get("start_view") or opts.get("end_view"))          # a flight between two saved views replaces zoom out and fit
+    zoom_out = bool(opts.get("zoom_out")) and not views and factors is not None and max(factors) > min(factors)
+    ratio = T.aspect_ratio(opts.get("aspect")) if not isinstance(opts.get("aspect"), (tuple, list)) else tuple(opts["aspect"])
+    ends = (_merge_view(viewer.turntable_state(), opts.get("start_view")), _merge_view(viewer.turntable_state(), opts.get("end_view"))) if views else None
     old_explode = float(getattr(viewer, "explode", 0.0))
     old_style = viewer._explode_style() if hasattr(viewer, "_explode_style") else None
     state = viewer.turntable_state()
@@ -266,7 +303,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                 ranks = viewer.explode_unit_ranks(opts.get("stagger_order", "outer"))
             if zoom_out:                                   # start as framed now, end framed on the model at its widest
                 zoom = _zoom_ends(viewer, state, max(factors))
-            elif opts.get("fit_exploded", True):
+            elif opts.get("fit_exploded", True) and not views:
                 viewer.set_explode(max(factors))           # frame the model at its widest, so no frame cuts a part off
                 viewer.fit_model(announce=False)
             if use_pt:                                     # build the scene so parts can be shifted in place from frame to frame
@@ -283,19 +320,30 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                     if not viewer._pt_build():
                         raise RuntimeError("the path tracer could not follow the moving parts")
                     rig = False
-            viewer.turntable_step(step, bool(opts.get("follow_light", True)))
+            moved = _view_state(state, opts, T.view_progress(i, n, factors, opts.get("ease", "smooth")), ends)
+            if moved is not None:                           # fly between the two views, then turn
+                viewer.turntable_restore(moved, render=False)
+                viewer.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)))
+            else:
+                viewer.turntable_step(step, bool(opts.get("follow_light", True)))
             if zoom is not None:
                 _zoom_camera(viewer, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)))
             if app is not None:
                 app.processEvents()
             if use_pt:
                 t_frame = time.perf_counter()
-                img = viewer.pt_frame(int(opts.get("long_side", 0)), int(opts.get("pt_spp", 128)), relight, opts.get("denoise") or None)
+                long_side = int(opts.get("long_side", 0))
+                if ratio and long_side > 0:                 # the whole view is drawn and then cut, so it is drawn bigger
+                    vw, vh = max(1, viewer.vtk_widget.width()), max(1, viewer.vtk_widget.height())
+                    _x, _y, cw, ch = T.crop_rect(vw, vh, ratio)
+                    long_side = int(round(long_side * max(vw, vh) / float(max(cw, ch))))
+                img = viewer.pt_frame(long_side, int(opts.get("pt_spp", 128)), relight, opts.get("denoise") or None)
                 pt_times.append(time.perf_counter() - t_frame)
             else:
                 img = viewer.grab_image()
             if img is None or img.isNull():
                 raise RuntimeError("the viewport could not be captured")
+            img = crop_image(img, ratio)
             if size is None:
                 size = T.fit_long_side(img.width(), img.height(), int(opts.get("long_side", 0)), make_even=True)
             if (img.width(), img.height()) != size:

@@ -17,6 +17,22 @@ from viewer_helpers import matte_rgba, turntable_rel
 class CaptureMixin:
     """Methods of Viewer: Screenshots: grabbing the render window as an image, saving and copying it"""
 
+    # ----- frame guide ------------------------------------------------------
+    def set_frame_guide(self, ratio, text: str = ""):
+        """Show (or, with ratio None, hide) the outline of the shape a picture will be cut to, over the 3D view."""
+        self._guide_ratio, self._guide_text = ratio, text
+        if ratio and getattr(self, "_guide", None) is None:
+            from viewer_guide import FrameGuide
+            self._guide = FrameGuide(self.stage)
+        self._place_guide()
+
+    def _place_guide(self):
+        g = getattr(self, "_guide", None)
+        if g is None:
+            return
+        r = self.vtk_widget.geometry()
+        g.place(getattr(self, "_guide_ratio", None), r.x(), r.y(), r.width(), r.height(), getattr(self, "_guide_text", ""))
+
     # ----- screenshots ------------------------------------------------------
     def _grab_pass(self, background, scale: int):
         """One capture of the render window. background=None keeps what the viewer shows;

@@ -276,3 +276,47 @@ def test_length_frames_and_estimates():
     assert T.pt_frame_estimate(0, 128, 100, 100) == 0
     assert T.blend_rate(0, 2.0) == 2.0 and T.blend_rate(2.0, 4.0) == 3.0 and T.blend_rate(2.0, 0) == 2.0
     assert [T.format_duration(x) for x in (4, 45, 600, 9000)] == ["4 s", "45 s", "10 min", "2 h 30 min"]
+
+
+def test_crop_rect_is_the_biggest_centred_shape():
+    import turntable as T
+    assert T.crop_rect(1000, 500, None) == (0, 0, 1000, 500)
+    assert T.crop_rect(1000, 500, (1, 1)) == (250, 0, 500, 500)
+    x, y, w, h = T.crop_rect(1000, 500, (16, 9))
+    assert (x, w, h) == (0, 1000, 562) or abs(w * 9 - h * 16) <= 16        # the full width is kept, the height trimmed
+    x, y, w, h = T.crop_rect(400, 900, (9, 16))
+    assert w == 400 and abs(h - 711) <= 1 and y == (900 - h) // 2
+    for r in ((16, 9), (4, 5), (9, 16), (1, 1), (4, 3)):
+        for size in ((1280, 720), (500, 900), (333, 777)):
+            x, y, w, h = T.crop_rect(*size, r)
+            assert 0 <= x and x + w <= size[0] and 0 <= y and y + h <= size[1] and abs(w / h - r[0] / r[1]) < 0.02
+
+
+def test_aspect_keys():
+    import turntable as T
+    assert T.aspect_ratio("view") is None and T.aspect_ratio("9:16") == (9, 16) and T.aspect_ratio("nonsense") is None
+
+
+def test_lerp_camera_flies_round_the_target():
+    import numpy as np
+    import turntable as T
+    a = {"pos": (0.0, 0.0, 2.0), "fp": (0.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "angle": 30.0, "scale": 1.0, "ortho": False}
+    b = {"pos": (8.0, 0.0, 0.0), "fp": (0.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "angle": 30.0, "scale": 4.0, "ortho": False}
+    assert T.lerp_camera(a, b, 0.0)["pos"] == (0.0, 0.0, 2.0)
+    end = T.lerp_camera(a, b, 1.0)
+    assert np.allclose(end["pos"], (8.0, 0.0, 0.0)) and abs(end["scale"] - 4.0) < 1e-9
+    mid = T.lerp_camera(a, b, 0.5)
+    d = float(np.linalg.norm(mid["pos"]))
+    assert abs(d - 4.0) < 1e-6                                                # distance moves smoothly: 2 -> 8 gives 4 in the middle
+    assert mid["pos"][0] > 0 and mid["pos"][2] > 0                            # it swung round, not through the model
+    c = dict(b, pos=(0.0, 0.0, -8.0))                                         # straight across: still a finite, swung path
+    m = T.lerp_camera(a, c, 0.5)
+    assert all(np.isfinite(m["pos"])) and abs(m["pos"][2]) < 1e-6 and abs(m["pos"][0]) > 1
+
+
+def test_view_progress_follows_the_explode_or_the_clock():
+    import turntable as T
+    f = [0.0, 0.0, 0.5, 1.0, 1.0, 0.5, 0.0]
+    assert [T.view_progress(i, 7, f) for i in range(7)] == [0.0, 0.0, 0.5, 1.0, 1.0, 0.5, 0.0]
+    assert T.view_progress(0, 5, None, "linear") == 0.0 and T.view_progress(4, 5, None, "linear") == 1.0
+    assert abs(T.view_progress(2, 5, None, "linear") - 0.5) < 1e-9
