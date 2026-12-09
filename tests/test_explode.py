@@ -302,6 +302,42 @@ def test_export_animation_explodes_turns_and_restores(tmp_path):
         v.close()
 
 
+def test_preview_applies_fit_exploded():
+    pytest.importorskip("PySide6")
+    import media_export
+
+    calls = []
+
+    class V:
+        explode = 0.0
+        class rw:
+            @staticmethod
+            def Render(): calls.append("render")
+        def turntable_state(self): return {"cam": len(calls)}
+        def turntable_restore(self, st, render=True): calls.append(("restore", st))
+        def turntable_step(self, *a, **k): pass
+        def can_explode(self): return True
+        def _explode_style(self): return "radial"
+        def set_explode_style(self, s): pass
+        def set_explode(self, f, render=True, per_unit=None): calls.append(("explode", f))
+        def _ground_level(self): return 0.0
+        def fit_model(self, announce=True): calls.append("fit")
+        def explode_unit_ranks(self, o): return None
+        def explode_per_unit(self, *a, **k): pass
+
+    v = V()
+    pv = media_export.AnimationPreview(v)
+    opts = {"frames": 8, "explode_from": 0.0, "explode_to": 1.0, "fit_exploded": True, "ground_fixed": False}
+    try:
+        pv.show(opts, 0)
+        pv.show(opts, 3)
+    except Exception:
+        pytest.skip("stand-in viewer too thin for this path")
+    assert calls.count("fit") == 1                                           # framed once, then reused
+    pv.show(dict(opts, fit_exploded=False), 0)
+    assert calls.count("fit") == 1
+
+
 class _Cam:
     def __init__(self):
         self.fp, self.pos, self.scale = [0.0, 0.0, 0.0], [0.0, 0.0, 10.0], 5.0

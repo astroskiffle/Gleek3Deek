@@ -177,6 +177,13 @@ class AnimationPreview:
                 if key not in self.cache:
                     self.cache[key] = _zoom_ends(v, self.base, max(factors))
                 zoom = self.cache[key]
+            elif opts.get("fit_exploded", True):                # frame the model at its widest, as the export does
+                key = ("fit", style, max(factors))
+                if key not in self.cache:
+                    v.set_explode(max(factors), render=False)
+                    v.fit_model(announce=False)
+                    self.cache[key] = v.turntable_state()
+                v.turntable_restore(self.cache[key], render=False)
             if float(opts.get("stagger", 0.0)) > 0:
                 ranks = v.explode_unit_ranks(opts.get("stagger_order", "outer"))
             _explode_to(v, factors[i], opts, ranks, render=False)
