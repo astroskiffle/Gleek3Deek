@@ -298,3 +298,10 @@ def test_explode_visible_only_becomes_a_flag(tmp_path):
     assert "--explode-visible-only" in core.render_args(cfg, m, tmp_path, {"explode_visible_only": True})
     assert "--explode-visible-only" in core.animate_args(cfg, m, tmp_path, {"explode_visible_only": True, "show_parts": "1-3"})
     assert "--explode-visible-only" not in core.animate_args(cfg, m, tmp_path, {"explode_visible_only": False})
+
+
+def test_white_backdrop_is_passed_on(tmp_path):
+    cfg = core.Config(roots=[str(tmp_path)], out=str(tmp_path / "o"))
+    assert "--white-backdrop" in core.look_args(cfg, {"white_backdrop": True})
+    assert "--white-backdrop" not in core.look_args(cfg, {"white_backdrop": False})
+    assert "--white-backdrop" not in core.look_args(cfg, {})

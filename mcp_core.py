@@ -206,6 +206,8 @@ def look_args(cfg: Config, p: dict) -> list:
     for name in ("skybox", "axes", "grid", "floor", "shadow"):
         if g(name) is not None:
             a += ["--" + name if g(name) else "--no-" + name]
+    if g("white_backdrop"):
+        a += ["--white-backdrop"]
     if g("exposure") is not None:
         a += ["--exposure", str(_num("exposure", g("exposure"), -3, 3))]
     if g("background"):

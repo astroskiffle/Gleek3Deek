@@ -23,6 +23,8 @@ def add_look_arguments(p: argparse.ArgumentParser):
     g.add_argument("--exposure", type=float, metavar="STOPS", help="exposure in stops, -3 to 3")
     g.add_argument("--background", metavar="COLOR", help="a colour (#rrggbb), a name (dark-gradient, mid-grey, light-grey, white, black) "
                    "or 'transparent' (PNG output only)")
+    g.add_argument("--white-backdrop", action="store_true", help="a plain white background with no sky and no floor (the same as --no-skybox --no-floor "
+                   "--background white); anything you give for those yourself still wins")
     g.add_argument("--axes", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the axes gizmo")
     g.add_argument("--grid", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the ground grid")
     g.add_argument("--floor", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the ground floor (turns the lighting on)")
@@ -81,6 +83,13 @@ def parse_look(args) -> dict:
     from viewer_helpers import BACKGROUNDS
     from matcap import MATCAPS
     look = {}
+    if getattr(args, "white_backdrop", False):                 # only fills in what was not asked for: an explicit option wins
+        if args.skybox is None:
+            args.skybox = False
+        if args.floor is None:
+            args.floor = False
+        if not args.background:
+            args.background = "white"
     mode = args.mode
     if args.matcap:
         names = {_slug(n): n for n, _c in MATCAPS}

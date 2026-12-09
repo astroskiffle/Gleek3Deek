@@ -295,3 +295,18 @@ def test_crop_rect_is_the_biggest_centred_shape():
 def test_aspect_keys():
     import turntable as T
     assert T.aspect_ratio("view") is None and T.aspect_ratio("9:16") == (9, 16) and T.aspect_ratio("nonsense") is None
+
+
+def test_frame_size_cuts_to_the_shape_then_scales():
+    assert T.frame_size(1600, 900, None, 800) == (800, 450)
+    assert T.frame_size(1600, 900, (1, 1), 600) == (600, 600)             # the middle square of a wide viewport
+    assert T.frame_size(900, 1600, (16, 9), 640) == (640, 360)
+    assert T.frame_size(1601, 901, None, 0) == (1602, 902)                # as drawn, made even
+
+
+def test_a_big_gif_is_warned_about_and_a_small_one_is_not():
+    assert T.gif_size_note(640, 360, 48) == ""                            # about 11 MB of raw pictures
+    note = T.gif_size_note(1920, 1080, 120)
+    assert "1920 x 1080" in note and "120 frames" in note and "249 MB" in note and "WebP" in note
+    assert T.gif_size_note(1024, 768, 60, limit_mb=40) != ""
+    assert T.gif_size_note(1024, 768, 60, limit_mb=60) == ""              # 47 MB: under the default limit

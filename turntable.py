@@ -137,6 +137,26 @@ def crop_rect(w: int, h: int, ratio) -> tuple:
     return ((w - cw) // 2, (h - ch) // 2, cw, ch)
 
 
+def frame_size(vw: int, vh: int, ratio, long_side: int) -> tuple:
+    """(w, h) of the finished pictures: the middle of a vw x vh viewport cut to `ratio`, then scaled so the longer side is `long_side`
+    (0 = as drawn), both sides even."""
+    _x, _y, cw, ch = crop_rect(vw, vh, ratio)
+    return fit_long_side(cw, ch, int(long_side), make_even=True)
+
+
+GIF_WARN_MB = 60            # a GIF keeps every frame in full: past this much raw picture data it can get very large
+
+
+def gif_size_note(w: int, h: int, frames: int, limit_mb: float = GIF_WARN_MB) -> str:
+    """A warning for a GIF that is likely to be big, or '' when it is not. A GIF stores one byte per pixel per frame before
+    compression, which is the most it can come to in practice; flat backgrounds compress it a lot, noisy ones hardly at all."""
+    raw_mb = max(1, int(w)) * max(1, int(h)) * max(1, int(frames)) / 1.0e6
+    if raw_mb < limit_mb:
+        return ""
+    return (f"A GIF of {int(w)} x {int(h)} with {int(frames)} frames can reach roughly {raw_mb:.0f} MB at worst (it keeps every frame in full). "
+            "Animated WebP or MP4 are much smaller, or lower the size or the number of frames.")
+
+
 def wrap_degrees(a: float) -> float:
     return (a + 180.0) % 360.0 - 180.0
 

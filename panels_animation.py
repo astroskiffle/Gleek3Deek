@@ -460,6 +460,16 @@ class AnimationPanel(QWidget):
         one = T.pt_frame_estimate(rate, self.pt_spp.currentData(), w, h)
         return f"  Rendering will take roughly {T.format_duration(one * self.frames.value())} ({one:.1f} s a frame, from your earlier exports)."
 
+    def gif_text(self) -> str:
+        """A warning when the chosen GIF is likely to be very large (empty for the other formats)."""
+        if self.fmt.currentData() != "gif":
+            return ""
+        v = self.viewer
+        vw, vh = (v.width(), v.height()) if hasattr(v, "width") else (1280, 720)
+        w, h = T.frame_size(max(1, vw), max(1, vh), T.aspect_ratio(self.aspect.currentData()), self.size.value())
+        n = T.gif_size_note(w, h, self.frames.value())
+        return ("  " + n) if n else ""
+
     def _update(self, *_):
         if self.pv_slider.maximum() != self.frames.value():
             self.pv_slider.setMaximum(self.frames.value())
@@ -471,7 +481,7 @@ class AnimationPanel(QWidget):
         self.transparent.blockSignals(True)
         self.transparent.setChecked(self._transparent_choice and alpha_ok)
         self.transparent.blockSignals(False)
-        self.info.setText(f"{secs:.1f} seconds long ({self.frames.value()} frames).{note}{self.estimate_text()}")
+        self.info.setText(f"{secs:.1f} seconds long ({self.frames.value()} frames).{note}{self.estimate_text()}{self.gif_text()}")
         self._pt_sec.setVisible(self._pt_on())                # the quality choices only matter while the path-traced view is on
         self._sync_guide()
         if self._play_timer.isActive():

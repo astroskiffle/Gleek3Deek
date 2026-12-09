@@ -575,6 +575,14 @@ def run(argv: list) -> int:
                             "ground_fixed": not args.moving_ground, "aspect": args.aspect}
                     export_animation(v, opts, dest, None if args.quiet else (lambda i, n: print(f"  animation {i}/{n}", end="\r", flush=True)))
                     _say(args, f"  wrote {os.path.basename(dest)}")
+                    if args.animate == "gif":
+                        try:
+                            mb = os.path.getsize(dest) / 1.0e6
+                        except OSError:
+                            mb = 0.0
+                        if mb >= 25:
+                            print(f"  note: this GIF is {mb:.0f} MB. A GIF keeps every frame in full; --animate webp or mp4 would be much smaller, "
+                                  "or lower --turn-size or --frames.", file=sys.stderr)
         except Exception as e:
             failed += 1
             print(f"  failed: {e}", file=sys.stderr)

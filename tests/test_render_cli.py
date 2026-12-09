@@ -239,3 +239,17 @@ def test_pt_state_line_reports_denoiser_status():
     T.denoise_ok, T.denoise_error = False, "no OptiX"
     assert "unavailable: no OptiX" in render_cli.pt_state_line(T())
     assert "not running" in render_cli.pt_state_line(None)
+
+
+def test_white_backdrop_means_no_sky_no_floor_and_a_white_background():
+    look = _look("--white-backdrop")
+    assert look["skybox"] is False and look["floor"] is False
+    assert look["bg_index"] == _look("--background", "white")["bg_index"]
+
+
+def test_white_backdrop_does_not_override_what_was_asked_for():
+    look = _look("--white-backdrop", "--floor", "--background", "#102030")
+    assert look["floor"] is True and look["skybox"] is False
+    assert look["bg_color"] == _look("--background", "#102030")["bg_color"] and "bg_index" not in look
+    assert _look("--white-backdrop", "--skybox")["skybox"] is True
+    assert _look("--white-backdrop", "--background", "transparent")["transparent"] is True
