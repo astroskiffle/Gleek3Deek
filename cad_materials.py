@@ -23,7 +23,7 @@ class Preset:
 
 
 PRESETS = (
-    Preset("aluminium", "Bead-blasted aluminium", "#A8ACB0", 1.0, 0.30, spec=0.55, spec_power=25.0),
+    Preset("aluminium", "Bead-blasted aluminium", "#A8ACB0", 0.85, 0.45, spec=0.55, spec_power=25.0),
     Preset("abs", "Satin plastic (ABS)", "#E5E5E5", 0.0, 0.38, coat=0.3, coat_rough=0.15, spec=0.35, spec_power=30.0, tintable=True),
     Preset("powder", "Matte powder-coat", "#333638", 0.2, 0.60, spec=0.2, spec_power=15.0, tintable=True),
     Preset("enamel", "Gloss enamel paint", "#B3262E", 0.0, 0.40, coat=1.0, coat_rough=0.03, spec=0.6, spec_power=60.0, tintable=True),
