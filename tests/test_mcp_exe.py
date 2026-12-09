@@ -91,3 +91,45 @@ def test_check_says_ok_or_what_is_wrong(monkeypatch, capsys):
     _no_sdk(monkeypatch, [ModuleNotFoundError("No module named 'pywintypes'", name="pywintypes"), ImportError("x")])
     assert S.main(["--check"]) == 1
     assert "pywintypes" in capsys.readouterr().err
+
+
+def _spec_stdlib():
+    """The standard-library modules the spec adds for the MCP add-on (read from the spec text, which PyInstaller runs)."""
+    import ast
+    import os
+    import re
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(here, "gleek3deek.spec"), encoding="utf-8").read()
+    m = re.search(r"^MCP_STDLIB = (\[.*\])$", text, re.M)
+    assert m, "the spec has no MCP_STDLIB list"
+    return set(ast.literal_eval(m.group(1)))
+
+
+def test_the_spec_lists_the_stdlib_modules_the_mcp_addon_needs():
+    names = _spec_stdlib()
+    for must in ("zoneinfo", "asyncio.windows_events", "asyncio.proactor_events", "_overlapped", "msvcrt", "_winapi",
+                 "ctypes.wintypes", "winreg", "ssl", "http.client", "email.message", "concurrent.futures"):
+        assert must in names, must
+    assert not names & {"fcntl", "termios", "pwd", "grp", "resource"}           # POSIX-only: do not exist on Windows
+
+
+def test_everything_the_mcp_package_pulls_in_from_the_stdlib_is_in_the_spec():
+    pytest.importorskip("mcp")
+    import json
+    import subprocess
+    code = (
+        "import sys, json\n"
+        "import mcp, mcp.types, mcp.client, mcp.server.stdio\n"
+        "from mcp.server.mcpserver import MCPServer\n"
+        "print(json.dumps(sorted(m for m in sys.modules if m.split('.')[0] in sys.stdlib_module_names)))\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-500:]
+    loaded = json.loads(r.stdout.strip().splitlines()[-1])
+    posix = {"fcntl", "grp", "pwd", "termios", "resource", "curses", "tty", "posix", "posixpath", "genericpath", "readline"}
+    names = _spec_stdlib()
+    missing = [n for n in loaded
+               if n.split(".")[0] not in posix and n not in names and not n.startswith("_") and "._" not in n
+               and n.split(".")[0] not in sys.builtin_module_names
+               and n not in ("sys", "builtins", "site", "sitecustomize", "usercustomize")
+               and not n.startswith(("encodings.", "encodings"))]
+    assert not missing, missing
