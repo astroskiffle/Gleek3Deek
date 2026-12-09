@@ -42,6 +42,8 @@ def read_pth(d: Path) -> tuple:
 
 
 DLL_FOLDERS = ("", "mitsuba", "drjit", "pywin32_system32")      # folders whose DLLs a package here may need
+SEARCH_DLL_FOLDERS = ("pywin32_system32",)                        # ... and which must also be on sys.path: in a frozen program,
+#   pywintypes looks for pywintypes313.dll in the sys.path folders (it ignores add_dll_directory) and fails with "isn't in frozen sys.path"
 
 
 def add_extras() -> str | None:
@@ -55,6 +57,10 @@ def add_extras() -> str | None:
     paths, imports = read_pth(d)
     for p in paths:
         if p not in sys.path:
+            sys.path.append(p)
+    for sub in SEARCH_DLL_FOLDERS:
+        p = str(d / sub)
+        if (d / sub).is_dir() and p not in sys.path:
             sys.path.append(p)
     add = getattr(os, "add_dll_directory", None)          # Windows: let the packages' own DLLs be found
     if add is not None:

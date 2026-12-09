@@ -51,6 +51,7 @@ def test_add_extras_puts_the_pth_folders_on_the_path_and_survives_a_failing_impo
     assert E.add_extras() == str(d)                              # "import pywin32_bootstrap" does not exist here: not fatal
     for p in (d, d / "win32", d / "win32" / "lib", d / "Pythonwin"):
         assert str(p) in sys.path
+    assert str(d / "pywin32_system32") in sys.path               # pywintypes looks for its DLL in the sys.path folders when frozen
     assert sys.path.index(str(d)) > 0                            # at the end side: the program's own packages win
     n = len(sys.path)
     E.add_extras()
@@ -67,6 +68,10 @@ def test_an_import_line_in_a_pth_file_is_run(tmp_path, monkeypatch):
     E.add_extras()
     assert os.environ.get("GLEEK_PTH_TEST") == "ran"
     monkeypatch.delenv("GLEEK_PTH_TEST", raising=False)
+
+
+def test_the_pywin32_dll_folder_is_also_searched_as_a_path_folder():
+    assert E.SEARCH_DLL_FOLDERS == ("pywin32_system32",)
 
 
 def test_the_pywin32_dll_folder_is_listed():
