@@ -197,3 +197,16 @@ def test_preview_is_scaled_and_survives_junk(tmp_path):
     junk.write_bytes(b"not a picture")
     assert core.preview_png(str(junk)) is None
     assert core.preview_png(str(tmp_path / "missing.png")) is None
+
+
+def test_preview_frames_gives_first_middle_and_last_of_an_animation(tmp_path):
+    PIL = pytest.importorskip("PIL.Image")
+    frames = [PIL.new("RGB", (64, 32), (i * 10, 0, 0)) for i in range(9)]
+    gif = tmp_path / "a.gif"
+    frames[0].save(gif, save_all=True, append_images=frames[1:], duration=50, loop=0)
+    got = core.preview_frames(str(gif))
+    assert [n for n, _ in got] == [1, 5, 9]
+    still = tmp_path / "s.png"
+    frames[0].save(still)
+    assert [n for n, _ in core.preview_frames(str(still))] == [1]
+    assert core.preview_frames(str(tmp_path / "missing.gif")) == []

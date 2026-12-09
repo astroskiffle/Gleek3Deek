@@ -406,6 +406,27 @@ def preview_png(path: str, max_side: int = 1024) -> bytes | None:
         return None
 
 
+def preview_frames(path: str, count: int = 3, max_side: int = 1024) -> list:
+    """[(frame number from 1, PNG bytes), ...]: one entry for a still picture, and for an animated GIF or WebP the first,
+    middle and last frames (up to `count`), so an explode can be judged from where it starts to where it ends. [] when unreadable."""
+    try:
+        from PIL import Image
+        out = []
+        with Image.open(path) as im:
+            n = max(1, int(getattr(im, "n_frames", 1)))
+            idx = sorted({0, n // 2, n - 1}) if (n > 1 and count >= 3) else sorted({0, n - 1})[:max(1, count)]
+            for i in idx:
+                im.seek(i)
+                fr = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+                fr.thumbnail((max_side, max_side))
+                buf = io.BytesIO()
+                fr.save(buf, "PNG")
+                out.append((i + 1, buf.getvalue()))
+        return out
+    except Exception:
+        return []
+
+
 def preview_files(files: list, limit: int = 4) -> list:
     """Paths worth showing in a reply: still pictures and animated pictures (a video has no preview here)."""
     shown = [f for f in files if f.lower().endswith((".png", ".gif", ".webp", ".jpg", ".jpeg"))]

@@ -89,7 +89,7 @@ def test_outside_paths_and_bad_values_are_refused(setup, tmp_path):
             r = call(app, "gleek_render", args)
         except Exception:
             continue
-        assert getattr(r, "is_error", True)
+        assert getattr(r, "is_error", True) or '"ok": false' in texts(r)           # refused, and the reply says why
     assert not os.path.exists(cfg.out) or not os.listdir(cfg.out)                      # nothing was made
 
 
@@ -100,3 +100,14 @@ def test_inspect_list_and_animate(setup):
     assert "0.0-test" in texts(call(app, "gleek_version", {}))
     r = call(app, "gleek_animate", {"path": str(models / "a.glb"), "format": "webp", "duration": 2, "explode_from": 0, "explode_to": 1})
     assert '"ok": true' in texts(r)
+
+
+def test_a_refused_call_comes_back_with_its_reason(setup):
+    """A bad value or a path outside the allowed folders must reach the assistant as text saying why, not as a generic tool error."""
+    app, _cfg, models = setup
+    r = call(app, "gleek_animate", {"path": str(models / "a.glb"), "explode_to": 100})
+    t = texts(r)
+    assert '"ok": false' in t and "explode_to" in t
+    r = call(app, "gleek_render", {"path": str(models.parent / "elsewhere.glb")})
+    assert '"ok": false' in texts(r)
+    assert not os.path.exists(_cfg.out) or not os.listdir(_cfg.out)

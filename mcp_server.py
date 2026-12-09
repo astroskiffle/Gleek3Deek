@@ -10,6 +10,7 @@ runs at a time. Pictures come back in the reply scaled to at most 1024 px; the f
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -51,14 +52,29 @@ def _need_sdk():
 
 
 def _reply(summary: dict, files: list) -> list:
-    """A text block (the summary as JSON) followed by up to four pictures from the output."""
-    out = [json.dumps(summary, indent=2)]
+    """A text block (the summary as JSON) followed by pictures: a still gives one, an animation its first, middle and last frames."""
+    pics, shown = [], []
     if summary.get("ok") and Image is not None:
         for f in core.preview_files(files):
-            png = core.preview_png(f)
-            if png:
-                out.append(Image(data=png, format="png"))
-    return out
+            frames = core.preview_frames(f)
+            if frames:
+                shown.append({"file": f, "frames_shown": [n for n, _ in frames]})
+                pics += [Image(data=png, format="png") for _, png in frames]
+    if shown:
+        summary = dict(summary, previews=shown)
+    return [json.dumps(summary, indent=2)] + pics
+
+
+def _safe(fn):
+    """Turn a refused call (bad value, path outside the allowed folders, a render already running) into an ordinary reply that
+    says why. The SDK would otherwise hide the reason behind a generic 'Error executing tool'."""
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        try:
+            return fn(*a, **k)
+        except ToolError as e:
+            return {"ok": False, "message": str(e)}
+    return wrapper
 
 
 def build_server(cfg: core.Config):
@@ -73,11 +89,13 @@ def build_server(cfg: core.Config):
         return (r.stdout.strip() or "unknown version") + "\n\n" + f.stdout.strip()
 
     @app.tool()
+    @_safe
     def gleek_list_models(folder: AbsPath, recursive: bool = False, limit: int = 200) -> dict:
         """List model files in an allowed folder (path, size in MB). Symbolic links are skipped."""
         return core.list_models(cfg, folder, recursive, limit)
 
     @app.tool()
+    @_safe
     def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure"]] | None = None) -> dict:
         """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements)."""
         model = core.check_readable(cfg, path)
@@ -89,6 +107,7 @@ def build_server(cfg: core.Config):
         return {"ok": True, "audit": data}
 
     @app.tool()
+    @_safe
     def gleek_render(
         path: AbsPath,
         kind: Literal["screenshot", "maps", "sheet"] = "screenshot",
@@ -119,6 +138,7 @@ def build_server(cfg: core.Config):
         return _reply(s, s["files"])
 
     @app.tool()
+    @_safe
     def gleek_animate(
         path: AbsPath,
         format: Literal["gif", "webp", "mp4", "png"] = "gif",
