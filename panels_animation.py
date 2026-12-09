@@ -27,7 +27,6 @@ class AnimationPanel(QWidget):
         self._pref_preset = "both"
         self._pt_touched = False
         self._pv = None                                           # the picture shown in the viewport while the slider is used
-        self._views = {"start": None, "end": None, "path": ""}    # camera views captured for the animation to fly between
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(400)
@@ -139,30 +138,6 @@ class AnimationPanel(QWidget):
         self.direction = QComboBox()
         self.direction.addItems(["Default direction", "Reverse direction"])
         f.addRow("Turn direction", self.direction)
-        self._view_rows = {}
-        note = QLabel("The animation starts from the camera as it is in the viewport. Set an end view to make the camera fly there.")
-        note.setObjectName("barLabel")
-        note.setWordWrap(True)
-        f.addRow(note)
-        for key, label in (("end", "End view"),):
-            box = QHBoxLayout()
-            box.setContentsMargins(0, 0, 0, 0)
-            status = QLabel("not set: the camera stays")
-            status.setObjectName("barLabel")
-            set_b, show_b, clear_b = QPushButton("Set"), QPushButton("Show"), QPushButton("Clear")
-            set_b.setToolTip("Remember the camera as it is now as where the animation ends. It starts from the camera you have when you preview or export.")
-            show_b.setToolTip("Move the camera to this view.")
-            clear_b.setToolTip("Forget it: the animation uses the camera as it is when you export.")
-            for b in (set_b, show_b, clear_b):
-                b.setMaximumWidth(56)
-            set_b.clicked.connect(lambda _=False, k=key: self._set_view(k))
-            show_b.clicked.connect(lambda _=False, k=key: self._show_view(k))
-            clear_b.clicked.connect(lambda _=False, k=key: self._clear_view(k))
-            box.addWidget(status, 1)
-            for b in (set_b, show_b, clear_b):
-                box.addWidget(b)
-            f.addRow(label, box)
-            self._view_rows[key] = (status, show_b, clear_b)
         self.ex_fit = QCheckBox("Frame the fully exploded model")
         self.ex_fit.setToolTip("Frames the model at its widest from the first picture, so nothing leaves the view.")
         self.ex_fit.setChecked(True)
@@ -248,7 +223,6 @@ class AnimationPanel(QWidget):
         self._set_length(self.frames.value() / float(self.fps.value()))
         self._rebuild_preset()
         self._sync_pt_defaults(force=True)
-        self._sync_view_rows()
         self._loading = False
         self._preset_enable()
         self._wire()
@@ -288,7 +262,7 @@ class AnimationPanel(QWidget):
     _COMBOS = ("ex_style", "ex_ease", "ex_order", "direction", "fmt", "aspect")
 
     def _state(self) -> dict:
-        d = {"preset": self._pref_preset, "duration": self.duration.value(), "views": self._views}
+        d = {"preset": self._pref_preset, "duration": self.duration.value()}
         for n in self._CHECKS:
             d[n] = getattr(self, n).isChecked() if n != "transparent" else self._transparent_choice
         for n in self._SPINS:
@@ -319,9 +293,6 @@ class AnimationPanel(QWidget):
                 i = d[n] if n == "direction" and isinstance(d[n], int) else w.findData(d[n])
                 if isinstance(i, int) and 0 <= i < w.count():
                     w.setCurrentIndex(i)
-        v = d.get("views")
-        if isinstance(v, dict):
-            self._views = {"start": None, "end": self._clean_view(v.get("end")), "path": str(v.get("path") or "")}
         if isinstance(d.get("duration"), (int, float)):
             self.duration.setValue(float(d["duration"]))
         if d.get("preset") in dict(PRESETS):
@@ -377,9 +348,6 @@ class AnimationPanel(QWidget):
             w.setEnabled(ex)
         if ex and self.ex_zoom.isChecked():
             self.ex_fit.setEnabled(False)
-        if ex and self._views_set():                           # the saved views decide the camera
-            self.ex_fit.setEnabled(False)
-            self.ex_zoom.setEnabled(False)
         self.turn.setEnabled(kind != "explode")
         self.direction.setEnabled(kind != "explode")
 
@@ -404,20 +372,16 @@ class AnimationPanel(QWidget):
             self._pv.discard()
             self._pv = None
             self._set_slider(0)
-        if self._views["path"] != self._model_path():          # views belong to the model they were set on
-            self._views = {"start": None, "end": None, "path": ""}
         self._loading = True
         self._rebuild_preset()
         self._loading = False
         self._sync_pt_defaults()
-        self._sync_view_rows()
         self._preset_enable()
         self._update()
 
     def showEvent(self, e):
         self._rebuild_preset()
         self._sync_pt_defaults()
-        self._sync_view_rows()
         self._preset_enable()
         self._update()
         self._hook_dock()
@@ -461,58 +425,6 @@ class AnimationPanel(QWidget):
         self._sync_guide(shown)
         if visible:                                           # once the dock has finished showing, whether this tab is the one in front
             QTimer.singleShot(0, self._sync_guide)
-
-    def _model_path(self) -> str:
-        return str(getattr(self.viewer, "path", "") or "")
-
-    @staticmethod
-    def _clean_view(v):
-        keys = ("pos", "fp", "up", "angle", "scale")
-        try:
-            if isinstance(v, dict) and all(k in v for k in keys):
-                return {"pos": [float(x) for x in v["pos"]], "fp": [float(x) for x in v["fp"]], "up": [float(x) for x in v["up"]],
-                        "angle": float(v["angle"]), "scale": float(v["scale"])}
-        except Exception:
-            pass
-        return None
-
-    def _views_set(self) -> bool:
-        return bool(self._views["start"] or self._views["end"]) and self._views["path"] == self._model_path()
-
-    def _sync_view_rows(self):
-        ok = self._views["path"] == self._model_path()
-        for key, (status, show_b, clear_b) in self._view_rows.items():
-            have = bool(self._views[key]) and ok
-            status.setText("saved" if have else "not set: the camera stays")
-            show_b.setEnabled(have)
-            clear_b.setEnabled(have)
-
-    def _set_view(self, key):
-        if not self.viewer.actors:
-            self.viewer.message.emit("Open a model first")
-            return
-        self.end_preview()
-        if self._views["path"] != self._model_path():
-            self._views = {"start": None, "end": None, "path": self._model_path()}
-        self._views[key] = self._clean_view(self.viewer.turntable_state())
-        self._views["path"] = self._model_path()
-        self.viewer.message.emit(f"Saved the camera as the {key} view")
-        self._views_changed()
-
-    def _show_view(self, key):
-        v = self._views.get(key)
-        if v and self._views["path"] == self._model_path():
-            self.end_preview()
-            self.viewer.turntable_restore(media_export._merge_view(self.viewer.turntable_state(), v))
-
-    def _clear_view(self, key):
-        self._views[key] = None
-        self._views_changed()
-
-    def _views_changed(self):
-        self._sync_view_rows()
-        self._preset_enable()
-        self._update()
 
     # ----- length, frames, frame rate -----------------------------------------------------------------------------
     def _length_changed(self, *_):
@@ -579,8 +491,6 @@ class AnimationPanel(QWidget):
                "denoise": self.pt_den.currentData() if self._pt_on() else "",
                "turn": float(self.turn.value()) if kind != "explode" else 0.0, "explode_from": None, "explode_to": None,
                "aspect": self.aspect.currentData(), "ease": self.ex_ease.currentData()}
-        if self._views_set():
-            out.update(start_view=None, end_view=self._views["end"])        # the start is always the camera as it is in the viewport
         if kind in ("explode", "both"):
             out.update(explode_from=self.ex_from.value() / 100.0, explode_to=self.ex_to.value() / 100.0,
                        explode_style=self.ex_style.currentData(), ease=self.ex_ease.currentData(), hold=self.ex_hold.value(),
