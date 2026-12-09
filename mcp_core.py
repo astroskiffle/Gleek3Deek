@@ -441,5 +441,65 @@ def parse_info(res: Result):
         return None
 
 
+PARTS_SORTS = ("order", "faces", "size")
+
+
+def check_parts_args(parts_limit, parts_sort) -> None:
+    if parts_sort not in PARTS_SORTS:
+        raise ToolError("parts_sort must be one of: " + ", ".join(PARTS_SORTS))
+    if isinstance(parts_limit, bool) or not isinstance(parts_limit, int) or not 1 <= parts_limit <= 500:
+        raise ToolError("parts_limit must be a whole number from 1 to 500")
+
+
+def _dims(v) -> str:
+    return " x ".join(f"{x:.4g}" for x in v) if v else "-"
+
+
+def compact_audit(data: dict, parts_limit: int = 100, parts_sort: str = "order") -> dict:
+    """The audit with its two long lists squeezed to one line of text each, so a big model does not flood the conversation:
+    the parts (`part_list`, cut at `parts_limit` after sorting by file order, faces or size) and the texture entries.
+    Everything else is left as it was. Returns a new dict."""
+    check_parts_args(parts_limit, parts_sort)
+    out = dict(data)
+    files = []
+    for f in data.get("files", []):
+        f = dict(f)
+        pl = f.get("part_list")
+        if isinstance(pl, dict):
+            rows = list(pl.get("parts") or [])
+            if parts_sort == "faces":
+                rows.sort(key=lambda r: -(r.get("faces") or 0))
+            elif parts_sort == "size":
+                rows.sort(key=lambda r: -max(r.get("size") or [0]))
+            shown = rows[:parts_limit]
+            lines = []
+            for r in shown:
+                path = r.get("path") or []
+                where = f" [{' > '.join(path[:-1])}]" if len(path) > 1 else ""
+                maps = f" maps: {', '.join(r['maps'])}" if r.get("maps") else ""
+                lines.append(f"{r['part']}. {r['name']}{where} | {_dims(r.get('size'))} | {r.get('faces', 0):,} faces | "
+                             f"{r.get('colour', '-')}{maps}{'' if r.get('shown', True) else ' | hidden'}")
+            f["part_list"] = {"count": pl.get("count"), "listed": len(lines), "sorted_by": parts_sort,
+                              "format": "number. name [folders] | size | faces | colour maps",
+                              "parts": lines}
+            if len(rows) > len(shown) or pl.get("truncated"):
+                f["part_list"]["more"] = ("more parts exist than are listed: raise parts_limit (up to 500), or sort by faces "
+                                          "or size to see the biggest first")
+        tx = f.get("textures")
+        if isinstance(tx, dict) and isinstance(tx.get("entries"), list):
+            tx = dict(tx)
+            tx["entries"] = [f"{e.get('role')}: {e.get('width')}x{e.get('height')}, {e.get('channels')} ch, {e.get('bits')}-bit, "
+                             f"{e.get('colour_space_inferred')}, used by {e.get('used_by_parts')} part(s)"
+                             + (", repeat of an earlier entry" if e.get("repeat_of_earlier_entry") else "")
+                             + (", very large" if e.get("very_large") else "")
+                             + (", not a power of two" if e.get("non_power_of_two") else "")
+                             for e in tx["entries"]]
+            f["textures"] = tx
+        files.append(f)
+    if "files" in out:
+        out["files"] = files
+    return out
+
+
 def b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")

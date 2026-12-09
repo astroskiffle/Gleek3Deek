@@ -96,15 +96,17 @@ def build_server(cfg: core.Config):
 
     @app.tool()
     @_safe
-    def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure", "parts"]] | None = None) -> dict:
-        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `parts`: every part with its number, name, size, faces, colour and maps)."""
+    def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure", "parts"]] | None = None,
+                      parts_limit: int = 100, parts_sort: Literal["order", "faces", "size"] = "order") -> dict:
+        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `parts`: one line per part with its number, name, size, faces, colour and maps; parts_limit (default 100, up to 500) and parts_sort (order, faces or size, biggest first) keep a big model short)."""
         model = core.check_readable(cfg, path)
+        core.check_parts_args(parts_limit, parts_sort)                  # refuse bad values before the audit runs
         secs = tuple(sections) if sections else ("textures", "mesh", "measure")
         res = core.run(cfg, core.command(cfg, "info", core.info_args(model, secs)), cfg.timeout)
         data = core.parse_info(res)
         if data is None:
             return {"ok": False, "message": core.tail(res.stderr or res.stdout, 800) or "the audit gave no result"}
-        return {"ok": True, "audit": data}
+        return {"ok": True, "audit": core.compact_audit(data, parts_limit, parts_sort)}
 
     @app.tool()
     @_safe

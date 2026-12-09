@@ -217,3 +217,42 @@ def test_inspect_accepts_the_parts_section(tmp_path):
     assert core.info_args(m, ("parts",)) == [str(m), "--json", "--parts"]
     with pytest.raises(core.ToolError):
         core.info_args(m, ("nonsense",))
+
+
+def _audit_with_parts(n=5):
+    rows = [{"part": i + 1, "name": f"P{i + 1}", "path": ["Grp", f"P{i + 1}"] if i % 2 else [f"P{i + 1}"], "faces": (i + 1) * 100,
+             "vertices": 10, "size": [1.0 + i, 2.0, 0.5], "centre": [0, 0, 0], "colour": "#c2bdc9", "opacity": 1.0,
+             "maps": ["colour"] if i == 0 else [], "shown": i != 2} for i in range(n)]
+    return {"files": [{"file": "x.glb", "info": {"parts": n},
+                       "part_list": {"count": n, "listed": n, "parts": rows},
+                       "textures": {"entries": [{"role": "Base colour", "width": 2048, "height": 2048, "channels": 3, "bits": 8,
+                                                 "colour_space_inferred": "sRGB", "used_by_parts": 1, "repeat_of_earlier_entry": False,
+                                                 "very_large": False, "non_power_of_two": False, "vram_bytes": 1}],
+                                    "unique_images": 1}}]}
+
+
+def test_compact_audit_puts_each_part_and_texture_on_one_line():
+    out = core.compact_audit(_audit_with_parts())
+    f = out["files"][0]
+    pl = f["part_list"]
+    assert pl["count"] == 5 and pl["listed"] == 5 and "more" not in pl
+    assert pl["parts"][0] == "1. P1 | 1 x 2 x 0.5 | 100 faces | #c2bdc9 maps: colour"
+    assert "[Grp]" in pl["parts"][1] and pl["parts"][2].endswith("| hidden")
+    assert f["textures"]["entries"] == ["Base colour: 2048x2048, 3 ch, 8-bit, sRGB, used by 1 part(s)"]
+    assert f["info"] == {"parts": 5}                                    # everything else is untouched
+    assert isinstance(_audit_with_parts()["files"][0]["part_list"]["parts"][0], dict)   # and the input is not changed
+
+
+def test_compact_audit_limits_and_sorts_the_parts():
+    out = core.compact_audit(_audit_with_parts(5), parts_limit=2, parts_sort="faces")
+    pl = out["files"][0]["part_list"]
+    assert pl["listed"] == 2 and pl["sorted_by"] == "faces" and pl["parts"][0].startswith("5. ") and pl["parts"][1].startswith("4. ")
+    assert "more" in pl
+    sz = core.compact_audit(_audit_with_parts(5), parts_sort="size")["files"][0]["part_list"]["parts"]
+    assert sz[0].startswith("5. ")
+
+
+def test_compact_audit_refuses_bad_limits():
+    for lim, srt in ((0, "order"), (501, "order"), (True, "order"), (10, "alphabet")):
+        with pytest.raises(core.ToolError):
+            core.compact_audit(_audit_with_parts(), lim, srt)

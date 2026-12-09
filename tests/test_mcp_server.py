@@ -111,3 +111,10 @@ def test_a_refused_call_comes_back_with_its_reason(setup):
     r = call(app, "gleek_render", {"path": str(models.parent / "elsewhere.glb")})
     assert '"ok": false' in texts(r)
     assert not os.path.exists(_cfg.out) or not os.listdir(_cfg.out)
+
+
+def test_inspect_refuses_a_bad_parts_limit_and_offers_the_new_options(setup):
+    app, _cfg, models = setup
+    t = {x.name: x for x in asyncio.run(app.list_tools())}["gleek_inspect"].input_schema["properties"]
+    assert "parts_limit" in t and "parts_sort" in t
+    assert '"ok": false' in texts(call(app, "gleek_inspect", {"path": str(models / "a.glb"), "parts_limit": 9999}))
