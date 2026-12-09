@@ -171,7 +171,10 @@ def main(argv: list) -> int:
         if not os.path.isdir(d):
             ap.error(f"--allow: not a folder: {d}")
     cfg = core.Config(roots=args.allow, out=args.out, max_samples=args.max_samples, max_frames=args.max_frames, timeout=args.timeout)
-    build_server(cfg).run()                           # stdio
+    try:
+        build_server(cfg).run()                       # stdio; runs until the client closes it
+    except KeyboardInterrupt:                         # Ctrl+C at a terminal is a normal way to stop it
+        pass
     return 0
 
 
