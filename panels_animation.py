@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDockWidget, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QVBoxLayout, QWidget, QFrame)
 
 import media_export
@@ -416,6 +416,7 @@ class AnimationPanel(QWidget):
         self._sync_view_rows()
         self._preset_enable()
         self._update()
+        self._hook_dock()
         self._sync_guide(True)
         super().showEvent(e)
 
@@ -435,6 +436,27 @@ class AnimationPanel(QWidget):
             self.viewer.set_frame_guide(ratio, key if ratio else "")
         except Exception:
             pass
+
+    def _hook_dock(self):
+        """Switching to another panel's tab inside the same dock area hides this panel's dock without any hide event reaching this
+        tab, so the dock's own visibility signal is what ends the preview and removes the outline."""
+        if getattr(self, "_dock_hooked", False):
+            return
+        w = self.parentWidget()
+        while w is not None and not isinstance(w, QDockWidget):
+            w = w.parentWidget()
+        if w is None:
+            return
+        self._dock_hooked = True
+        w.visibilityChanged.connect(self._dock_visible)
+
+    def _dock_visible(self, visible: bool):
+        shown = bool(visible) and self.isVisible()
+        if not shown:
+            self.end_preview()
+        self._sync_guide(shown)
+        if visible:                                           # once the dock has finished showing, whether this tab is the one in front
+            QTimer.singleShot(0, self._sync_guide)
 
     def _model_path(self) -> str:
         return str(getattr(self.viewer, "path", "") or "")

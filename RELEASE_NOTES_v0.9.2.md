@@ -13,3 +13,4 @@
 - Fixed: dragging the preview slider off its start position no longer flashes the fully exploded picture for a moment (the first picture was measuring the end framing on screen).
 - New: **Shape** for animations (16:9, 4:3, 1:1, 4:5, 9:16). The pictures are cut from the middle of the viewport, and an outline over the viewport shows what is kept, so the exported shape no longer depends on the side panel's width. Command line: `--aspect`.
 - New: **Start view / End view** in the Animation tab. Set the camera, press Set, and the animation flies between the two views (round the model, not through it), along with the explode and camera turn. Replaces Zoom out when used.
+- Fixed: the frame outline (and any running preview) now goes away when you switch to another panel such as Materials or Environment, not only when you leave the Animation tab.
