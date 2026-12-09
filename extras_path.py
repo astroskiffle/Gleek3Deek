@@ -13,6 +13,37 @@ def extras_dir() -> Path:
     return base / "extras"
 
 
+def read_pth(d: Path) -> tuple:
+    """What the `.pth` files in `d` ask for, as Python's own site module reads them: (folders to add to the search path, import lines
+    to run). pip puts these beside a package that needs more than its own folder importable (pywin32, which the MCP package uses
+    on Windows, lists `win32`, `win32\\lib` and `Pythonwin` this way); a plain `pip install --target` folder is never read by
+    `site`, so it is done here."""
+    paths, imports = [], []
+    try:
+        files = sorted(d.glob("*.pth"))
+    except OSError:
+        return paths, imports
+    for f in files:
+        try:
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for ln in lines:
+            ln = ln.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            if ln.startswith(("import ", "import\t")):
+                imports.append(ln)
+            else:
+                p = Path(ln) if os.path.isabs(ln) else d / ln
+                if p.is_dir():
+                    paths.append(str(p))
+    return paths, imports
+
+
+DLL_FOLDERS = ("", "mitsuba", "drjit", "pywin32_system32")      # folders whose DLLs a package here may need
+
+
 def add_extras() -> str | None:
     """Make the `extras` folder importable. Returns its path, or None when there is none."""
     d = extras_dir()
@@ -21,13 +52,22 @@ def add_extras() -> str | None:
     s = str(d)
     if s not in sys.path:
         sys.path.append(s)
+    paths, imports = read_pth(d)
+    for p in paths:
+        if p not in sys.path:
+            sys.path.append(p)
     add = getattr(os, "add_dll_directory", None)          # Windows: let the packages' own DLLs be found
     if add is not None:
-        for sub in ("", "mitsuba", "drjit"):
+        for sub in DLL_FOLDERS:
             p = d / sub if sub else d
             if p.is_dir():
                 try:
                     add(str(p))
                 except OSError:
                     pass
+    for ln in imports:                                    # e.g. "import pywin32_bootstrap": a package's own set-up; never fatal
+        try:
+            exec(ln, {})
+        except Exception:
+            pass
     return s

@@ -82,3 +82,12 @@ def test_no_message_when_the_package_loads(monkeypatch):
     monkeypatch.setattr(S, "_Server", object())
     assert S.sdk_message() == ""
     S._need_sdk()
+
+
+def test_check_says_ok_or_what_is_wrong(monkeypatch, capsys):
+    monkeypatch.setattr(S, "_Server", object())
+    assert S.main(["--check"]) == 0
+    assert "loads: OK" in capsys.readouterr().out
+    _no_sdk(monkeypatch, [ModuleNotFoundError("No module named 'pywintypes'", name="pywintypes"), ImportError("x")])
+    assert S.main(["--check"]) == 1
+    assert "pywintypes" in capsys.readouterr().err

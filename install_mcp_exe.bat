@@ -18,9 +18,16 @@ echo Installing the MCP package into the extras folder ^(a minute or two; a few 
 if errorlevel 1 goto fail
 rem The program already contains numpy: a second copy beside it could clash, so remove it if anything brought one.
 for /d %%N in ("extras\numpy" "extras\numpy-*" "extras\numpy.libs") do rmdir /s /q "%%N" 2>nul
-rem Check that the package loads with this Python, so a mismatch shows here and not later inside the assistant.
-%PYC% -c "import sys; sys.path.insert(0, 'extras'); import mcp; print('mcp loads: OK')"
+rem Check that the package loads inside the program itself (its own start-up finds the extras folder), so a problem shows here and
+rem not later inside the assistant. Needs the console program, which the server needs anyway.
+if not exist "Gleek3Deekc.exe" goto nocheck
+"Gleek3Deekc.exe" mcp --check
 if errorlevel 1 goto badload
+goto checked
+:nocheck
+echo Gleek3Deekc.exe was not found beside this script, so the check was skipped. The server needs the console program: build without
+echo GLEEK_NO_CONSOLE_EXE=1, or copy Gleek3Deekc.exe here.
+:checked
 echo.
 echo Done. Point your assistant at Gleek3Deekc.exe ^(the console program, not Gleek3Deek.exe^). In the guide, see
 echo "AI assistant access" for the settings entry. A folder build ^(GLEEK_ONEDIR=1^) starts faster than the single-file exe.
@@ -40,8 +47,9 @@ if defined WANT ( echo Python %WANT% from https://www.python.org/downloads/ is n
 goto end
 
 :badload
-echo The package was installed but does not load with this Python ^(see above^). Delete the extras folder and run this again,
-echo using the Python version named in exe_python.txt.
+echo The package was installed but does not load inside the program ^(see above^). Check that the program was built from the latest
+echo files ^(older builds cannot use all of the package's own parts^) and that the Python version is the one in exe_python.txt.
+echo If it still fails, delete the extras folder and run this again.
 goto end
 
 :fail

@@ -219,7 +219,20 @@ def main(argv: list) -> int:
         except OSError:
             pass
         return 2
+    if "--check" in argv:                             # does the 'mcp' package load here? (used by install_mcp_exe.bat)
+        msg = sdk_message()
+        if msg:
+            print(msg, file=sys.stderr)
+            return 1
+        try:
+            from importlib.metadata import version
+            ver = " " + version("mcp")
+        except Exception:
+            ver = ""
+        print(f"mcp{ver} loads: OK")
+        return 0
     ap = argparse.ArgumentParser(prog="main.py mcp", description="Gleek3Deek MCP server (stdio). Lets an AI assistant inspect and render models.")
+    ap.add_argument("--check", action="store_true", help="only check that the 'mcp' package loads, then stop")
     ap.add_argument("--allow", action="append", default=[], metavar="FOLDER",
                     help="a folder models may be read from (repeat for more). Nothing outside these is readable.")
     ap.add_argument("--out", metavar="FOLDER", help="where pictures are written (a new sub-folder per call)")

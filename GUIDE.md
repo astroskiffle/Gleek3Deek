@@ -745,7 +745,7 @@ To connect an assistant that reads a config file (Claude's desktop app, for exam
 }
 ```
 
-**The packaged program.** `Gleek3Deekc.exe mcp ...` is the same server, with no Python needed to run it. It needs the `mcp` package, which is not inside the .exe: run `install_mcp_exe.bat` from the folder that holds the .exe. It installs the package into the `extras` folder beside the .exe (the folder the ray tracer add-on uses) and needs Python from python.org of the version named in `exe_python.txt`, next to it. It then checks that the package loads and says if it does not. Rebuilding with `build_exe.bat` keeps the `extras` folder (and says to run the installers again if the build's Python version changed). Then use the console program in the settings entry:
+**The packaged program.** `Gleek3Deekc.exe mcp ...` is the same server, with no Python needed to run it. It needs the `mcp` package, which is not inside the .exe: run `install_mcp_exe.bat` from the folder that holds the .exe. It installs the package into the `extras` folder beside the .exe (the folder the ray tracer add-on uses) and needs Python from python.org of the version named in `exe_python.txt`, next to it. It then runs `Gleek3Deekc.exe mcp --check`, which tests that the package loads inside the program itself, and says if it does not. (On Windows the package brings `pywin32`, which needs its `.pth` file read; the program does that for everything in `extras`, so a program built before that was added cannot load it: rebuild with `build_exe.bat`.) Rebuilding with `build_exe.bat` keeps the `extras` folder (and says to run the installers again if the build's Python version changed). Then use the console program in the settings entry:
 
 ```
 {
