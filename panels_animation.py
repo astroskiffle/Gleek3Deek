@@ -185,6 +185,11 @@ class AnimationPanel(QWidget):
         self.aspect.setToolTip("The shape of the pictures. The middle of the viewport is used, and an outline over the viewport "
                                "shows what will be kept, so the result does not depend on how wide the panel is.")
         f.addRow("Shape", self.aspect)
+        self.dim = QCheckBox("Dim outside the outline")
+        self.dim.setChecked(True)
+        self.dim.setToolTip("Darken the part of the viewport that the pictures will leave out. It is only a guide: it never appears in "
+                            "a picture or an export.")
+        f.addRow("", self.dim)
         self.size = QSpinBox()
         self.size.setRange(240, 3840)
         self.size.setSingleStep(120)
@@ -245,7 +250,7 @@ class AnimationPanel(QWidget):
             w.valueChanged.connect(self._update)
         for w in (self.ex_style, self.ex_ease, self.ex_order, self.direction, self.fmt, self.aspect):
             w.currentIndexChanged.connect(self._update)
-        for w in (self.ex_back, self.ex_fit, self.ex_zoom, self.ex_ground, self.follow, self.transparent):
+        for w in (self.ex_back, self.ex_fit, self.ex_zoom, self.ex_ground, self.follow, self.transparent, self.dim):
             w.toggled.connect(self._update)
         self.ex_zoom.toggled.connect(lambda *_: self._preset_enable())
         for w in (self.pt_spp, self.pt_den):
@@ -257,7 +262,7 @@ class AnimationPanel(QWidget):
             self._pt_touched = True
 
     # ----- remembered settings ------------------------------------------------------------------------------------
-    _CHECKS = ("ex_back", "ex_fit", "ex_zoom", "ex_ground", "follow", "transparent")
+    _CHECKS = ("ex_back", "ex_fit", "ex_zoom", "ex_ground", "follow", "transparent", "dim")
     _SPINS = ("ex_from", "ex_to", "ex_hold", "ex_stagger", "turn", "frames", "fps", "size")
     _COMBOS = ("ex_style", "ex_ease", "ex_order", "direction", "fmt", "aspect")
 
@@ -401,7 +406,7 @@ class AnimationPanel(QWidget):
             on = self.isVisible() if visible is None else visible
             key = self.aspect.currentData()
             ratio = T.aspect_ratio(key) if on else None
-            self.viewer.set_frame_guide(ratio, key if ratio else "")
+            self.viewer.set_frame_guide(ratio, key if ratio else "", dim=self.dim.isChecked())
         except Exception:
             pass
 

@@ -310,3 +310,26 @@ def test_a_big_gif_is_warned_about_and_a_small_one_is_not():
     assert "1920 x 1080" in note and "120 frames" in note and "249 MB" in note and "WebP" in note
     assert T.gif_size_note(1024, 768, 60, limit_mb=40) != ""
     assert T.gif_size_note(1024, 768, 60, limit_mb=60) == ""              # 47 MB: under the default limit
+
+
+def test_dim_rects_cover_exactly_what_the_frame_leaves_out():
+    assert T.dim_rects(1600, 900, None) == []
+    assert T.dim_rects(1600, 900, (16, 9)) == []                          # the shape fills the view: nothing to dim
+    bands = T.dim_rects(1600, 900, (1, 1))                                # a square from the middle of a wide view
+    assert bands == [(0, 0, 350, 900), (1250, 0, 350, 900)] or sorted(bands) == sorted([(0, 0, 350, 900), (1250, 0, 350, 900)])
+    tall = T.dim_rects(900, 1600, (16, 9))
+    assert sum(w * h for _x, _y, w, h in tall) + 900 * 506 == 900 * 1600  # the kept frame plus the bands is the whole view
+    for x, y, w, h in T.dim_rects(1000, 700, (4, 5)):
+        assert x >= 0 and y >= 0 and x + w <= 1000 and y + h <= 700 and w > 0 and h > 0
+    area = sum(w * h for _x, _y, w, h in T.dim_rects(1000, 700, (4, 5)))
+    _x, _y, cw, ch = T.crop_rect(1000, 700, (4, 5))
+    assert area + cw * ch == 1000 * 700
+
+
+def test_dim_frame_norm_is_the_kept_frame_as_fractions_from_the_bottom_left():
+    assert T.dim_frame_norm(1600, 900, None) is None
+    assert T.dim_frame_norm(1600, 900, (16, 9)) == (0.0, 0.0, 1.0, 1.0)
+    x0, y0, x1, y1 = T.dim_frame_norm(1600, 900, (1, 1))
+    assert (x0, y0, x1, y1) == (350 / 1600.0, 0.0, 1250 / 1600.0, 1.0)
+    x0, y0, x1, y1 = T.dim_frame_norm(900, 1600, (16, 9))
+    assert abs((x1 - x0) - 1.0) < 1e-9 and abs(y0 - (1600 - 506) / 2 / 1600.0) < 1e-9 and abs((y0 + y1) - 1.0) < 1e-9   # centred

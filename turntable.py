@@ -137,6 +137,25 @@ def crop_rect(w: int, h: int, ratio) -> tuple:
     return ((w - cw) // 2, (h - ch) // 2, cw, ch)
 
 
+def dim_rects(w: int, h: int, ratio) -> list:
+    """The four bands (x, y, w, h, top-left origin) outside the frame cut from a w x h view, for dimming what an export will leave out.
+    Empty when there is no shape, or the shape fills the view."""
+    if not ratio:
+        return []
+    x, y, cw, ch = crop_rect(w, h, ratio)
+    w, h = max(1, int(w)), max(1, int(h))
+    bands = ((0, 0, w, y), (0, y + ch, w, h - y - ch), (0, y, x, ch), (x + cw, y, w - x - cw, ch))
+    return [b for b in bands if b[2] > 0 and b[3] > 0]
+
+
+def dim_frame_norm(w: int, h: int, ratio):
+    """The kept frame as (x0, y0, x1, y1) fractions of the view with the origin at the bottom left (how VTK counts), or None."""
+    if not ratio or w < 1 or h < 1:
+        return None
+    x, y, cw, ch = crop_rect(w, h, ratio)
+    return (x / float(w), (h - y - ch) / float(h), (x + cw) / float(w), (h - y) / float(h))
+
+
 def frame_size(vw: int, vh: int, ratio, long_side: int) -> tuple:
     """(w, h) of the finished pictures: the middle of a vw x vh viewport cut to `ratio`, then scaled so the longer side is `long_side`
     (0 = as drawn), both sides even."""

@@ -18,13 +18,29 @@ class CaptureMixin:
     """Methods of Viewer: Screenshots: grabbing the render window as an image, saving and copying it"""
 
     # ----- frame guide ------------------------------------------------------
-    def set_frame_guide(self, ratio, text: str = ""):
-        """Show (or, with ratio None, hide) the outline of the shape a picture will be cut to, over the 3D view."""
-        self._guide_ratio, self._guide_text = ratio, text
+    def set_frame_guide(self, ratio, text: str = "", dim: bool = False):
+        """Show (or, with ratio None, hide) the outline of the shape a picture will be cut to, over the 3D view; with `dim`, the part the
+        pictures leave out is darkened too (in the normal view and in the path-traced picture)."""
+        self._guide_ratio, self._guide_text, self._guide_dim = ratio, text, bool(dim and ratio)
         if ratio and getattr(self, "_guide", None) is None:
             from viewer_guide import FrameGuide
             self._guide = FrameGuide(self.stage)
+        if self._guide_dim and getattr(self, "_dim", None) is None:
+            from viewer_guide import GuideDim
+            self._dim = GuideDim(self.renderer)
         self._place_guide()
+        label = getattr(self, "_pt_label", None)
+        if label is not None:
+            label.update()                                   # the path-traced picture paints its own dimming
+        if getattr(self, "_dim", None) is not None:
+            try:
+                self.rw.Render()
+            except Exception:
+                pass
+
+    def guide_dim_ratio(self):
+        """The shape whose outside is dimmed over the path-traced picture, or None."""
+        return getattr(self, "_guide_ratio", None) if getattr(self, "_guide_dim", False) else None
 
     def _place_guide(self):
         g = getattr(self, "_guide", None)
@@ -32,6 +48,9 @@ class CaptureMixin:
             return
         r = self.vtk_widget.geometry()
         g.place(getattr(self, "_guide_ratio", None), r.x(), r.y(), r.width(), r.height(), getattr(self, "_guide_text", ""))
+        dim = getattr(self, "_dim", None)
+        if dim is not None:
+            dim.place(self._guide_ratio if getattr(self, "_guide_dim", False) else None, r.width(), r.height())
 
     # ----- screenshots ------------------------------------------------------
     def _grab_pass(self, background, scale: int):
@@ -69,6 +88,9 @@ class CaptureMixin:
         axes_were_on = self._axes_widget is not None and self.axes_on
         if axes_were_on:
             self._axes_widget.SetEnabled(0)               # clean shot without the gizmo
+        dim = getattr(self, "_dim", None)
+        if dim is not None:
+            dim.hold(True)                                # and without the dimming outside the frame guide
         # Enlarged captures are rendered in tiles, which would shift the split's screen positions,
         # so those shots show the plain MatCap. At 1x the split is captured as you see it.
         split_paused = scale > 1 and self._split_visible()
@@ -104,6 +126,8 @@ class CaptureMixin:
                 self.set_background(self.bg_idx, announce=False)
             if axes_were_on:
                 self._axes_widget.SetEnabled(1)
+            if dim is not None:
+                dim.hold(False)
             self.rw.Render()
 
     def _screenshot_image(self):

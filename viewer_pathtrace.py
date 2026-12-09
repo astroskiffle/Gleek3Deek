@@ -12,7 +12,7 @@ import time
 import os
 import numpy as np
 from PySide6.QtCore import QEventLoop, QTimer, Qt
-from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel
 
 from formats import _mapper_data, uv_v_down
@@ -190,15 +190,32 @@ class _PicLabel(QLabel):
     """The ray-traced picture. It sits over the 3D view, so it passes every mouse event on to the view underneath
     (orbit, pan, zoom, picking) instead of swallowing them."""
 
-    def __init__(self, parent, target, items=None):
+    def __init__(self, parent, target, items=None, dim=None):
         super().__init__(parent)
         self._target = target
         self._items = items                          # callable: what to draw over the picture (pins, measure points)
+        self._dim = dim                              # callable: the shape whose outside is darkened (the Animation tab's frame guide), or None
         self.setMouseTracking(True)
         self.setScaledContents(True)
 
+    def _paint_dim(self):
+        try:
+            ratio = self._dim() if self._dim is not None else None
+        except Exception:
+            return
+        if not ratio:
+            return
+        import turntable as T
+        p = QPainter(self)
+        try:
+            for x, y, w, h in T.dim_rects(self.width(), self.height(), ratio):
+                p.fillRect(x, y, w, h, QColor(0, 0, 0, 128))
+        finally:
+            p.end()
+
     def paintEvent(self, ev):
         super().paintEvent(ev)
+        self._paint_dim()
         if self._items is None:
             return
         try:
@@ -351,7 +368,7 @@ class PathTraceMixin:
             if not self._pt_build():
                 return self._pt_sync_action(False)
             if self._pt_label is None:
-                self._pt_label = _PicLabel(self.stage, self.vtk_widget, self.annotation_items)
+                self._pt_label = _PicLabel(self.stage, self.vtk_widget, self.annotation_items, self.guide_dim_ratio)
             self.pt_on = True
             self._pt_place()
             self._pt_label.show()
