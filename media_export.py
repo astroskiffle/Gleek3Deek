@@ -106,15 +106,15 @@ def _zoom_camera(viewer, zoom, z: float, render: bool = True):
         viewer.rw.Render()
 
 
-def _zoom_ends(viewer, state, top: float):
+def _zoom_ends(viewer, state, top: float, render: bool = True):
     """The two framings of a zoom-out: as the person has it (in `state`) and the whole model fully exploded to `top`."""
-    viewer.set_explode(top)
-    viewer.fit_model(announce=False)
+    viewer.set_explode(top, render=render)
+    viewer.fit_model(announce=False, render=render)
     cam = viewer.renderer.GetActiveCamera()
     fp1 = np.array(cam.GetFocalPoint())
     dist1 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp1))
     scale1 = float(cam.GetParallelScale())
-    viewer.turntable_restore(state)
+    viewer.turntable_restore(state, render=render)
     cam = viewer.renderer.GetActiveCamera()
     fp0 = np.array(cam.GetFocalPoint())
     dist0 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp0))
@@ -167,7 +167,7 @@ class AnimationPreview:
                 key = ("lock", style, factors[0])
                 if key not in self.cache:
                     v._ground_lock = None
-                    v.set_explode(factors[0])
+                    v.set_explode(factors[0], render=False)
                     self.cache[key] = v._ground_level()
                 v._ground_lock = self.cache[key]
             else:
@@ -175,13 +175,13 @@ class AnimationPreview:
             if opts.get("zoom_out") and max(factors) > min(factors):
                 key = ("zoom", style, max(factors))
                 if key not in self.cache:
-                    self.cache[key] = _zoom_ends(v, self.base, max(factors))
+                    self.cache[key] = _zoom_ends(v, self.base, max(factors), render=False)
                 zoom = self.cache[key]
             elif opts.get("fit_exploded", True):                # frame the model at its widest, as the export does
                 key = ("fit", style, max(factors))
                 if key not in self.cache:
                     v.set_explode(max(factors), render=False)
-                    v.fit_model(announce=False)
+                    v.fit_model(announce=False, render=False)
                     self.cache[key] = v.turntable_state()
                 v.turntable_restore(self.cache[key], render=False)
             if float(opts.get("stagger", 0.0)) > 0:

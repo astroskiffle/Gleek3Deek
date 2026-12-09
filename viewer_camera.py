@@ -210,14 +210,15 @@ class CameraMixin:
             return
         self.rw.Render()
 
-    def fit_model(self, announce: bool = True):
+    def fit_model(self, announce: bool = True, render: bool = True):
         """Home: re-centre and re-fit the whole model without changing the viewing direction."""
         if not self.actors:
             return
         self._reset_camera()
         self.renderer.GetActiveCamera().Zoom(1.05)
         self.renderer.ResetCameraClippingRange()
-        self.rw.Render()
+        if render:
+            self.rw.Render()
         if announce:
             self.message.emit("Framed the whole model")
 

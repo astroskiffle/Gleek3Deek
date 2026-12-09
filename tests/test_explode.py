@@ -321,7 +321,7 @@ def test_preview_applies_fit_exploded():
         def set_explode_style(self, s): pass
         def set_explode(self, f, render=True, per_unit=None): calls.append(("explode", f))
         def _ground_level(self): return 0.0
-        def fit_model(self, announce=True): calls.append("fit")
+        def fit_model(self, announce=True, render=True): calls.append("fit" if not render else "fit-drawn")
         def explode_unit_ranks(self, o): return None
         def explode_per_unit(self, *a, **k): pass
 
@@ -333,7 +333,8 @@ def test_preview_applies_fit_exploded():
         pv.show(opts, 3)
     except Exception:
         pytest.skip("stand-in viewer too thin for this path")
-    assert calls.count("fit") == 1                                           # framed once, then reused
+    assert calls.count("fit") == 1 and "fit-drawn" not in calls              # framed once, without drawing the end picture
+    assert calls.count("render") == 2                                        # one picture per step
     pv.show(dict(opts, fit_exploded=False), 0)
     assert calls.count("fit") == 1
 
