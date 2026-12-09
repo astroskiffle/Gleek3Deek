@@ -405,7 +405,7 @@ def to_plain(x):
     return x
 
 
-AUDIT_SECTIONS = ("info", "textures", "mesh", "uv", "measure", "lod")
+AUDIT_SECTIONS = ("info", "textures", "mesh", "uv", "measure", "lod", "parts")
 
 
 def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
@@ -480,6 +480,10 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
                 "closed_parts": r["closed_parts"], "open_parts": r["open_parts"], "unit": disp}
         else:
             res["measure"] = {}
+
+    if "parts" in want:
+        from partinfo import part_list
+        res["part_list"] = part_list(actors, k)
 
     if "lod" in want:
         tri0 = sum(_face_count(pd) for pd in pds if pd is not None)

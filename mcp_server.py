@@ -96,8 +96,8 @@ def build_server(cfg: core.Config):
 
     @app.tool()
     @_safe
-    def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure"]] | None = None) -> dict:
-        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements)."""
+    def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure", "parts"]] | None = None) -> dict:
+        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `parts`: every part with its number, name, size, faces, colour and maps)."""
         model = core.check_readable(cfg, path)
         secs = tuple(sections) if sections else ("textures", "mesh", "measure")
         res = core.run(cfg, core.command(cfg, "info", core.info_args(model, secs)), cfg.timeout)

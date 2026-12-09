@@ -87,6 +87,38 @@ def _flags(a) -> list:
     return out
 
 
+PART_LIST_MAX = 500
+
+
+def part_list(actors: list, scale: float = 1.0, limit: int = PART_LIST_MAX) -> dict:
+    """Every part as plain data for the audit's `parts` section: number (as in the Parts tab, from 1), name, place in the file,
+    size, centre, faces, vertices, colour, opacity, maps and whether it is shown. Lengths are multiplied by `scale`. Long lists are
+    cut at `limit` and say so."""
+    rows = []
+    for i, a in enumerate(actors[:limit]):
+        name = getattr(a, "_name", "") or ""
+        path = getattr(a, "_path", None)
+        try:
+            b = a.GetBounds()
+            ok = b is not None and b[0] <= b[1]
+        except Exception:
+            ok = False
+        size = [round((b[2 * j + 1] - b[2 * j]) * scale, 6) for j in range(3)] if ok else None
+        centre = [round(((b[2 * j] + b[2 * j + 1]) / 2.0) * scale, 6) for j in range(3)] if ok else None
+        try:
+            opacity = round(float(a.GetProperty().GetOpacity()), 3)
+        except Exception:
+            opacity = None
+        rows.append({"part": i + 1, "name": name or (path[-1] if path else f"Part {i + 1}"),
+                     "path": list(path) if path else None, "faces": _cells(a), "vertices": _verts(a),
+                     "size": size, "centre": centre, "colour": _colour(a), "opacity": opacity,
+                     "maps": _maps(a), "shown": bool(a.GetVisibility())})
+    out = {"count": len(actors), "listed": len(rows), "parts": rows}
+    if len(actors) > len(rows):
+        out["truncated"] = True
+    return out
+
+
 def part_facts(actors: list, rows: list, up: str = "Y") -> list:
     """(label, value) rows for the parts numbered `rows`. One part: its own details; several: the totals."""
     sel = [actors[r] for r in rows if 0 <= r < len(actors)]

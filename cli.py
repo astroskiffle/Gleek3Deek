@@ -200,6 +200,15 @@ def format_text(res: dict, want: set) -> str:
         row("LOD", f"original {_n(lo['original_triangles'])} · " + " · ".join(
             f"{k}% target → {_n(v)} ({100.0 * v / t0:.0f}%)" for k, v in lo["levels"].items()) + " triangles")
 
+    pl = res.get("part_list")
+    if pl is not None:
+        L.append(f"  Parts      {pl['listed']:,} of {pl['count']:,} listed (sizes in {u})" if pl.get("truncated")
+                 else f"  Parts      {pl['count']:,} (sizes in {u})")
+        for r in pl["parts"]:
+            sz = " x ".join(f"{v:.4g}" for v in r["size"]) if r["size"] else "-"
+            L.append(f"    {r['part']:>4}  {r['name'][:40]:<40}  {sz:<28}  {r['faces']:>9,} faces  {r['colour']}"
+                     + (f"  maps: {', '.join(r['maps'])}" if r["maps"] else "") + ("" if r["shown"] else "  (hidden)"))
+
     fails = res.get("failed_checks")
     if fails is not None:
         if fails:
@@ -513,7 +522,8 @@ def build_parser() -> argparse.ArgumentParser:
     for s, h in (("info", "counts and size (always shown)"), ("textures", "texture sizes and estimated GPU memory"),
                  ("mesh", "mesh integrity: holes, bad edges, flipped faces, pieces"),
                  ("uv", "UV tests, texel density and stretch"), ("measure", "size, area, volume, centre of mass"),
-                 ("lod", "triangle counts after simplifying to 50%%, 25%% and 10%% (slow)")):
+                 ("lod", "triangle counts after simplifying to 50%%, 25%% and 10%% (slow)"),
+                 ("parts", "a list of every part: number, name, size, faces, colour, maps (not part of --all)")):
         p.add_argument("--" + s, action="store_true", help=h)
     p.add_argument("--all", action="store_true", help="info, textures, mesh, uv and measure")
     p.add_argument("--units", default="m", metavar="SRC[:SHOWN]",

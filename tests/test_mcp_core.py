@@ -210,3 +210,10 @@ def test_preview_frames_gives_first_middle_and_last_of_an_animation(tmp_path):
     frames[0].save(still)
     assert [n for n, _ in core.preview_frames(str(still))] == [1]
     assert core.preview_frames(str(tmp_path / "missing.gif")) == []
+
+
+def test_inspect_accepts_the_parts_section(tmp_path):
+    m = tmp_path / "a.glb"
+    assert core.info_args(m, ("parts",)) == [str(m), "--json", "--parts"]
+    with pytest.raises(core.ToolError):
+        core.info_args(m, ("nonsense",))

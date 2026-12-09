@@ -299,7 +299,7 @@ def animate_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
 
 
 def info_args(model: Path, sections: tuple = ("textures", "mesh", "measure")) -> list:
-    ok = {"textures", "mesh", "uv", "measure"}
+    ok = {"textures", "mesh", "uv", "measure", "parts"}
     bad = [s for s in sections if s not in ok]
     if bad:
         raise ToolError("sections must be from: " + ", ".join(sorted(ok)))

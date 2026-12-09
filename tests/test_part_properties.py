@@ -90,3 +90,28 @@ def test_ctrl_click_on_empty_space_unselects_all_parts(monkeypatch):
         panel.close()
     finally:
         v.close()
+
+
+@needs_qt
+def test_part_list_gives_each_part_as_plain_data():
+    import partinfo
+    acts = [_box(), _box(4, 2, 1, (0.0, 1.0, 0.0), "Wheel", ("Car", "Wheels", "Wheel")), _box(1, 1, 1, name="", path=None)]
+    acts[2].SetVisibility(False)
+    r = partinfo.part_list(acts, scale=10.0)
+    assert r["count"] == 3 and r["listed"] == 3 and "truncated" not in r
+    a, b, c = r["parts"]
+    assert a["part"] == 1 and a["name"] == "Door" and a["size"] == [20.0, 10.0, 10.0] and a["colour"] == "#ff0000"
+    assert b["name"] == "Wheel" and b["path"] == ["Car", "Wheels", "Wheel"] and b["faces"] == 6 and b["vertices"] == 24
+    assert c["name"] == "Part 3" and c["path"] is None and c["shown"] is False and c["maps"] == []
+    cut = partinfo.part_list(acts, limit=2)
+    assert cut["listed"] == 2 and cut["count"] == 3 and cut["truncated"] is True
+    import json
+    json.dumps(r)                                                           # plain data only
+
+
+@needs_qt
+def test_audit_parts_section_is_off_unless_asked():
+    from analysis import audit_model
+    acts = [_box(), _box(name="Wheel")]
+    assert "part_list" not in audit_model(acts, "x.glb", {"info"})
+    assert audit_model(acts, "x.glb", {"parts"})["part_list"]["count"] == 2
