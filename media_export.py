@@ -42,7 +42,7 @@ def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled
     return export_animation(viewer, dict(opts, explode_from=None, explode_to=None), out_path, progress, cancelled)
 
 
-def _zoom_camera(viewer, zoom, z: float):
+def _zoom_camera(viewer, zoom, z: float, render: bool = True):
     """Pull the camera back along its line of sight (and slide its target) by the fraction z of the way from the framing
     the person had to the framing of the fully exploded model. The turn already applied to the camera is kept."""
     fp0, fp1, d1, d0, s1, s0 = zoom[0], zoom[1], zoom[2], zoom[3], zoom[4], zoom[5]
@@ -57,7 +57,8 @@ def _zoom_camera(viewer, zoom, z: float):
     cam.SetPosition(*(fp + rel / n * dist))
     cam.SetParallelScale(s0 + (s1 - s0) * z)
     viewer.renderer.ResetCameraClippingRange()
-    viewer.rw.Render()
+    if render:
+        viewer.rw.Render()
 
 
 def _zoom_ends(viewer, state, top: float):
@@ -76,13 +77,13 @@ def _zoom_ends(viewer, state, top: float):
     return (fp0, fp1, max(dist0, dist1), dist0, max(scale0, scale1), scale0)
 
 
-def _explode_to(viewer, f: float, opts: dict, ranks):
+def _explode_to(viewer, f: float, opts: dict, ranks, render: bool = True):
     """Move the parts to amount `f`, each one's own share if they are set to move one after another."""
     st = float(opts.get("stagger", 0.0))
     per = None
     if st > 0 and ranks is not None and opts.get("explode_from") is not None:
         per = T.stagger_unit_factors(f, float(opts["explode_from"]), float(opts["explode_to"]), ranks, st)
-    viewer.set_explode(f, per_unit=per)
+    viewer.set_explode(f, render=render, per_unit=per)
 
 
 def _plan(opts: dict, n: int):
@@ -111,7 +112,7 @@ class AnimationPreview:
         i = min(max(0, int(i)), n - 1)
         steps, factors = _plan(opts, n)
         self.active = True
-        v.turntable_restore(self.base)
+        v.turntable_restore(self.base, render=False)          # one picture at the end: no in-between ones to flicker
         ranks = zoom = None
         if factors is not None and v.can_explode():
             style = opts.get("explode_style") or self.style
@@ -133,10 +134,10 @@ class AnimationPreview:
                 zoom = self.cache[key]
             if float(opts.get("stagger", 0.0)) > 0:
                 ranks = v.explode_unit_ranks(opts.get("stagger_order", "outer"))
-            _explode_to(v, factors[i], opts, ranks)
-        v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)))
+            _explode_to(v, factors[i], opts, ranks, render=False)
+        v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)), render=False)
         if zoom is not None:
-            _zoom_camera(v, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)))
+            _zoom_camera(v, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)), render=False)
         v.rw.Render()
 
     def end(self):

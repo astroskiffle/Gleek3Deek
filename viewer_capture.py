@@ -136,7 +136,7 @@ class CaptureMixin:
                 "scale": cam.GetParallelScale(), "ortho": cam.GetParallelProjection(),
                 "sun_az": self.env.get("sun_az"), "yaw": self.env.get("yaw")}
 
-    def turntable_restore(self, st: dict):
+    def turntable_restore(self, st: dict, render: bool = True):
         cam = self.renderer.GetActiveCamera()
         cam.SetPosition(*st["pos"])
         cam.SetFocalPoint(*st["fp"])
@@ -148,9 +148,10 @@ class CaptureMixin:
         if st.get("sun_az") is not None:
             self.env["sun_az"], self.env["yaw"] = st["sun_az"], st["yaw"]
             self._sync_env_scene()
-        self.rw.Render()
+        if render:
+            self.rw.Render()
 
-    def turntable_step(self, deg: float, follow_light: bool = True):
+    def turntable_step(self, deg: float, follow_light: bool = True, render: bool = True):
         """Turn the camera by `deg` around the model's up axis, keeping the horizon level (even when the viewer is in free
         rotation and the camera is tilted). With follow_light the sun and the sky turn by the same amount, so the model
         seems to spin under fixed lights; without it the lighting stays fixed in the world."""
@@ -170,4 +171,5 @@ class CaptureMixin:
                 self._sync_shadow()
                 self._sync_env_lights()
         self.renderer.ResetCameraClippingRange()
-        self.rw.Render()
+        if render:
+            self.rw.Render()
