@@ -2634,6 +2634,32 @@ def uv_transforms(material: dict) -> dict | None:
         return None
 
 
+def uv_wraps(material: dict, doc: dict) -> dict | None:
+    """How each map of a glTF material treats texture coordinates outside 0..1, for the maps whose sampler does not repeat:
+    {'base', 'normal', 'mr', 'emissive'} -> 'clamp' or 'mirror' (a glTF sampler's wrapS 33071 / 33648; 10497 or no sampler = repeat,
+    which is the default and is left out). A renderer that tiles by default needs this: the watch back plate (ChronographWatchAlpha0286.glb)
+    scales its logo by 2 x 8 and relies on clamping so it appears once."""
+    try:
+        pbr = material.get("pbrMetallicRoughness", {})
+        infos = {"base": pbr.get("baseColorTexture"), "normal": material.get("normalTexture"),
+                 "mr": pbr.get("metallicRoughnessTexture") or material.get("occlusionTexture"),
+                 "emissive": material.get("emissiveTexture")}
+        textures, samplers = doc.get("textures", []), doc.get("samplers", [])
+        names = {33071: "clamp", 33648: "mirror"}
+        out = {}
+        for k, info in infos.items():
+            if not info:
+                continue
+            s = textures[info["index"]].get("sampler")
+            sm = samplers[s] if isinstance(s, int) and 0 <= s < len(samplers) else {}
+            ws, wt = names.get(sm.get("wrapS", 10497)), names.get(sm.get("wrapT", 10497))
+            if ws or wt:
+                out[k] = ws if ws == wt else "clamp"         # a renderer has one mode per map; mixed is rare, clamp is the safer one
+        return out or None
+    except Exception:
+        return None
+
+
 def uv_correction(material: dict, which: str):
     """Six numbers (a, b, c, d, e, f) giving the texture coordinates a map needs, from the ones the mesh carries, or None.
     VTK's importer applies the colour map's KHR_texture_transform (SheenWoodLeatherSofa.glb tiles it 5 to 30 times) to the
@@ -2702,7 +2728,7 @@ def gltf_primitive_materials(path: str) -> list:
                     occ = None
             out.append({"color": tuple(col), "emissive": em, "occlusion": occ,
                         "alpha_mode": str(m.get("alphaMode", "OPAQUE")).upper(), "faces": faces, "path": node_path,
-                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr"), "uv_xf": uv_transforms(m),
+                        "ao_xf": uv_correction(m, "ao"), "mr_xf": uv_correction(m, "mr"), "uv_xf": uv_transforms(m), "uv_wrap": uv_wraps(m, doc),
                         "unmetal": _fabric_without_metal(m),
                         "specular": float((m.get("extensions", {}).get("KHR_materials_specular") or {}).get("specularFactor", 1.0))})
         return out
@@ -2720,7 +2746,7 @@ def match_primitive(color, prims: list, index: int, faces=None):
     sig = tuple(round(float(c), 3) for c in color)
 
     def what(p):
-        return (p["emissive"], p.get("occlusion"), p.get("alpha_mode"), repr(p.get("uv_xf")))
+        return (p["emissive"], p.get("occlusion"), p.get("alpha_mode"), repr(p.get("uv_xf")), repr(p.get("uv_wrap")))
     same = [p for p in prims if tuple(round(c, 3) for c in p["color"]) == sig]
     if same and all(what(p) == what(same[0]) for p in same):
         return same[0]
@@ -2843,6 +2869,7 @@ def _import_actors(path: str, ext: str) -> list:
                 a._pt_unmetal = bool(prim.get("unmetal"))                       # see _fabric_without_metal (only the path tracer acts on it)
                 a._alpha_mode = prim.get("alpha_mode")                          # OPAQUE, MASK or BLEND
                 a._uv_xf = prim.get("uv_xf")                                    # see uv_transforms (the path tracer uses it)
+                a._uv_wrap = prim.get("uv_wrap")                                # see uv_wraps (the path tracer uses it)
                 if prim["emissive"] and a.GetProperty().GetTexture("emissiveTex") is None:
                     a._emis_flat = prim["emissive"]       # a plain emissive colour (a flame, an LED) with no map
                 if prim.get("occlusion"):

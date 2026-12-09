@@ -73,6 +73,7 @@ class PtMesh:
     glass_closed: bool = False                 # a closed shell (a bottle) rather than a single sheet (a window pane)
     two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
     specular: float = 1.0                      # glTF KHR_materials_specular strength: scales the plain-surface highlight (1 = the default)
+    uv_wrap: dict | None = None                # per-map edge handling {'base',...} -> 'clamp' | 'mirror' (glTF sampler wrapS/T; repeat when absent)
     uv_xf: dict | None = None                  # per-map 3x3 texture-coordinate transforms {'base','normal','mr','emissive'} (glTF KHR_texture_transform)
     coat: float = 0.0                          # clear-coat strength (a lacquer layer; 0 = none)
     coat_rough: float = 0.1                    # how soft the clear coat's highlight is
@@ -583,6 +584,7 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
     xf = m.uv_xf or {}
+    wr = m.uv_wrap or {}
     if os.environ.get("GLEEK_PT_NO_ORM"):                        # a test switch: does a seam come from the roughness/metal map?
         m = replace(m, orm_tex=None)
     if os.environ.get("GLEEK_PT_NO_NORMALMAPS"):                 # a test switch: does a seam in a surface come from its normal map?
@@ -592,7 +594,12 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         """tex() with the map's own texture-coordinate transform when it has one."""
         if k == "normal" and os.environ.get("GLEEK_PT_NO_NORMAL_TILING"):          # a test switch: a bump map seam from tiling?
             return tex(arr, name, mode, raw)
-        return tex(arr, name, mode, raw, xf=xf[k]) if k in xf else tex(arr, name, mode, raw)
+        kw = {}
+        if k in xf:
+            kw["xf"] = xf[k]
+        if k in wr:
+            kw["wrap"] = wr[k]
+        return tex(arr, name, mode, raw, **kw)
     base = (T(m.base_tex, "base", "RGB", False, "base") if m.base_tex is not None
             else {"type": "mesh_attribute", "name": "vertex_color"} if m.vcol is not None and not m.glass
             else {"type": "rgb", "value": [float(x) for x in srgb_decode(np.array(m.base_rgb))]})
@@ -660,7 +667,7 @@ def merge_same_material(meshes: list) -> list:
             continue
         key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
                tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
-               round(float(m.coat), 4), round(float(m.coat_rough), 4), m.normals is not None, m.uv is not None, repr(m.uv_xf), round(float(m.specular), 4))
+               round(float(m.coat), 4), round(float(m.coat_rough), 4), m.normals is not None, m.uv is not None, repr(m.uv_xf), repr(m.uv_wrap), round(float(m.specular), 4))
         if key not in groups:
             groups[key] = []
             order.append(("grp", key))

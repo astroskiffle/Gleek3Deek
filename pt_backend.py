@@ -253,8 +253,10 @@ class PathTracer:
         coloured = m.vcol is not None and m.base_tex is None and not m.glass          # per-vertex colours travel in a PLY
         obj = os.path.join(self.dir, f"part{i}.ply" if coloured else f"part{i}.obj")
         (write_ply if coloured else write_obj)(obj, m)
-        def tex(arr, name, mode, raw=False, xf=None):
+        def tex(arr, name, mode, raw=False, xf=None, wrap=None):
             d = {"type": "bitmap", "raw": raw, "filename": self._png(arr, f"{name}{i}.png", mode)}
+            if wrap in ("clamp", "mirror"):                                               # a glTF sampler that does not repeat (Mitsuba repeats by default)
+                d["wrap_mode"] = wrap
             if xf is not None:                                                            # KHR_texture_transform: tiling, offset, rotation
                 try:
                     d["to_uv"] = self.mi.ScalarTransform3f([[float(x) for x in row] for row in xf])
