@@ -595,3 +595,39 @@ def test_stagger_order_only_ranks_the_shown_parts():
     assert sorted(ranks[:3]) == [0.0, 0.5, 1.0]                          # the three shown parts take the whole 0..1 order
     full = _Rig([True] * 5).explode_unit_ranks("outer")
     assert sorted(full) == pytest.approx([0.0, 0.25, 0.5, 0.75, 1.0])    # unchanged without the option
+
+
+def test_fit_model_to_frame_pulls_the_camera_back_for_a_narrower_shape():
+    pytest.importorskip("PySide6")
+    import numpy as np
+    import media_export
+
+    class R:
+        cam = _Cam()
+        cam.GetParallelProjection = lambda self=cam: False
+        def GetActiveCamera(self): return self.cam
+        def ResetCameraClippingRange(self): pass
+
+    class W:
+        def width(self): return 1600
+        def height(self): return 900
+
+    class V:
+        renderer = R()
+        vtk_widget = W()
+        class rw:
+            @staticmethod
+            def Render(): pass
+        def fit_model(self, announce=True, render=True): pass
+
+    v = V()
+    media_export.fit_model_to_frame(v, None)
+    assert np.allclose(v.renderer.cam.pos, [0, 0, 10])                    # the viewport's own shape: unchanged
+    media_export.fit_model_to_frame(v, (16, 9))
+    assert np.allclose(v.renderer.cam.pos, [0, 0, 10])                    # the same shape as the viewport
+    media_export.fit_model_to_frame(v, (9, 16))
+    assert np.allclose(v.renderer.cam.pos, [0, 0, 10 / (506 / 900.0)])   # a tall strip: back by 900 / 506, along the view direction
+    v.renderer.cam.pos = [0.0, 0.0, 10.0]
+    v.renderer.cam.GetParallelProjection = lambda: True
+    media_export.fit_model_to_frame(v, (9, 16))
+    assert abs(v.renderer.cam.scale - 5.0 / (506 / 900.0)) < 1e-9        # an orthographic camera widens its scale instead

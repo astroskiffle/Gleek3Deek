@@ -137,6 +137,16 @@ def crop_rect(w: int, h: int, ratio) -> tuple:
     return ((w - cw) // 2, (h - ch) // 2, cw, ch)
 
 
+def frame_widen(vw: int, vh: int, ratio) -> float:
+    """How much of the viewport's own framing the kept frame leaves room for, 1 or less. The camera's "frame the whole model" fits the
+    model to the shorter side of the VIEWPORT; the pictures are cut to `ratio` afterwards, so when the kept frame's shorter side is
+    smaller the model has to be fitted to that instead: pull the camera back by 1 / this number."""
+    if not ratio or vw < 1 or vh < 1:
+        return 1.0
+    _x, _y, cw, ch = crop_rect(vw, vh, ratio)
+    return max(0.05, min(1.0, min(cw, ch) / float(min(vw, vh))))
+
+
 def dim_rects(w: int, h: int, ratio) -> list:
     """The four bands (x, y, w, h, top-left origin) outside the frame cut from a w x h view, for dimming what an export will leave out.
     Empty when there is no shape, or the shape fills the view."""

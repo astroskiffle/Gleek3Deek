@@ -106,10 +106,37 @@ def _zoom_camera(viewer, zoom, z: float, render: bool = True):
         viewer.rw.Render()
 
 
-def _zoom_ends(viewer, state, top: float, render: bool = True):
-    """The two framings of a zoom-out: as the person has it (in `state`) and the whole model fully exploded to `top`."""
+def _ratio(opts: dict):
+    """The (w, h) shape the pictures are cut to, or None for the viewport's own."""
+    a = opts.get("aspect")
+    return tuple(a) if isinstance(a, (tuple, list)) else T.aspect_ratio(a)
+
+
+def fit_model_to_frame(viewer, ratio, render: bool = True):
+    """Frame the whole model so it fits inside the part of the viewport the pictures will keep. "Frame the model" fits it to the
+    viewport; when the pictures are cut to a narrower (or shorter) shape, the camera goes back far enough that the cut loses nothing."""
+    viewer.fit_model(announce=False, render=False)
+    try:
+        f = T.frame_widen(int(viewer.vtk_widget.width()), int(viewer.vtk_widget.height()), ratio)
+    except Exception:
+        f = 1.0
+    if f < 0.999:
+        cam = viewer.renderer.GetActiveCamera()
+        if cam.GetParallelProjection():
+            cam.SetParallelScale(cam.GetParallelScale() / f)
+        else:
+            fp = np.array(cam.GetFocalPoint())
+            cam.SetPosition(*(fp + (np.array(cam.GetPosition()) - fp) / f))
+        viewer.renderer.ResetCameraClippingRange()
+    if render:
+        viewer.rw.Render()
+
+
+def _zoom_ends(viewer, state, top: float, render: bool = True, ratio=None):
+    """The two framings of a zoom-out: as the person has it (in `state`) and the whole model fully exploded to `top`, fitted to the
+    part of the viewport the pictures keep (`ratio`)."""
     viewer.set_explode(top, render=render)
-    viewer.fit_model(announce=False, render=render)
+    fit_model_to_frame(viewer, ratio, render=render)
     cam = viewer.renderer.GetActiveCamera()
     fp1 = np.array(cam.GetFocalPoint())
     dist1 = float(np.linalg.norm(np.array(cam.GetPosition()) - fp1))
@@ -181,15 +208,15 @@ class AnimationPreview:
             else:
                 v._ground_lock = None
             if opts.get("zoom_out") and max(factors) > min(factors):
-                key = ("zoom", style, max(factors))
+                key = ("zoom", style, max(factors), _ratio(opts))
                 if key not in self.cache:
-                    self.cache[key] = _zoom_ends(v, self.base, max(factors), render=False)
+                    self.cache[key] = _zoom_ends(v, self.base, max(factors), render=False, ratio=_ratio(opts))
                 zoom = self.cache[key]
             elif opts.get("fit_exploded", True):                # frame the model at its widest, as the export does
-                key = ("fit", style, max(factors))
+                key = ("fit", style, max(factors), _ratio(opts))
                 if key not in self.cache:
                     v.set_explode(max(factors), render=False)
-                    v.fit_model(announce=False, render=False)
+                    fit_model_to_frame(v, _ratio(opts), render=False)
                     self.cache[key] = v.turntable_state()
                 v.turntable_restore(self.cache[key], render=False)
             if float(opts.get("stagger", 0.0)) > 0:
@@ -274,10 +301,10 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             if float(opts.get("stagger", 0.0)) > 0:
                 ranks = viewer.explode_unit_ranks(opts.get("stagger_order", "outer"))
             if zoom_out:                                   # start as framed now, end framed on the model at its widest
-                zoom = _zoom_ends(viewer, state, max(factors))
+                zoom = _zoom_ends(viewer, state, max(factors), ratio=ratio)
             elif opts.get("fit_exploded", True):
                 viewer.set_explode(max(factors))           # frame the model at its widest, so no frame cuts a part off
-                viewer.fit_model(announce=False)
+                fit_model_to_frame(viewer, ratio)          # ... including the cut to the chosen shape
             if use_pt:                                     # build the scene so parts can be shifted in place from frame to frame
                 viewer.set_explode(max(factors))
                 rig = viewer.pt_rig_build()

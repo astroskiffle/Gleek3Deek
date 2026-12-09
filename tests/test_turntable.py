@@ -333,3 +333,13 @@ def test_dim_frame_norm_is_the_kept_frame_as_fractions_from_the_bottom_left():
     assert (x0, y0, x1, y1) == (350 / 1600.0, 0.0, 1250 / 1600.0, 1.0)
     x0, y0, x1, y1 = T.dim_frame_norm(900, 1600, (16, 9))
     assert abs((x1 - x0) - 1.0) < 1e-9 and abs(y0 - (1600 - 506) / 2 / 1600.0) < 1e-9 and abs((y0 + y1) - 1.0) < 1e-9   # centred
+
+
+def test_frame_widen_is_how_much_smaller_the_kept_frame_is_than_the_viewport():
+    assert T.frame_widen(1600, 900, None) == 1.0
+    assert T.frame_widen(1600, 900, (16, 9)) == 1.0                       # same shape: nothing to add
+    assert T.frame_widen(1600, 900, (1, 1)) == 1.0                        # the square is as tall as the view and as wide as its short side
+    assert abs(T.frame_widen(1600, 900, (9, 16)) - 506 / 900.0) < 1e-9    # a tall strip out of a wide view: 506 px wide of 900
+    assert abs(T.frame_widen(900, 1600, (16, 9)) - 506 / 900.0) < 1e-9    # a wide strip out of a tall view
+    assert T.frame_widen(1600, 900, (4, 5)) == T.frame_widen(1600, 900, (4, 5)) and 0 < T.frame_widen(1600, 900, (4, 5)) < 1
+    assert T.frame_widen(0, 0, (1, 1)) == 1.0
