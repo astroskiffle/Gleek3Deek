@@ -461,7 +461,7 @@ def test_panel_remembers_its_settings_and_follows_the_model():
 
 
 @needs_qt
-def test_panel_preview_puts_the_view_back_when_the_viewport_is_touched():
+def test_panel_preview_is_always_on_while_the_tab_is_open():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     import gpucheck
@@ -475,14 +475,22 @@ def test_panel_preview_puts_the_view_back_when_the_viewport_is_touched():
             pytest.skip("test scene has one part")
         p = AnimationPanel(v)
         cam0 = v.renderer.GetActiveCamera().GetPosition()
+        assert p.pv_slider.minimum() == 1 and p._pv is None                         # nothing is shown until the tab is in front
+        p.show(); app.processEvents()
+        assert p._pv is not None and p.pv_slider.value() == 1                       # the first frame, without touching the slider
         p.pv_slider.setValue(20)                                                    # a frame in the middle
-        assert p._pv is not None and v.renderer.GetActiveCamera().GetPosition() != cam0
+        assert v.renderer.GetActiveCamera().GetPosition() != cam0
         p._interaction()                                                            # the person grabs the viewport
-        assert p._pv is None and p.pv_slider.value() == 0
+        assert p._pv is None and p.pv_slider.value() == 20                          # their own view is back; the frame is remembered
         assert v.renderer.GetActiveCamera().GetPosition() == cam0 and v.explode == 0.0
-        p.pv_slider.setValue(5)
-        p.on_context_changed()                                                      # a new model: dropped, nothing "put back" onto it
-        assert p._pv is None and p.pv_slider.value() == 0
+        p._interaction_done(); app.processEvents(); app.processEvents()
+        assert p._pv is not None and p.pv_slider.value() == 20                      # and the preview returns at the same frame
+        p.hide(); app.processEvents()
+        assert p._pv is None and v.renderer.GetActiveCamera().GetPosition() == cam0  # leaving the tab puts the view back
+        p.show(); app.processEvents()
+        assert p._pv is not None and p.pv_slider.value() == 20
+        p.on_context_changed()                                                      # same model, view changed: still previewing it
+        assert p._pv is not None
     finally:
         v.close()
 
