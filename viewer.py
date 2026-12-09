@@ -37,6 +37,7 @@ from viewer_helpers import ORBIT_SPEEDS, _setting_float
 from viewer_widgets import ExportTask, Overlay, SeparateExportTask, UVLayoutView
 from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and others import them from here)
 from viewer_hud import HudMixin
+from viewer_defmat import DefaultMaterialMixin
 from viewer_shading import ShadingMixin
 from viewer_aa import AAMixin, valid_msaa
 from viewer_perf import PerfMixin
@@ -64,7 +65,7 @@ from settings_util import setting_bool
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, PathTraceMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, PathTraceMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -422,6 +423,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
                 pass
             self.renderer.AddActor(a)
         self.actors = actors
+        self.apply_default_material(render=False)          # parts with no material of their own get the chosen default (aluminium for CAD)
         self._sync_transp_action(self.transparent)
         self._apply_transparency()
         self._apply_vertex_tint()

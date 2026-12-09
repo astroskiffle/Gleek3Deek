@@ -99,6 +99,10 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--hold", type=int, default=0, metavar="N", help="animation: still frames at each end of the explode")
     t.add_argument("--pingpong", action="store_true", help="animation: explode out and come back together")
     t.add_argument("--ease", choices=["smooth", "linear", "in", "out"], default="smooth", help="animation: explode motion (default smooth)")
+    t.add_argument("--default-material", choices=["auto", "none", "aluminium", "abs", "powder", "enamel"], default=None, metavar="MATERIAL",
+                   help="material for parts that came with none (CAD, STL, PLY, plain OBJ): auto (aluminium for CAD; the default), none "
+                        "(the plain grey-blue), aluminium, abs, powder or enamel")
+    t.add_argument("--default-material-colour", default="", metavar="#RRGGBB", help="colour for abs, powder or enamel")
     t.add_argument("--aspect", choices=["16:9", "4:3", "1:1", "4:5", "9:16"], default=None,
                    help="animation: cut the pictures to this shape from the middle of the view (default: the view's own shape)")
     t.add_argument("--zoom-out", action="store_true", help="animation: start as framed (--view/--zoom) and pull the camera back to show the fully exploded model")
@@ -447,6 +451,9 @@ def run(argv: list) -> int:
             pump()
             apply_look(v, look)
             pump()
+            if args.default_material:
+                v.set_default_material(args.default_material, args.default_material_colour)
+                pump()
             if args.fov is not None:
                 v.set_fov(args.fov)
             v.set_view(view)

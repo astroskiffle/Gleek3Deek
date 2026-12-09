@@ -1,0 +1,93 @@
+"""Default materials for parts that came with none (CAD files, STL, PLY, plain OBJ): a few standard engineering looks.
+
+Every value is chosen for clear highlights and strong edge definition without noise for the path tracer's AI denoiser: no pure black
+or white, no mirror-smooth roughness on big flat faces, no fine bump. Colours are display (sRGB) values, as in the Environment panel.
+Pure data and small helpers: nothing here needs Qt, so the command line and the tests use it too."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Preset:
+    key: str
+    label: str
+    hex: str                     # the base colour
+    metal: float
+    rough: float
+    coat: float = 0.0            # clear-coat strength (a lacquer layer over the surface)
+    coat_rough: float = 0.1      # how soft that layer's highlight is
+    spec: float = 0.35           # the highlight in the plain (non-path-traced) views
+    spec_power: float = 30.0
+    tintable: bool = False       # a paint or plastic: the colour can be changed
+
+
+PRESETS = (
+    Preset("aluminium", "Bead-blasted aluminium", "#A8ACB0", 1.0, 0.30, spec=0.55, spec_power=25.0),
+    Preset("abs", "Satin plastic (ABS)", "#E5E5E5", 0.0, 0.38, coat=0.3, coat_rough=0.15, spec=0.35, spec_power=30.0, tintable=True),
+    Preset("powder", "Matte powder-coat", "#333638", 0.2, 0.60, spec=0.2, spec_power=15.0, tintable=True),
+    Preset("enamel", "Gloss enamel paint", "#B3262E", 0.0, 0.40, coat=1.0, coat_rough=0.03, spec=0.6, spec_power=60.0, tintable=True),
+)
+KEYS = tuple(p.key for p in PRESETS)
+BY_KEY = {p.key: p for p in PRESETS}
+CAD_DEFAULT = "aluminium"
+
+
+def hex_to_rgb(h: str) -> tuple:
+    h = str(h).strip().lstrip("#")
+    if len(h) != 6:
+        raise ValueError(f"not a colour: {h!r}")
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def rgb_to_hex(rgb) -> str:
+    return "#" + "".join(f"{max(0, min(255, int(round(float(c) * 255)))):02X}" for c in rgb)
+
+
+def safe_rgb(rgb) -> tuple:
+    """A paint colour kept off pure black and white (which clip the shading and flatten it): channels lie in 0.04..0.94."""
+    return tuple(min(0.94, max(0.04, float(c))) for c in rgb)
+
+
+def resolve(setting: str, is_cad: bool) -> str:
+    """The preset key to use for a part: the setting ('auto', 'none' or a key) with 'auto' meaning aluminium for CAD, nothing otherwise."""
+    s = str(setting or "auto").lower()
+    if s == "auto":
+        return CAD_DEFAULT if is_cad else "none"
+    return s if s in BY_KEY else "none"
+
+
+def needs_default(actor) -> bool:
+    """A part that came with no material of its own (its colour is the app's plain light grey-blue)."""
+    return getattr(actor, "_plain", False) is True
+
+
+def apply_to_actor(actor, key: str, hex_colour: str = "") -> None:
+    """Give the part the preset (or, with key 'none', put back what it had when it was loaded)."""
+    p = actor.GetProperty()
+    if not hasattr(actor, "_defmat_orig"):
+        actor._defmat_orig = (tuple(p.GetColor()), float(p.GetSpecular()), float(p.GetSpecularPower()),
+                              getattr(actor, "_pbr", None), getattr(actor, "_coat", None))
+    if key not in BY_KEY:
+        col, spec, power, pbr, coat = actor._defmat_orig
+        p.SetColor(*col)
+        p.SetSpecular(spec)
+        p.SetSpecularPower(power)
+        for name, val in (("_pbr", pbr), ("_coat", coat)):
+            if val is None:
+                if hasattr(actor, name):
+                    delattr(actor, name)
+            else:
+                setattr(actor, name, val)
+        actor._defmat = None
+    else:
+        pr = BY_KEY[key]
+        rgb = hex_to_rgb(hex_colour) if (pr.tintable and hex_colour) else hex_to_rgb(pr.hex)
+        p.SetColor(*safe_rgb(rgb))
+        p.SetSpecular(pr.spec)
+        p.SetSpecularPower(pr.spec_power)
+        actor._pbr = (pr.metal, pr.rough)
+        actor._coat = (pr.coat, pr.coat_rough) if pr.coat > 0 else None
+        actor._defmat = key
+    p.Modified()
+    actor.Modified()

@@ -8,7 +8,8 @@ from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QPushButton, QSlider, QTabWidget
 from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox, QSpinBox
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
-from PySide6.QtWidgets import QMenu, QProgressBar
+from PySide6.QtWidgets import QColorDialog, QMenu, QProgressBar
+import cad_materials as CM
 from formats import _cells, human_size
 from analysis import LOD_LEVELS, MESH_TESTS, UNITS, UV_HEAT_DEFAULTS, UV_HEAT_MODES, UV_ISLAND_TESTS, UV_ISLAND_MAX_TRIS, UV_TESTS, collect_textures, fmt_num, material_summary, texture_channel_rgb, texture_facts, texture_fingerprint, texture_to_array, unit_scale
 from panels_scene import PartsList, VIEW_CHANNELS
@@ -126,6 +127,24 @@ class MaterialsPanel(QWidget):
                 b.clicked.connect(fn)
                 row.addWidget(b)
             pl.addLayout(row)
+        mrow = QHBoxLayout()
+        mrow.addWidget(QLabel("Default material"))
+        self.defmat = QComboBox()
+        self.defmat.addItem("Automatic (aluminium for CAD)", "auto")
+        self.defmat.addItem("As loaded (plain grey-blue)", "none")
+        for p_ in CM.PRESETS:
+            self.defmat.addItem(p_.label, p_.key)
+        self.defmat.setToolTip("The material for parts that came with none: CAD files (STEP, IGES, BREP), STL, PLY and plain OBJ. "
+                               "Chosen for clear highlights and clean edges, and for the path tracer's denoiser. "
+                               "Parts that have their own material are not changed.")
+        self.defmat.currentIndexChanged.connect(self._defmat_changed)
+        self.defmat_colour = QPushButton("Colour…")
+        self.defmat_colour.setMaximumWidth(80)
+        self.defmat_colour.setToolTip("The colour of the paint or plastic. Pure black and white are avoided, as they flatten the shading.")
+        self.defmat_colour.clicked.connect(self._defmat_pick_colour)
+        mrow.addWidget(self.defmat, 1)
+        mrow.addWidget(self.defmat_colour)
+        pl.addLayout(mrow)
         erow = QHBoxLayout()
         erow.addWidget(QLabel("Explode"))
         self.explode_slider = QSlider(Qt.Horizontal)
@@ -657,8 +676,34 @@ class MaterialsPanel(QWidget):
         for w in (self.explode_style, self.explode_avoid):
             w.blockSignals(False)
 
+    def _defmat_changed(self, *_):
+        if getattr(self, "_defmat_sync_busy", False):
+            return
+        self.viewer.set_default_material(self.defmat.currentData(), "")
+        self._defmat_sync()
+
+    def _defmat_pick_colour(self):
+        v = self.viewer
+        cur = QColor(v.default_material_colour() or CM.BY_KEY.get(v.default_material_key(), CM.PRESETS[1]).hex)
+        c = QColorDialog.getColor(cur, self, "Default material colour")
+        if c.isValid():
+            v.set_default_material(self.defmat.currentData(), c.name().upper())
+            self._defmat_sync()
+
+    def _defmat_sync(self):
+        """Show the viewer's choice; the choices only matter for a model that has parts with no material of their own."""
+        v = self.viewer
+        have = bool(v.plain_parts())
+        self._defmat_sync_busy = True
+        self.defmat.setCurrentIndex(max(0, self.defmat.findData(v.default_material_setting())))
+        self._defmat_sync_busy = False
+        self.defmat.setEnabled(have)
+        key = v.default_material_key() if have else "none"
+        self.defmat_colour.setEnabled(have and key in CM.BY_KEY and CM.BY_KEY[key].tintable)
+
     def refresh(self):
         v = self.viewer
+        self._defmat_sync()
         self._explode_sync()
         self.view_box.blockSignals(True)
         keys = [k for k, _l in VIEW_CHANNELS]

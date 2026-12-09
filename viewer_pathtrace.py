@@ -106,6 +106,8 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
     uv_a = None if uvs is None else numpy_support.vtk_to_numpy(uvs).astype(np.float32)
     if uv_a is not None and not uv_v_down(pd):
         uv_a[:, 1] = 1.0 - uv_a[:, 1]                    # OBJ, PLY and the rest run V up; the path tracer takes glTF's V down
+    if nrm_a is not None:
+        nrm_a = pt_core.repair_normals(verts, faces, nrm_a)          # a vertex with no usable normal would shade black
     keep = None
     used = np.zeros(len(verts), bool)
     used[faces.reshape(-1)] = True
@@ -179,6 +181,8 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         emissive_tex=texture_array(em, cache) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
         opacity=op, alpha_tex=alpha, glass=glass,
+        two_sided=bool(getattr(a, "_plain", False)),         # a mesh from a file with no materials (CAD, STL, PLY): its faces may point either way, and a back face must not go black
+        coat=float((getattr(a, "_coat", None) or (0.0, 0.1))[0]), coat_rough=float((getattr(a, "_coat", None) or (0.0, 0.1))[1]),
         glass_closed=bool(glass and pt_core.is_closed(verts, faces)))
 
 

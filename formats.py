@@ -2922,7 +2922,10 @@ def _load_scene(path: str) -> list:
                     return actors
             except Exception:
                 pass                              # load_any reports the detailed error
-        return [make_actor(load_any(p))]
+        a = make_actor(load_any(p))
+        a._plain = True                              # no material came with the file: the Parts panel's default material can be applied
+        a._cad = ext in CAD
+        return [a]
 
 
 # ---------------------------------------------------------------------------

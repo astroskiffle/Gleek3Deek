@@ -74,6 +74,8 @@ class PtMesh:
     two_sided: bool = False                    # a plain diffuse sheet seen from either side (the ground)
     specular: float = 1.0                      # glTF KHR_materials_specular strength: scales the plain-surface highlight (1 = the default)
     uv_xf: dict | None = None                  # per-map 3x3 texture-coordinate transforms {'base','normal','mr','emissive'} (glTF KHR_texture_transform)
+    coat: float = 0.0                          # clear-coat strength (a lacquer layer; 0 = none)
+    coat_rough: float = 0.1                    # how soft the clear coat's highlight is
     vcol: np.ndarray | None = None             # N x 3 uint8: per-vertex colours (display values) used as the base colour when there is no map
 
 
@@ -556,6 +558,27 @@ def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:
     return bool(np.all(counts == 2))
 
 
+def repair_normals(verts, faces, normals):
+    """Vertex normals with no usable direction (zero length or not a number: sliver triangles on trimmed CAD surfaces) become the
+    area-weighted normal of the faces around the vertex, so the shading cannot go black or turn into noise there."""
+    n = np.nan_to_num(np.asarray(normals, np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    bad = np.linalg.norm(n, axis=1) < 1e-4
+    if not bad.any():
+        return n
+    v = np.asarray(verts, np.float64)
+    f = np.asarray(faces, np.int64)
+    fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    acc = np.zeros_like(v)
+    for k in range(3):
+        np.add.at(acc, f[:, k], fn)
+    ln = np.linalg.norm(acc, axis=1)
+    use = bad & (ln > 1e-18)
+    n = n.copy()
+    n[use] = (acc[use] / ln[use][:, None]).astype(np.float32)
+    n[bad & ~use] = (0.0, 0.0, 1.0)
+    return n
+
+
 def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
@@ -589,6 +612,9 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
             b = {"type": "normalmap", "normalmap": T(m.normal_tex, "normal", "RGB", True, "normal"), "bsdf": b}
         return b
     b = {"type": "principled", "base_color": base}
+    if float(m.coat) > 0:
+        b["clearcoat"] = min(max(float(m.coat), 0.0), 1.0)
+        b["clearcoat_gloss"] = min(max(1.0 - (float(m.coat_rough) - 0.05) * 5.0, 0.0), 1.0)    # 0.02-0.05 is glass-smooth, 0.15 is soft
     if abs(float(m.specular) - 1.0) > 1e-6:
         b["specular"] = min(max(0.5 * float(m.specular), 0.0), 1.0)          # Mitsuba's default 0.5 is glTF's default strength
     if m.orm_tex is not None:
@@ -634,7 +660,7 @@ def merge_same_material(meshes: list) -> list:
             continue
         key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
                tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
-               m.normals is not None, m.uv is not None, repr(m.uv_xf), round(float(m.specular), 4))
+               round(float(m.coat), 4), round(float(m.coat_rough), 4), m.normals is not None, m.uv is not None, repr(m.uv_xf), round(float(m.specular), 4))
         if key not in groups:
             groups[key] = []
             order.append(("grp", key))
