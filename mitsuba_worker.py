@@ -33,6 +33,8 @@ def serve(conn, make_tracer) -> None:
                 tr.relight(*args)
             elif cmd == "set_light":
                 res = tr.set_light(*args)
+            elif cmd == "move":
+                res = tr.move_parts(*args)
             elif cmd == "render":
                 res = tr.render(*args)
             elif cmd == "guides":

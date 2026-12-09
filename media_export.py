@@ -68,6 +68,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             raise RuntimeError("this model has one piece, so there is nothing to explode")
         factors = T.explode_factors(n, float(exp_from), float(exp_to), opts.get("ease", "smooth"), int(opts.get("hold", 0)),
                                     bool(opts.get("pingpong", False)))
+    rig = False
     old_explode = float(getattr(viewer, "explode", 0.0))
     old_style = viewer._explode_style() if hasattr(viewer, "_explode_style") else None
     state = viewer.turntable_state()
@@ -90,6 +91,9 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             if opts.get("fit_exploded", True):
                 viewer.set_explode(max(factors))           # frame the model at its widest, so no frame cuts a part off
                 viewer.fit_model(announce=False)
+            if use_pt:                                     # build the scene so parts can be shifted in place from frame to frame
+                viewer.set_explode(max(factors))
+                rig = viewer.pt_rig_build()
         last_f = None
         for i, step in enumerate(steps):
             if cancelled and cancelled():
@@ -97,8 +101,10 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             if factors is not None and factors[i] != last_f:
                 viewer.set_explode(factors[i])
                 last_f = factors[i]
-                if use_pt and not viewer._pt_build():          # the path tracer holds the parts as they were: read them again
-                    raise RuntimeError("the path tracer could not follow the moving parts")
+                if use_pt and not (rig and viewer.pt_rig_move()):          # shift the parts in place, or read them all again
+                    if not viewer._pt_build():
+                        raise RuntimeError("the path tracer could not follow the moving parts")
+                    rig = False
             viewer.turntable_step(step, bool(opts.get("follow_light", True)))
             if app is not None:
                 app.processEvents()

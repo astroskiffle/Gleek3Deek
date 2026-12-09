@@ -109,6 +109,7 @@ class PathTracer:
         self.mi = mi
         self.dir = tempfile.mkdtemp(prefix="g3d_pt_")
         self._denoisers = {}
+        self._deltas, self._mv = {}, {}                         # parts moved in place (see move_parts)
         self.denoise_ok = True
         self.denoise_error = ""                                 # why the denoiser switched itself off, if it did
         from pt_core import tlog
@@ -148,8 +149,39 @@ class PathTracer:
         d.update({k: _copy_dict(v) for k, v in self._shapes.items()})            # in case the loader consumes what it is given
         self.scene = None
         self._params = None
+        self._mv = {}                                                              # a fresh scene: parts are where they were built
         self._light_state = (None if env_image is None else tuple(np.shape(env_image)), sun is not None)
         self.scene = self.mi.load_dict(d)
+        if getattr(self, "_deltas", None):
+            self._apply_deltas()                                                   # keep parts where they were moved to
+
+    def move_parts(self, deltas: dict) -> bool:
+        """Move parts in the loaded scene without reading them again: {mesh index: (dx, dy, dz)} measured from where each was
+        built (an exploded view moves parts by a plain shift). Only the vertex positions change, so a frame costs a rebuild of
+        the acceleration structure and not the part files, textures and materials."""
+        for i, d in deltas.items():
+            self._deltas[int(i)] = tuple(float(x) for x in d)
+        self._apply_deltas()
+        return True
+
+    def _apply_deltas(self):
+        mi = self.mi
+        for tag, sc in (("main", getattr(self, "scene", None)), ("twin", getattr(self, "_twin", None))):
+            if sc is None:
+                continue
+            ent = self._mv.get(tag)
+            if ent is None or ent[0] is not sc:
+                ent = (sc, mi.traverse(sc), {})
+                self._mv[tag] = ent
+            _sc, params, base = ent
+            for i, d in self._deltas.items():
+                key = f"part{i}.vertex_positions"
+                if key not in params.keys():
+                    continue
+                if key not in base:
+                    base[key] = np.array(params[key], dtype=np.float32).reshape(-1, 3)
+                params[key] = mi.Float(np.ascontiguousarray(base[key] + np.asarray(d, np.float32), dtype=np.float32).ravel())
+            params.update()
 
     fast_light = None                 # None: not tried yet, True: the light changes in place, False: it needs a reload
 
@@ -438,6 +470,9 @@ class RemotePathTracer:
 
     def set_light(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None) -> bool:
         return bool(self._call("set_light", env_image, env_rgb, sun))
+
+    def move_parts(self, deltas: dict) -> bool:
+        return bool(self._call("move", deltas))
 
     guided_ok = True
     guided_error = ""

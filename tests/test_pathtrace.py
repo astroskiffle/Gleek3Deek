@@ -2030,3 +2030,46 @@ def test_a_fabric_that_never_says_it_is_metal_is_not_metal():
     assert not formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"metallicFactor": 1.0}})
     assert not formats._fabric_without_metal({"extensions": sheen, "pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 2}}})
     assert not formats._fabric_without_metal({"pbrMetallicRoughness": {}})                    # no sheen: the glTF default stands
+
+
+class MovingFake(FakeTracer):
+    """A tracer that can shift parts in place, as the real one can."""
+    moves = []
+
+    def move_parts(self, deltas):
+        MovingFake.moves.append(dict(deltas))
+        return True
+
+
+@needs_qt
+def test_explode_animation_moves_parts_in_place_when_it_can(monkeypatch, tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import pt_backend, media_export
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(pt_backend, "probe", lambda: (True, ""))
+    monkeypatch.setattr(pt_backend, "PathTracer", MovingFake)
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        a, b = _box_actor(), _box_actor()
+        a.SetPosition(-3, 0, 0)
+        b.SetPosition(3, 0, 0)
+        v.show_model([a, b], "x", "")
+        v.set_explode_split("off")
+        v.env.update(enabled=True, lighting=True, sun_int=0.5)
+        v.set_pathtrace(True)
+        MovingFake.moves = []
+        built = FakeTracer.built
+        opts = {"fmt": "png", "frames": 6, "fps": 24, "long_side": 100, "pt_spp": 8, "explode_from": 0.0, "explode_to": 1.0,
+                "explode_style": "x", "ease": "linear", "turn": 0, "fit_exploded": False}
+        media_export.export_animation(v, opts, str(tmp_path / "f"))
+        assert len(list((tmp_path / "f").glob("*.png"))) == 6
+        assert FakeTracer.built == built + 1                     # one rig scene, not one per picture
+        assert len(MovingFake.moves) == 6
+        last = MovingFake.moves[-1]
+        moved = [d for k, d in last.items() if k < 2]
+        assert any(abs(t[0]) > 0.1 for t in moved)               # the parts really moved apart along X
+        assert v.explode == 0.0
+    finally:
+        v.close()

@@ -389,7 +389,7 @@ class PathTraceMixin:
                 self._pt.close()
             except Exception:
                 pass
-        self._pt, self._pt_sig = None, None
+        self._pt, self._pt_sig, self._pt_rig = None, None, None
 
     def _pt_place(self):
         if self._pt_label is not None:
@@ -454,14 +454,16 @@ class PathTraceMixin:
             return meshes
         return cut
 
-    def _pt_build(self) -> bool:
+    def _pt_build(self, rig: bool = False) -> bool:
+        """Read the parts into a new scene. With `rig` the parts stay separate shapes (no merging by material) and the build
+        remembers where each stood, so pt_rig_move can shift them in place afterwards (an animation of moving parts)."""
         import pt_backend
         self._pt_free()
         t0 = pt_core.tlog("build: start")
         self._pt_first_done = False
-        meshes = []
+        meshes, owners = [], []
         tex_cache = {}                                   # parts that share a texture convert it once
-        for a in self.actors:
+        for ai, a in enumerate(self.actors):
             if not a.GetVisibility():
                 continue
             try:
@@ -470,17 +472,24 @@ class PathTraceMixin:
                 pm = None
             if pm is not None:
                 meshes.append(pm)
+                owners.append(ai)
         if not meshes:
             self.message.emit("Nothing to draw: every part is hidden")
             return False
         t0 = pt_core.tlog(f"build: {len(meshes)} parts read", t0)
-        meshes = pt_core.merge_same_material(self._pt_cut(meshes))
+        if rig:
+            rig_info = {"owners": owners, "frames": [self._actor_frame(self.actors[i]) for i in owners], "floor": None}
+        else:
+            rig_info = None
+            meshes = pt_core.merge_same_material(self._pt_cut(meshes))
         t0 = pt_core.tlog(f"build: cut and merge, {len(meshes)} mesh(es) left", t0)
         plan, img, sun = self._pt_lighting()
         self._pt_env = img
         if plan["floor"]:
             fl = self._pt_floor()
             if fl is not None:
+                if rig_info is not None:
+                    rig_info["floor"] = (len(meshes), self._mesh_centre(fl))
                 meshes.append(fl)
         try:
             self._pt_has_glass = any(m.glass for m in meshes)
@@ -491,10 +500,68 @@ class PathTraceMixin:
             self._pt = None
             return False
         self._pt_plan = plan
+        self._pt_rig = rig_info
         self._pt_sig = self._pt_signature()
         self._pt_lsig = self._pt_light_signature()
         if self.pt_on:
             self._pt_env_note()                                  # a rebuild after the Environment panel was switched
+        self._pt_prog.reset()
+        return True
+
+    @staticmethod
+    def _actor_frame(a):
+        """(3x3 linear part, translation) of the matrix the path tracer is given for this part."""
+        m = a.GetMatrix()
+        mat = np.array([[m.GetElement(r, c) for c in range(4)] for r in range(4)], float)
+        return mat[:3, :3].copy(), mat[:3, 3].copy()
+
+    @staticmethod
+    def _mesh_centre(pm):
+        mat = np.asarray(pm.matrix, float)
+        return (np.asarray(pm.verts, float) @ mat[:3, :3].T + mat[:3, 3]).mean(0)
+
+    def pt_rig_ok(self) -> bool:
+        """Can the parts be moved inside the path tracer's scene (rather than reading the model again for each picture)?
+        Not with the cross-section on, or where an exploded part has been cut into pieces that each move on their own."""
+        if getattr(self, "section_on", False) or self._pt is None or not hasattr(self._pt, "move_parts"):
+            return False
+        if any((getattr(a, "_xg", None) or {}).get("moved") for a in self.actors):
+            return False
+        try:
+            return not (self._explode_splitting() and any(self._split_info(a) is not None for a in self.actors))
+        except Exception:
+            return False
+
+    def pt_rig_build(self) -> bool:
+        """(Re)build the scene so parts can be moved in place. Returns whether that is possible (the scene is built either way)."""
+        ok = self.pt_rig_ok()
+        if not self._pt_build(rig=ok):
+            raise RuntimeError("the path tracer could not follow the moving parts")
+        return bool(ok and self._pt_rig is not None and hasattr(self._pt, "move_parts"))
+
+    def pt_rig_move(self) -> bool:
+        """Put the path-traced parts where the viewport has them now, without reading them again. False when that cannot be done
+        (the caller then builds the scene afresh)."""
+        r = getattr(self, "_pt_rig", None)
+        if not r or self._pt is None:
+            return False
+        try:
+            deltas = {}
+            for k, (ai, (lin0, t0)) in enumerate(zip(r["owners"], r["frames"])):
+                lin, t = self._actor_frame(self.actors[ai])
+                if not np.allclose(lin, lin0, atol=1e-9):
+                    return False
+                deltas[k] = tuple(t - t0)
+            if r["floor"] is not None:                                    # the ground follows the lowest part
+                fi, c0 = r["floor"]
+                fl = self._pt_floor()
+                if fl is None:
+                    return False
+                deltas[fi] = tuple(self._mesh_centre(fl) - c0)
+            self._pt.move_parts(deltas)
+        except Exception:
+            return False
+        self._pt_sig = self._pt_signature()
         self._pt_prog.reset()
         return True
 
