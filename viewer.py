@@ -94,6 +94,8 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
 
     lod_changed = Signal()                # LOD generation progress, results or shown level changed
 
+    animation_context_changed = Signal()  # a model opened, or the path-traced view or the explode direction changed (the Animation tab follows)
+
     compare_requested = Signal()          # start or stop the side-by-side compare
 
     def __init__(self, lean: bool = False):
@@ -442,6 +444,7 @@ class Viewer(HudMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixi
         self.measure_changed.emit()
         if self._materials_panel is not None and self._materials_panel.isVisible():
             self._materials_panel.refresh()
+        self.animation_context_changed.emit()
 
     # ----- Shift + right-drag: rotate the lighting (and the sky) around the model -----
     def eventFilter(self, obj, ev):

@@ -682,15 +682,17 @@ def test_turntable_dialog_has_its_own_transparent_box_for_png(monkeypatch, tmp_p
         v.show(); v.resize(400, 300); app.processEvents()
         v.show_model([_box_actor()], "x", "")
         v.shot_transparent = True
-        dlg = media_export.TurntableDialog(v, "x", False)
+        from panels_animation import AnimationPanel
+        dlg = AnimationPanel(v)
+        gif, png = dlg.fmt.findData("gif"), dlg.fmt.findData("png")
         assert dlg._transparent_choice                                  # starts from the screenshots' option
-        dlg.fmt.setCurrentIndex(0)                                      # GIF: cannot hold transparency
+        dlg.fmt.setCurrentIndex(gif)                                    # GIF: cannot hold transparency
         assert not dlg.transparent.isEnabled() and not dlg.values()["transparent"]
-        dlg.fmt.setCurrentIndex(2)                                      # PNG frames
+        dlg.fmt.setCurrentIndex(png)                                    # PNG frames
         assert dlg.transparent.isEnabled() and dlg.values()["transparent"]
         dlg.transparent.setChecked(False)
         assert not dlg.values()["transparent"]
-        dlg.fmt.setCurrentIndex(0); dlg.fmt.setCurrentIndex(2)
+        dlg.fmt.setCurrentIndex(gif); dlg.fmt.setCurrentIndex(png)
         assert not dlg.transparent.isChecked()                          # the choice is remembered across formats
         seen = []
         orig = v.grab_image
@@ -957,11 +959,12 @@ def test_quality_level_in_the_viewport_and_the_turntable_dialog(monkeypatch):
             v._pt_tick()
         assert v._pt_prog.done() and v._pt_prog.spp == 64                               # a Draft picture stops at 64 samples
         assert v._pt.calls[-1][0] <= pt_core.render_size(v.vtk_widget.width(), v.vtk_widget.height(), 0.5)[0] + 2   # a still Draft picture is half size
-        dlg = media_export.TurntableDialog(v, "x", True)
-        assert dlg.pt_spp.currentData() == 64                                           # the dialog starts on the viewport's level
+        from panels_animation import AnimationPanel
+        dlg = AnimationPanel(v)
+        assert dlg.pt_spp.currentData() == 64                                           # the panel starts on the viewport's level
         v.set_pt_quality("best")
         assert v._pt_prog.max_spp == 512 and not v._pt_prog.done()
-        assert media_export.TurntableDialog(v, "x", True).pt_spp.currentData() == 512
+        assert AnimationPanel(v).pt_spp.currentData() == 512
         v.set_pt_quality("nonsense")
         assert v.pt_quality == "best"
     finally:
@@ -1768,13 +1771,14 @@ def test_denoise_choice_for_screenshots_and_turntable_frames(monkeypatch, tmp_pa
         assert abs(mean(v.grab_pathtraced(120, 8)) - off) < 1.0               # None follows the viewport's switch
         v.pt_denoise = True
         assert abs(mean(v.grab_pathtraced(120, 8)) - light) < 1.0
-        dlg = media_export.TurntableDialog(v, "x", True)
+        from panels_animation import AnimationPanel
+        dlg = AnimationPanel(v)
         assert dlg.values()["denoise"] in ("light", "full")
         dlg.pt_spp.setCurrentIndex(0)
         dlg.pt_den.setCurrentIndex(dlg.pt_den.findData("full"))
         assert dlg.values()["denoise"] == "full" and dlg.values()["pt_spp"] == 64
         v.pt_denoise = False
-        assert media_export.TurntableDialog(v, "x", True).values()["denoise"] == "off"
+        assert AnimationPanel(v).values()["denoise"] == "off"
         v.pt_denoise = True
         seen = []
         orig = v.grab_pathtraced

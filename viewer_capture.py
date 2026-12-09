@@ -126,8 +126,12 @@ class CaptureMixin:
         if not self.actors:
             self.message.emit("Open a model first")
             return
-        from media_export import run_turntable_dialog
-        run_turntable_dialog(self)
+        self.open_animation_panel()
+
+    def open_animation_panel(self):
+        """The animation settings, preview and Export button live in the Animation tab of the Scene panel."""
+        self.scene_panel().show_animation()
+        self.panel_requested.emit("scene")
 
     def turntable_state(self) -> dict:
         """What a turntable changes (camera and lighting direction), so it can be put back afterwards."""

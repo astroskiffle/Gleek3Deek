@@ -371,22 +371,83 @@ def test_per_unit_explode_ranks_and_ground_lock():
 
 
 @needs_qt
-def test_dialog_length_follows_frames_and_fps():
+def test_panel_length_follows_frames_and_fps():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
-    import media_export
+    from panels_animation import AnimationPanel
     app = QApplication.instance() or QApplication([])
-    d = media_export.TurntableDialog(None, "m", False)
-    assert d.frames.value() == 72 and d.fps.value() == 24 and d.duration.value() == 3.0
-    d.duration.setValue(5.0)
-    assert d.frames.value() == 120                                            # 5 s at 24 a second
-    d.fps.setValue(30)
-    assert d.frames.value() == 150 and d.duration.value() == 5.0
-    d.frames.setValue(60)
-    assert d.duration.value() == 2.0
-    d.duration.setValue(60.0)
-    assert d.frames.value() == 360 and d.duration.value() == 12.0             # held to the most frames allowed
-    assert d.values()["fmt"] in ("gif", "webp")
+    v = viewer_mod.Viewer()
+    try:
+        d = AnimationPanel(v)
+        assert d.frames.value() == 72 and d.fps.value() == 24 and d.duration.value() == 3.0
+        d.duration.setValue(5.0)
+        assert d.frames.value() == 120                                            # 5 s at 24 a second
+        d.fps.setValue(30)
+        assert d.frames.value() == 150 and d.duration.value() == 5.0
+        d.frames.setValue(60)
+        assert d.duration.value() == 2.0
+        d.duration.setValue(60.0)
+        assert d.frames.value() == 360 and d.duration.value() == 12.0             # held to the most frames allowed
+        assert d.values()["fmt"] in ("gif", "webp")
+    finally:
+        v.close()
+
+
+@needs_qt
+def test_panel_remembers_its_settings_and_follows_the_model():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import gpucheck
+    from panels_animation import AnimationPanel
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        p = AnimationPanel(v)
+        assert [p.preset.itemData(i) for i in range(p.preset.count())] == ["turn"]      # nothing open: no explode choices
+        v.show_model(gpucheck.build_emissive_scene(), "t", "")
+        app.processEvents()
+        if len(v.actors) < 2:
+            pytest.skip("test scene has one part")
+        p.on_context_changed()
+        assert p.preset.findData("both") >= 0                                       # a model with parts: explode choices appear
+        p.preset.setCurrentIndex(p.preset.findData("explode"))
+        p.ex_stagger.setValue(60)
+        p.fps.setValue(30)
+        p._save()
+        q = AnimationPanel(v)                                                       # a new panel (a new session) starts where this one ended
+        assert q.ex_stagger.value() == 60 and q.fps.value() == 30
+        assert q._pref_preset == "explode" and q.preset.currentData() == "explode"
+        assert q.values()["stagger"] == 0.6 and q.values()["turn"] == 0.0
+    finally:
+        v.close()
+
+
+@needs_qt
+def test_panel_preview_puts_the_view_back_when_the_viewport_is_touched():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import gpucheck
+    from panels_animation import AnimationPanel
+    app = QApplication.instance() or QApplication([])
+    v = viewer_mod.Viewer()
+    try:
+        v.show(); v.resize(400, 300); app.processEvents()
+        v.show_model(gpucheck.build_emissive_scene(), "t", "")
+        if len(v.actors) < 2:
+            pytest.skip("test scene has one part")
+        p = AnimationPanel(v)
+        cam0 = v.renderer.GetActiveCamera().GetPosition()
+        p.pv_slider.setValue(20)                                                    # a frame in the middle
+        assert p._pv is not None and v.renderer.GetActiveCamera().GetPosition() != cam0
+        p._interaction()                                                            # the person grabs the viewport
+        assert p._pv is None and p.pv_slider.value() == 0
+        assert v.renderer.GetActiveCamera().GetPosition() == cam0 and v.explode == 0.0
+        p.pv_slider.setValue(5)
+        p.on_context_changed()                                                      # a new model: dropped, nothing "put back" onto it
+        assert p._pv is None and p.pv_slider.value() == 0
+    finally:
+        v.close()
 
 
 @needs_qt

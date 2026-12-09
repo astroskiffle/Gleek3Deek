@@ -357,6 +357,7 @@ class PathTraceMixin:
             self.message.emit("Path-traced view on (Esc or the same menu item to leave)")
             self._pt_env_off = None
             self._pt_env_note()
+            self.animation_context_changed.emit()
         else:
             self.pt_on = False
             self._pt_timer.stop()
@@ -366,6 +367,7 @@ class PathTraceMixin:
             self._pt_last = None
             self._pt_sync_action(False)
             self.message.emit("Path-traced view off")
+            self.animation_context_changed.emit()
 
     def _pt_env_note(self):
         """Say, when the Environment panel is switched off, what lights the path-traced view instead (once per change)."""

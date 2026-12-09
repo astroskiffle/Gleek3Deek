@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QSlider
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QSlider, QTabWidget
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget
 from PySide6.QtCore import Signal
@@ -229,8 +229,14 @@ class ScenePanel(QWidget):
         self.viewer = viewer
         self.setWindowTitle("Scene")
         self.setMinimumWidth(300)
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.tabs = QTabWidget()                       # View: today's controls. Animation: explode/turn animation, preview and export
+        outer.addWidget(self.tabs)
+        page = QWidget()
+        root = QVBoxLayout(page)
         root.setSpacing(8)
+        self.tabs.addTab(page, "View")
 
         def heading(text):
             lab = QLabel(text)
@@ -345,9 +351,15 @@ class ScenePanel(QWidget):
         root.addLayout(row)
 
         root.addStretch(1)
+        from panels_animation import AnimationPanel
+        self.anim = AnimationPanel(viewer)
+        self.tabs.addTab(self.anim, "Animation")
         for act in (viewer.act_grid, viewer.act_edges, viewer.act_sharp, viewer.act_ortho, viewer.act_turntable):
             act.toggled.connect(self.sync)             # keep in step when a key is used instead
         self.sync()
+
+    def show_animation(self):
+        self.tabs.setCurrentWidget(self.anim)
 
     def showEvent(self, e):
         self.sync()

@@ -45,7 +45,7 @@ Select two models in the gallery and press `Ctrl+K`, or press `K` while one is o
 ## 5. Save and share what you see
 
 - `F12` saves a screenshot (large, without the axes gizmo); `Ctrl+C` copies it to the clipboard.
-- **File → Export turntable…** makes a spinning GIF, video or image sequence.
+- **File → Export animation…** opens the Scene panel's Animation tab: a turntable, an explode, or both, with a preview, saved as a GIF, WebP, video or image sequence.
 - **File → Contact sheet of the shown models…** makes one picture of many thumbnails, handy for sending a folder's contents to someone.
 
 ([Turntable and contact sheet](GUIDE.md#turntable-and-contact-sheet))
