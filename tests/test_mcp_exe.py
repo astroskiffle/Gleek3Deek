@@ -133,3 +133,16 @@ def test_everything_the_mcp_package_pulls_in_from_the_stdlib_is_in_the_spec():
                and n not in ("sys", "builtins", "site", "sitecustomize", "usercustomize")
                and not n.startswith(("encodings.", "encodings"))]
     assert not missing, missing
+
+
+def test_the_build_script_stops_early_when_the_program_in_dist_is_running():
+    import os
+    bat = open(os.path.join(os.path.dirname(__file__), "..", "build_exe.bat"), "rb").read().decode("utf-8")
+    assert "\r\n" in bat and "\n" not in bat.replace("\r\n", "")            # a batch file needs CRLF line endings throughout
+    assert ":lockcheck_running" in bat and ":lockcheck_done" in bat
+    assert "Get-Process -Name Gleek3Deek,Gleek3Deekc" in bat                # both programs, windowed and console
+    assert "StartsWith($d.Path" in bat                                      # only copies inside dist\ count, not an installed one
+    assert "if %errorlevel%==3 goto :lockcheck_running" in bat              # a missing PowerShell (9009) is not "running"
+    assert bat.index(":lockcheck_done") < bat.index("rem Usage:")           # before any work is done
+    assert bat.index("Get-Process") < bat.index("python -m pip install")    # and before the slow part
+    assert bat.count("goto :lockcheck_done") == 2

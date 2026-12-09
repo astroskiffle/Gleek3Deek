@@ -13,6 +13,21 @@ for %%F in (main.py extras_path.py mitsuba_probe.py mitsuba_worker.py install_ra
     )
 )
 
+rem Windows will not let a build replace a program that is running. Claude Desktop keeps dist\Gleek3Deekc.exe running as the MCP server,
+rem so stop here with a clear message, not with "Access is denied" at the end of a long build. Only copies inside dist\ count.
+where powershell >nul 2>nul || goto :lockcheck_done
+powershell -NoProfile -Command "$d = Resolve-Path 'dist' -ErrorAction SilentlyContinue; if (-not $d) { exit 0 }; $p = @(Get-Process -Name Gleek3Deek,Gleek3Deekc -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d.Path, [StringComparison]::OrdinalIgnoreCase) }); if ($p.Count -eq 0) { exit 0 }; $p | ForEach-Object { Write-Host ('  running: ' + $_.Path + ' - process ' + $_.Id) }; exit 3"
+if %errorlevel%==3 goto :lockcheck_running
+goto :lockcheck_done
+:lockcheck_running
+echo.
+echo The program in the dist folder is running, so Windows will not let the build replace it.
+echo Close it first. If Claude Desktop uses it as an MCP server, quit Claude completely, also from the system tray,
+echo and end any Gleek3Deek or Gleek3Deekc process left in Task Manager. Then run this again.
+pause
+exit /b 1
+:lockcheck_done
+
 rem Usage:  build_exe.bat          -> dist\Gleek3Deek.exe  (single file)
 rem         build_exe.bat onedir   -> dist\Gleek3Deek\     (folder, starts faster)
 if /i "%1"=="onedir" set "GLEEK_ONEDIR=1"
