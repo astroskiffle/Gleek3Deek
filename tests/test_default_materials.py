@@ -102,3 +102,17 @@ def test_repair_normals_gives_sliver_vertices_a_direction():
     assert np.allclose(out[1], (0, 0, 1)) and np.allclose(out[2], (0, 0, 1))
     good = np.array([[0, 0, 1]] * 4, np.float32)
     assert pt_core.repair_normals(v, f, good) is not None and np.allclose(pt_core.repair_normals(v, f, good), good)
+
+
+def test_aluminium_blurs_its_plain_view_reflection_more_than_the_path_traced_one():
+    pr = CM.BY_KEY["aluminium"]
+    assert pr.raster_rough > pr.rough                                     # the plain views need a blurrier reflection to look matte
+    a = _Actor()
+    CM.apply_to_actor(a, "aluminium")
+    assert a._pbr == (pr.metal, pr.rough) and a._pbr_raster == (pr.raster_metal, pr.raster_rough)
+    assert 0 <= pr.raster_metal < pr.metal                                 # less metal in the plain views: a metal there only shows a dim room
+    CM.apply_to_actor(a, "enamel")                                        # a preset with none of its own drops it
+    assert not hasattr(a, "_pbr_raster")
+    CM.apply_to_actor(a, "aluminium")
+    CM.apply_to_actor(a, "none")
+    assert not hasattr(a, "_pbr_raster")

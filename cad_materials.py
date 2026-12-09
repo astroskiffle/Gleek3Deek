@@ -19,11 +19,13 @@ class Preset:
     coat_rough: float = 0.1      # how soft that layer's highlight is
     spec: float = 0.35           # the highlight in the plain (non-path-traced) views
     spec_power: float = 30.0
+    raster_rough: float = 0.0    # roughness in the plain (non-path-traced) views, where the reflection blurs differently; 0 = same as rough
+    raster_metal: float = -1.0   # metallic in the plain views (a metal only shows what it reflects, so a dim room makes it dark); -1 = same as metal
     tintable: bool = False       # a paint or plastic: the colour can be changed
 
 
 PRESETS = (
-    Preset("aluminium", "Bead-blasted aluminium", "#A8ACB0", 0.85, 0.45, spec=0.55, spec_power=25.0),
+    Preset("aluminium", "Bead-blasted aluminium", "#A8ACB0", 0.85, 0.45, spec=0.55, spec_power=25.0, raster_rough=0.65, raster_metal=0.45),
     Preset("abs", "Satin plastic (ABS)", "#E5E5E5", 0.0, 0.38, coat=0.3, coat_rough=0.15, spec=0.35, spec_power=30.0, tintable=True),
     Preset("powder", "Matte powder-coat", "#333638", 0.2, 0.60, spec=0.2, spec_power=15.0, tintable=True),
     Preset("enamel", "Gloss enamel paint", "#B3262E", 0.0, 0.40, coat=1.0, coat_rough=0.03, spec=0.6, spec_power=60.0, tintable=True),
@@ -73,6 +75,8 @@ def apply_to_actor(actor, key: str, hex_colour: str = "") -> None:
         p.SetColor(*col)
         p.SetSpecular(spec)
         p.SetSpecularPower(power)
+        if hasattr(actor, "_pbr_raster"):
+            del actor._pbr_raster
         for name, val in (("_pbr", pbr), ("_coat", coat)):
             if val is None:
                 if hasattr(actor, name):
@@ -87,6 +91,10 @@ def apply_to_actor(actor, key: str, hex_colour: str = "") -> None:
         p.SetSpecular(pr.spec)
         p.SetSpecularPower(pr.spec_power)
         actor._pbr = (pr.metal, pr.rough)
+        if pr.raster_rough > 0 or pr.raster_metal >= 0:
+            actor._pbr_raster = (pr.raster_metal if pr.raster_metal >= 0 else pr.metal, pr.raster_rough if pr.raster_rough > 0 else pr.rough)
+        elif hasattr(actor, "_pbr_raster"):
+            del actor._pbr_raster
         actor._coat = (pr.coat, pr.coat_rough) if pr.coat > 0 else None
         actor._defmat = key
     p.Modified()

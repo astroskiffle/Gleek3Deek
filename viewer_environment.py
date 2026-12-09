@@ -36,7 +36,7 @@ class EnvironmentMixin:
     def _pbr_values(a):
         """(metallic, roughness) for one actor: the glTF material if it has one, else a plain non-metal
         whose roughness follows the Phong specular power."""
-        v = getattr(a, "_pbr", None)
+        v = getattr(a, "_pbr_raster", None) or getattr(a, "_pbr", None)      # a default material may blur the plain views more
         if v:
             return v
         try:
