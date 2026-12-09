@@ -98,8 +98,10 @@ class AnimationPanel(QWidget):
         f.addRow("Explode from", pair)
         self.ex_style = QComboBox()
         import viewer_explode
+        self.ex_style.addItem("As in the Parts panel", None)
         for key, label in viewer_explode.STYLES:
             self.ex_style.addItem(label, key)
+        self.ex_style.setToolTip("The animation can use its own direction. The default follows the Style set in the Materials panel's Parts tab.")
         f.addRow("Direction", self.ex_style)
         self.ex_ease = QComboBox()
         for key, label in T.EASES:
@@ -252,6 +254,8 @@ class AnimationPanel(QWidget):
         for sig in (getattr(viewer, "animation_context_changed", None),):
             if sig is not None:
                 sig.connect(self.on_context_changed)
+        if hasattr(viewer, "explode_edited"):
+            viewer.explode_edited.connect(self._interaction)
         style = getattr(viewer, "style", None)
         if style is not None:
             style.AddObserver("StartInteractionEvent", lambda *a: self._interaction())
@@ -312,7 +316,7 @@ class AnimationPanel(QWidget):
         for n in self._COMBOS:
             if n in d:
                 w = getattr(self, n)
-                i = d[n] if n == "direction" and isinstance(d[n], int) else w.findData(d[n])
+                i = d[n] if n == "direction" and isinstance(d[n], int) else (0 if d[n] is None else w.findData(d[n]))
                 if isinstance(i, int) and 0 <= i < w.count():
                     w.setCurrentIndex(i)
         v = d.get("views")
@@ -322,11 +326,6 @@ class AnimationPanel(QWidget):
             self.duration.setValue(float(d["duration"]))
         if d.get("preset") in dict(PRESETS):
             self._pref_preset = d["preset"]
-        else:                                                 # first time: the explode direction the viewport has now
-            try:
-                self.ex_style.setCurrentIndex(max(0, self.ex_style.findData(self.viewer._explode_style())))
-            except Exception:
-                pass
 
     def _save(self):
         try:
