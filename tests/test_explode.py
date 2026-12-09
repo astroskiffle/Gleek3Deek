@@ -368,3 +368,38 @@ def test_per_unit_explode_ranks_and_ground_lock():
         assert v._ground_level() == g0
     finally:
         v.close()
+
+
+@needs_qt
+def test_dialog_length_follows_frames_and_fps():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    import media_export
+    app = QApplication.instance() or QApplication([])
+    d = media_export.TurntableDialog(None, "m", False)
+    assert d.frames.value() == 72 and d.fps.value() == 24 and d.duration.value() == 3.0
+    d.duration.setValue(5.0)
+    assert d.frames.value() == 120                                            # 5 s at 24 a second
+    d.fps.setValue(30)
+    assert d.frames.value() == 150 and d.duration.value() == 5.0
+    d.frames.setValue(60)
+    assert d.duration.value() == 2.0
+    d.duration.setValue(60.0)
+    assert d.frames.value() == 360 and d.duration.value() == 12.0             # held to the most frames allowed
+    assert d.values()["fmt"] in ("gif", "webp")
+
+
+@needs_qt
+def test_webp_export_writes_an_animation(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QColor, QImage
+    import media_export
+    if not media_export.webp_supported():
+        pytest.skip("this Qt has no WebP writer")
+    stills = []
+    for c in (QColor(200, 30, 30), QColor(30, 200, 30), QColor(30, 30, 200)):
+        img = QImage(32, 24, QImage.Format_RGB32)
+        img.fill(c)
+        stills.append(media_export.encode_webp_still(img))
+    data = media_export.T.encode_webp_anim(stills, (32, 24), 12)
+    assert data[:4] == b"RIFF" and data[8:12] == b"WEBP" and b"ANMF" in data and b"ANIM" in data

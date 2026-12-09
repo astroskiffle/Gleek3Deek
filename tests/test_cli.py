@@ -149,3 +149,9 @@ def test_animation_stagger_flags_parse():
     import render_cli
     a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "mp4", "--stagger", "40", "--stagger-order", "inner", "--moving-ground"])
     assert a.stagger == 40 and a.stagger_order == "inner" and a.moving_ground
+
+
+def test_animation_webp_and_duration_flags_parse():
+    import render_cli
+    a = render_cli.build_parser().parse_args(["model.glb", "--out", "o", "--animate", "webp", "--duration", "4", "--fps", "30"])
+    assert a.animate == "webp" and a.duration == 4 and a.fps == 30

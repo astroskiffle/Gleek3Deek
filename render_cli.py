@@ -90,8 +90,9 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--fps", type=float, default=24.0, metavar="N", help="turntable: frames per second (default 24)")
     t.add_argument("--turn-size", type=int, default=720, metavar="PX", help="turntable: long side of the pictures (default 720)")
     t.add_argument("--no-follow-light", action="store_true", help="turntable: keep the lighting fixed in the world instead of turning with the camera")
-    t.add_argument("--animate", choices=["gif", "mp4", "png"], help="also make an animation of the camera turning and/or the parts moving apart "
+    t.add_argument("--animate", choices=["gif", "webp", "mp4", "png"], help="also make an animation of the camera turning and/or the parts moving apart "
                    "(use with --explode-from/--explode-to and --turn); saves <model>_animation.<ext>. Uses --frames, --fps, --turn-size")
+    t.add_argument("--duration", type=float, default=None, metavar="SEC", help="animation: length in seconds (sets the number of frames from --fps; overrides --frames)")
     t.add_argument("--explode-from", type=float, default=None, metavar="X", help="animation: explode amount at the start, 0 to 1")
     t.add_argument("--explode-to", type=float, default=None, metavar="X", help="animation: explode amount at the end, 0 to 1")
     t.add_argument("--turn", type=float, default=None, metavar="DEG", help="animation: degrees the camera turns (0-360; default 360, or 0 when exploding)")
@@ -525,12 +526,13 @@ def run(argv: list) -> int:
                     _say(args, f"  wrote {os.path.basename(dest)}")
             if args.animate:
                 from media_export import export_animation
+                from turntable import frames_for as T_frames_for
                 dest = os.path.join(out_dir, f"{stem}_animation" + ("" if args.animate == "png" else "." + args.animate))
                 if os.path.exists(dest) and not args.force:
                     _say(args, f"  kept existing {os.path.basename(dest)} (use --force to replace)")
                 else:
                     exploding = args.explode_from is not None or args.explode_to is not None
-                    opts = {"fmt": args.animate, "frames": args.frames, "fps": args.fps, "long_side": args.turn_size,
+                    opts = {"fmt": args.animate, "frames": (T_frames_for(args.duration, args.fps) if args.duration else args.frames), "fps": args.fps, "long_side": args.turn_size,
                             "follow_light": not args.no_follow_light, "pt_spp": look.get("samples") or 128,
                             "transparent": bool(look.get("transparent")),
                             "denoise": "off" if look.get("denoise") is False else ("full" if (look.get("samples") or 128) <= 64 else "light"),

@@ -229,3 +229,50 @@ def test_stagger_unit_factors():
     part = T.stagger_unit_factors(0.6, 0.2, 0.8, ranks, 0.4)                              # a partial range stays inside it
     assert (part >= 0.2 - 1e-9).all() and (part <= 0.8 + 1e-9).all()
     assert list(T.stagger_unit_factors(0.5, 0.5, 0.5, ranks, 0.5)) == [0.5, 0.5, 0.5]    # nothing to stagger
+
+
+# ----- animated WebP, duration and time estimates --------------------------------------------------------------------------
+def _webp(arr, **kw):
+    import io
+    PIL = pytest.importorskip("PIL.Image")
+    b = io.BytesIO()
+    PIL.fromarray(arr).save(b, "WEBP", **kw)
+    return b.getvalue()
+
+
+def test_webp_animation_roundtrip_opaque_and_alpha():
+    import io
+    Image = pytest.importorskip("PIL.Image")
+    rng = np.random.default_rng(3)
+    rgb = [rng.integers(0, 255, (20, 30, 3), dtype=np.uint8) for _ in range(4)]
+    im = Image.open(io.BytesIO(T.encode_webp_anim([_webp(f, lossless=True) for f in rgb], (30, 20), 20)))
+    assert im.size == (30, 20) and im.n_frames == 4
+    for i in range(4):
+        im.seek(i)
+        assert np.array_equal(np.array(im.convert("RGB")), rgb[i])
+    im.seek(1)
+    assert im.info["duration"] == 50                                         # 20 frames a second
+    rgba = [np.dstack([f, np.full((20, 30), 128, np.uint8)]) for f in rgb]
+    im = Image.open(io.BytesIO(T.encode_webp_anim([_webp(f, lossless=True) for f in rgba], (30, 20), 10)))
+    im.seek(2)
+    assert np.array(im.convert("RGBA"))[0, 0, 3] == 128                      # transparency survives
+    lossy = Image.open(io.BytesIO(T.encode_webp_anim([_webp(rgb[0], quality=90)] * 2, (30, 20), 24)))
+    assert lossy.n_frames == 2
+
+
+def test_webp_anim_rejects_bad_input():
+    with pytest.raises(ValueError):
+        T.encode_webp_anim([], (10, 10))
+    with pytest.raises(ValueError):
+        T.encode_webp_anim([b"not a webp picture at all"], (10, 10))
+    with pytest.raises(ValueError):
+        T.webp_frame_chunks(b"RIFF\x04\x00\x00\x00WEBP")
+
+
+def test_length_frames_and_estimates():
+    assert T.frames_for(3, 24) == 72 and T.frames_for(100, 60) == 360 and T.frames_for(0.1, 5) == 8
+    one = T.pt_frame_estimate(0.002, 128, 1280, 720)                          # rate is s per sample per megapixel
+    assert one == pytest.approx(0.002 * 128 * 0.9216)
+    assert T.pt_frame_estimate(0, 128, 100, 100) == 0
+    assert T.blend_rate(0, 2.0) == 2.0 and T.blend_rate(2.0, 4.0) == 3.0 and T.blend_rate(2.0, 0) == 2.0
+    assert [T.format_duration(x) for x in (4, 45, 600, 9000)] == ["4 s", "45 s", "10 min", "2 h 30 min"]

@@ -12,9 +12,11 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QRect, QStandardPaths, Qt
+import time
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QDoubleSpinBox, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressDialog, QSlider, QSpinBox, QVBoxLayout)
 
 import turntable as T
@@ -40,6 +42,49 @@ def qimage_to_array(img: QImage) -> np.ndarray:
 def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
     """A full turn of the camera around the model (the animation with no explode). See export_animation for the options."""
     return export_animation(viewer, dict(opts, explode_from=None, explode_to=None), out_path, progress, cancelled)
+
+
+def webp_supported() -> bool:
+    """Does this Qt have a WebP encoder (its imageformats plugin)?"""
+    try:
+        from PySide6.QtGui import QImageWriter
+        return b"webp" in [bytes(f).lower() for f in QImageWriter.supportedImageFormats()]
+    except Exception:
+        return False
+
+
+def encode_webp_still(img: QImage, quality: int = 92) -> bytes:
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.WriteOnly)
+    ok = img.save(buf, "WEBP", int(quality))
+    buf.close()
+    if not ok or ba.isEmpty():
+        raise RuntimeError("this Qt cannot write WebP pictures; choose GIF, MP4 or PNG frames")
+    return bytes(ba)
+
+
+PT_RATE_KEY = "animation/pt_seconds_per_sample_per_megapixel"
+
+
+def saved_pt_rate() -> float:
+    try:
+        from settings_isolation import app_settings
+        return float(app_settings().value(PT_RATE_KEY, 0.0) or 0.0)
+    except Exception:
+        return 0.0
+
+
+def remember_pt_rate(seconds: float, spp: int, size: tuple):
+    """Keep how long a path-traced picture took on this computer, so the dialog can estimate the next export."""
+    try:
+        from settings_isolation import app_settings
+        mp = max(1, size[0]) * max(1, size[1]) / 1.0e6
+        new = float(seconds) / (max(1, int(spp)) * mp)
+        st = app_settings()
+        st.setValue(PT_RATE_KEY, T.blend_rate(float(st.value(PT_RATE_KEY, 0.0) or 0.0), new))
+    except Exception:
+        pass
 
 
 def _zoom_camera(viewer, zoom, z: float, render: bool = True):
@@ -155,7 +200,7 @@ class AnimationPreview:
 def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
     """Grab a picture for each step of an animation (the camera turning, the parts moving apart, or both), and write the result.
 
-    opts: fmt ('gif' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light,
+    opts: fmt ('gif' | 'webp' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light,
     turn (degrees of camera turn, default 360; 0 = the camera stays), explode_from / explode_to (0..1; None = no explode),
     explode_style (radial | x | y | z; None = as set now), ease, hold (still frames at each end), pingpong (out and back),
     fit_exploded (frame the fully exploded model from the start), zoom_out (start as framed now and pull back to the fully exploded framing),
@@ -165,6 +210,8 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
     n = max(2, int(opts.get("frames", 72)))
     fps = float(opts.get("fps", 24))
     ffmpeg = ""
+    if fmt == "webp" and not webp_supported():
+        raise RuntimeError("This Qt cannot write WebP pictures. Choose GIF, MP4 or PNG frames.")
     if fmt == "mp4":
         ffmpeg = T.find_ffmpeg()
         if not ffmpeg:
@@ -185,14 +232,14 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
     # would come out black, or as whatever lies under the transparent pixels. Those formats are drawn on the background as it looks now.
     # PNG frames keep the transparency if the dialog's own box (which starts from that option) is ticked.
     was_transparent = bool(getattr(viewer, "shot_transparent", False))
-    want_transparent = bool(opts.get("transparent", was_transparent)) and fmt == "png"
+    want_transparent = bool(opts.get("transparent", was_transparent)) and fmt in ("png", "webp")
     viewer.shot_transparent = want_transparent
     use_pt = bool(getattr(viewer, "pt_on", False)) and getattr(viewer, "_pt", None) is not None
     relight = use_pt and bool(opts.get("follow_light", True)) and bool(viewer.env.get("enabled"))
     if use_pt:
         viewer.pt_hold(True)
-    tmpdir = tempfile.mkdtemp(prefix="gleek_turntable_") if fmt != "gif" else ""
-    frames, size = [], None
+    tmpdir = tempfile.mkdtemp(prefix="gleek_turntable_") if fmt not in ("gif", "webp") else ""
+    frames, stills, size, pt_times = [], [], None, []
     try:
         if factors is not None:
             if opts.get("explode_style") and opts["explode_style"] != old_style:
@@ -227,7 +274,9 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             if app is not None:
                 app.processEvents()
             if use_pt:
+                t_frame = time.perf_counter()
                 img = viewer.pt_frame(int(opts.get("long_side", 0)), int(opts.get("pt_spp", 128)), relight, opts.get("denoise") or None)
+                pt_times.append(time.perf_counter() - t_frame)
             else:
                 img = viewer.grab_image()
             if img is None or img.isNull():
@@ -238,6 +287,8 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                 img = img.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
             if fmt == "gif":
                 frames.append(qimage_to_array(img))
+            elif fmt == "webp":
+                stills.append(encode_webp_still(img))
             else:
                 img.save(os.path.join(tmpdir, f"frame_{i:04d}.png"), "PNG")
             if progress:
@@ -252,11 +303,16 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
         viewer.turntable_restore(state)
         if use_pt:
             viewer.pt_hold(False)
+    if use_pt and len(pt_times) > 1:                       # the first picture also builds the scene: leave it out
+        remember_pt_rate(sum(pt_times[1:]) / (len(pt_times) - 1), int(opts.get("pt_spp", 128)), size)
     try:
         if fmt == "gif":
             data = T.encode_gif(frames, fps)
             with open(out_path, "wb") as fh:
                 fh.write(data)
+        elif fmt == "webp":
+            with open(out_path, "wb") as fh:
+                fh.write(T.encode_webp_anim(stills, size, fps))
         elif fmt == "mp4":
             cmd = T.ffmpeg_args(ffmpeg, os.path.join(tmpdir, "frame_%04d.png"), fps, out_path)
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -284,19 +340,33 @@ class TurntableDialog(QDialog):
         form = QFormLayout()
         self.fmt = QComboBox()
         self.fmt.addItem("GIF animation", "gif")
+        self.fmt.addItem("Animated WebP (smooth colours, small file)" if webp_supported() else "Animated WebP (not supported by this Qt)", "webp")
         self.fmt.addItem("MP4 video" if T.find_ffmpeg() else "MP4 video (needs ffmpeg, not found)", "mp4")
         self.fmt.addItem("PNG frames (a folder of pictures)", "png")
-        if not T.find_ffmpeg():
+        if not webp_supported():
             self.fmt.model().item(1).setEnabled(False)
+        if not T.find_ffmpeg():
+            self.fmt.model().item(2).setEnabled(False)
         form.addRow("Format", self.fmt)
+        self.duration = QDoubleSpinBox()
+        self.duration.setRange(0.3, 60.0)
+        self.duration.setDecimals(1)
+        self.duration.setSingleStep(0.5)
+        self.duration.setSuffix(" s")
+        self.duration.setValue(3.0)
+        form.addRow("Length", self.duration)
         self.frames = QSpinBox()
         self.frames.setRange(8, 360)
         self.frames.setValue(72)
+        self.frames.setToolTip("Length and frames are tied together by the frame rate: change either one.")
         form.addRow("Frames", self.frames)
         self.fps = QSpinBox()
         self.fps.setRange(5, 60)
         self.fps.setValue(24)
         form.addRow("Frames per second", self.fps)
+        self.duration.valueChanged.connect(self._length_changed)
+        self.frames.valueChanged.connect(self._frames_changed)
+        self.fps.valueChanged.connect(self._length_changed)
         self.size = QSpinBox()
         self.size.setRange(240, 3840)
         self.size.setSingleStep(120)
@@ -395,7 +465,7 @@ class TurntableDialog(QDialog):
         self.follow = QCheckBox("Lighting turns with the camera (like a model spinning under fixed lights)")
         self.follow.setChecked(True)
         root.addWidget(self.follow)
-        self.transparent = QCheckBox("Transparent background (PNG frames only)")
+        self.transparent = QCheckBox("Transparent background (PNG frames and WebP)")
         self.transparent.setChecked(bool(getattr(parent, "shot_transparent", False)))      # starts from the screenshots' option
         self._transparent_choice = self.transparent.isChecked()
         self.transparent.toggled.connect(lambda on: setattr(self, "_transparent_choice", bool(on)) if self.transparent.isEnabled() else None)
@@ -430,6 +500,9 @@ class TurntableDialog(QDialog):
         for w in (self.ex_back, self.ex_fit, self.ex_zoom, self.ex_ground, self.follow):
             w.toggled.connect(self._update)
         self.fmt.currentIndexChanged.connect(self._update)
+        self.size.valueChanged.connect(self._update)
+        if self.pt_spp is not None:
+            self.pt_spp.currentIndexChanged.connect(self._update)
         self._update()
 
     def _preset(self):
@@ -449,6 +522,37 @@ class TurntableDialog(QDialog):
             self.turn.setValue(360 if self.turn.value() == 0 else self.turn.value())
         if hasattr(self, "info"):
             self._update()
+
+    def _length_changed(self, *_):
+        """Length or frame rate changed: the number of frames follows (within the allowed range)."""
+        n = T.frames_for(self.duration.value(), self.fps.value(), self.frames.minimum(), self.frames.maximum())
+        self.frames.blockSignals(True)
+        self.frames.setValue(n)
+        self.frames.blockSignals(False)
+        self._set_length(n / float(self.fps.value()))
+        self._update()
+
+    def _frames_changed(self, *_):
+        self._set_length(self.frames.value() / float(self.fps.value()))
+        self._update()
+
+    def _set_length(self, secs: float):
+        self.duration.blockSignals(True)
+        self.duration.setValue(round(secs, 1))
+        self.duration.blockSignals(False)
+
+    def estimate_text(self) -> str:
+        """How long a path-traced export will take, from the speed measured on earlier exports (empty when not path tracing)."""
+        if self.pt_spp is None:
+            return ""
+        rate = saved_pt_rate()
+        if rate <= 0:
+            return "  Path-traced frames take longer; the time is estimated here once you have made one."
+        par = self.parent()
+        w, h = (par.width(), par.height()) if par is not None and hasattr(par, "width") else (16, 9)
+        w, h = T.fit_long_side(max(1, w), max(1, h), self.size.value(), make_even=True)
+        one = T.pt_frame_estimate(rate, self.pt_spp.currentData(), w, h)
+        return f"  Rendering will take roughly {T.format_duration(one * self.frames.value())} ({one:.1f} s a frame, from your earlier exports)."
 
     def _preview(self, *_):
         if not self._pv_ok or not hasattr(self, "pv_slider"):
@@ -488,14 +592,14 @@ class TurntableDialog(QDialog):
             self.pv_slider.setMaximum(self.frames.value())
         secs = self.frames.value() / float(self.fps.value())
         note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
-        slow = "  Path-traced frames take longer to render than normal ones." if self.pt_spp is not None else ""
-        png = self.fmt.currentData() == "png"
+        slow = self.estimate_text()
+        png = self.fmt.currentData() in ("png", "webp")
         self.transparent.setEnabled(png)                       # GIF and MP4 cannot hold transparency: they show the background
         self.transparent.setToolTip("" if png else "GIF and MP4 cannot hold transparency, so they are drawn with the background")
         self.transparent.blockSignals(True)
         self.transparent.setChecked(self._transparent_choice and png)
         self.transparent.blockSignals(False)
-        self.info.setText(f"About {secs:.1f} seconds long.{note}{slow}")
+        self.info.setText(f"{secs:.1f} seconds long ({self.frames.value()} frames).{note}{slow}")
         if hasattr(self, "pv_slider") and self.pv_slider.value() > 0:
             self._preview()
 
@@ -540,8 +644,8 @@ def run_turntable_dialog(viewer):
         out = os.path.join(folder, f"{name}_animation")
     else:
         ext = opts["fmt"]
-        out, _ = QFileDialog.getSaveFileName(viewer, "Save animation", os.path.join(start, f"{name}_turntable.{ext}"),
-                                             "GIF animation (*.gif)" if ext == "gif" else "MP4 video (*.mp4)")
+        kinds = {"gif": "GIF animation (*.gif)", "webp": "Animated WebP (*.webp)", "mp4": "MP4 video (*.mp4)"}
+        out, _ = QFileDialog.getSaveFileName(viewer, "Save animation", os.path.join(start, f"{name}_animation.{ext}"), kinds[ext])
         if not out:
             return
         if not out.lower().endswith("." + ext):
@@ -551,9 +655,15 @@ def run_turntable_dialog(viewer):
     bar.setWindowModality(Qt.WindowModal)
     bar.setMinimumDuration(0)
 
+    t0 = time.perf_counter()
+
     def progress(i, n):
         bar.setValue(i)
-        bar.setLabelText(f"Rendering frame {i} of {n}…" if i < n else "Writing the file…")
+        if i < n:
+            left = (time.perf_counter() - t0) / max(1, i) * (n - i)
+            bar.setLabelText(f"Rendering frame {i} of {n}…" + (f"  about {T.format_duration(left)} left" if i >= 2 and left >= 5 else ""))
+        else:
+            bar.setLabelText("Writing the file…")
         QApplication.processEvents()
 
     try:

@@ -291,6 +291,88 @@ def ffmpeg_args(ffmpeg: str, pattern: str, fps: float, out_path: str, crf: int =
 
 
 # ---------------------------------------------------------------------------
+# Animated WebP (assembled from still WebP pictures, so it needs no encoder beyond Qt's own)
+# ---------------------------------------------------------------------------
+def _riff_chunk(tag: bytes, payload: bytes) -> bytes:
+    return tag + struct.pack("<I", len(payload)) + payload + (b"\x00" if len(payload) & 1 else b"")
+
+
+def webp_frame_chunks(data: bytes) -> tuple:
+    """(image chunks, has_alpha) of a still WebP file: what an animation frame carries (ALPH + VP8, or VP8L)."""
+    if len(data) < 20 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        raise ValueError("not a WebP picture")
+    pos, out, alpha = 12, [], False
+    while pos + 8 <= len(data):
+        tag, size = data[pos:pos + 4], struct.unpack("<I", data[pos + 4:pos + 8])[0]
+        body = data[pos + 8:pos + 8 + size]
+        if tag == b"VP8X":
+            alpha = bool(body[0] & 0x10)
+        elif tag in (b"ALPH", b"VP8 ", b"VP8L"):
+            out.append(_riff_chunk(tag, body))
+            alpha = alpha or tag == b"ALPH" or (tag == b"VP8L" and len(body) > 4 and bool((body[4] >> 4) & 1))
+        pos += 8 + size + (size & 1)
+    if not out:
+        raise ValueError("no picture data in the WebP file")
+    return b"".join(out), alpha
+
+
+def encode_webp_anim(stills: list, size: tuple, fps: float = 24.0, loop: int = 0) -> bytes:
+    """An animated WebP from still WebP pictures (bytes) that are all `size` = (width, height). loop 0 = forever."""
+    if not stills:
+        raise ValueError("no frames")
+    w, h = int(size[0]), int(size[1])
+    if not (0 < w <= 16384 and 0 < h <= 16384):
+        raise ValueError("bad size")
+    parts, any_alpha = [], False
+    dur = max(1, min(0xFFFFFF, int(round(1000.0 / max(0.1, float(fps))))))
+    for st in stills:
+        chunks, alpha = webp_frame_chunks(st)
+        any_alpha = any_alpha or alpha
+        parts.append((chunks, alpha))
+    body = bytearray(b"WEBP")
+    flags = 0x02 | (0x10 if any_alpha else 0)
+    body += _riff_chunk(b"VP8X", bytes([flags, 0, 0, 0]) + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little"))
+    body += _riff_chunk(b"ANIM", b"\x00\x00\x00\x00" + struct.pack("<H", int(loop)))
+    for chunks, alpha in parts:
+        # clear pixels must not pile up from picture to picture: with alpha, wipe the frame first (dispose to background)
+        fl = 0x01 if any_alpha else 0x02                      # bit0 dispose to background; bit1 do not blend
+        hdr = (0).to_bytes(3, "little") * 2 + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little") + \
+            dur.to_bytes(3, "little") + bytes([fl])
+        body += _riff_chunk(b"ANMF", hdr + chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + bytes(body)
+
+
+# ---------------------------------------------------------------------------
+# Duration and time estimates
+# ---------------------------------------------------------------------------
+def frames_for(seconds: float, fps: float, lo: int = 8, hi: int = 360) -> int:
+    """How many pictures an animation of `seconds` at `fps` needs, kept within the dialog's limits."""
+    return max(lo, min(hi, int(round(float(seconds) * float(fps)))))
+
+
+def pt_frame_estimate(rate: float, spp: int, width: int, height: int) -> float:
+    """Seconds for one path-traced picture, from `rate` = seconds per sample per megapixel measured on this computer."""
+    return max(0.0, rate) * max(1, int(spp)) * max(1, width) * max(1, height) / 1.0e6
+
+
+def blend_rate(old: float, new: float, weight: float = 0.5) -> float:
+    """The remembered rate moved toward a new measurement (the first measurement is taken as it is)."""
+    if new <= 0:
+        return old
+    return new if old <= 0 else old * (1.0 - weight) + new * weight
+
+
+def format_duration(sec: float) -> str:
+    sec = max(0.0, float(sec))
+    if sec < 90:
+        return f"{int(round(sec))} s"
+    m = int(round(sec / 60.0))
+    if m < 90:
+        return f"{m} min"
+    return f"{m // 60} h {m % 60:02d} min"
+
+
+# ---------------------------------------------------------------------------
 # Contact sheet layout
 # ---------------------------------------------------------------------------
 def auto_cols(n: int, aspect: float = 1.5) -> int:
