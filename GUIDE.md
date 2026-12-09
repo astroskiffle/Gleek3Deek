@@ -730,7 +730,7 @@ python main.py render --help
 
 ## AI assistant access (MCP server)
 
-`python main.py mcp --allow "D:\Models" --out "D:\Models\renders"` starts a small server that lets an AI assistant (Claude, or any MCP client) look at your models: find files, read their audit, and make pictures and animations, then see the result. Nothing is sent anywhere and nothing opens a network port: it talks to the assistant over standard input and output, on this computer only. It needs the optional `mcp` package (`pip install mcp`, listed in `requirements-optional.txt`) and runs from source or your `.venv`; the packaged .exe does not include it yet.
+`python main.py mcp --allow "D:\Models" --out "D:\Models\renders"` starts a small server that lets an AI assistant (Claude, or any MCP client) look at your models: find files, read their audit, and make pictures and animations, then see the result. Nothing is sent anywhere and nothing opens a network port: it talks to the assistant over standard input and output, on this computer only. It needs the optional `mcp` package (`pip install mcp`, listed in `requirements-optional.txt`) and runs from source or your `.venv`, or from the packaged program (see below).
 
 To connect an assistant that reads a config file (Claude's desktop app, for example), add an entry like this, with your own paths:
 
@@ -744,6 +744,24 @@ To connect an assistant that reads a config file (Claude's desktop app, for exam
   }
 }
 ```
+
+**The packaged program.** `Gleek3Deekc.exe mcp ...` is the same server, with no Python needed to run it. It needs the `mcp` package, which is not inside the .exe: run `install_mcp_exe.bat` from the folder that holds the .exe. It installs the package into the `extras` folder beside the .exe (the folder the ray tracer add-on uses) and needs Python from python.org of the version named in `exe_python.txt`, next to it. It then checks that the package loads and says if it does not. Rebuilding with `build_exe.bat` keeps the `extras` folder (and says to run the installers again if the build's Python version changed). Then use the console program in the settings entry:
+
+```
+{
+  "mcpServers": {
+    "gleek3deek": {
+      "command": "D:\\Gleek3Deek\\Gleek3Deekc.exe",
+      "args": ["mcp", "--allow", "D:\\Models", "--out", "D:\\Models\\renders"]
+    }
+  }
+}
+```
+
+- **Use `Gleek3Deekc.exe`, not `Gleek3Deek.exe`.** The windowed program has no standard input or output, which the server talks through, so it cannot run there: it leaves a note in `gleek3deek_mcp_error.txt` in the temp folder and stops. The server starts its renders through the console exe beside it for the same reason.
+- **A folder build starts faster.** The single-file .exe unpacks itself every time it starts, and the server starts the program again for each call, so each call pays that cost. A folder build (`set GLEEK_ONEDIR=1` before `build_exe.bat`) does not.
+- **If it will not start,** the message says whether `mcp` is missing (run the installer) or is installed but cannot load, and then gives the reason: usually a different Python version from the .exe's, or a package that clashes with one inside the .exe. Delete the `extras` folder and run the installer again.
+- **The packaged build leaves `mcp` out on purpose** (even if it is installed where you build), so a half-bundled copy cannot get in the way of the one the installer adds.
 
 - **Tools:** `gleek_version` (version and file types), `gleek_list_models` (model files in an allowed folder), `gleek_inspect` (the read-only audit of one model: counts, textures, mesh problems, UV tests, measurements, and with `parts` one line per part with its number, name, size, faces, colour and maps). `gleek_inspect` also puts each texture on one line and takes `parts_limit` (default 100, up to 500) and `parts_sort` (`order`, `faces` or `size`, biggest first), so a big model stays short; the reply says when more parts exist, `gleek_render` (a screenshot, control maps or a reference sheet, with the camera, look, cut and explode, default material and path-tracing options of the render command) and `gleek_animate` (a turntable or an explode animation as GIF, WebP, MP4 or PNG frames, with the options of the Animation tab). Each picture comes back in the reply, scaled to at most 1024 px, and the full-size files stay on disk with their paths returned. An animated GIF or WebP comes back as its first, middle and last frames (the reply names which frame numbers), so an explode can be judged from start to finish. `gleek_render` and `gleek_animate` take `show_parts`, `hide_parts` and `explode_visible_only` (a list of numbers and names, or a string such as `1,15-17,"Bezel Frame"`; the numbers are the ones `gleek_inspect` lists). Explode amounts are fractions from 0 to 1 (not percent) and stagger is 0 to 90. When a render fails, the message gives the reason first (for example the list of part names when a name matches nothing) and not the model loader's own warnings. A call that is refused (a value out of range, a path outside the allowed folders, a render already running) is answered with `ok: false` and the reason, and no output folder is made.
 - **What it can touch:** models are read only from the `--allow` folders (give the option more than once for more folders; a symbolic link is never followed). Pictures are written only inside `--out`, in a new sub-folder for each call, so nothing is ever replaced. It cannot move, edit or delete anything, and it does not change your saved settings. There is no free-text options field: every value is checked against a list or a range.

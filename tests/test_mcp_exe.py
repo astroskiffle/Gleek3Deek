@@ -1,0 +1,84 @@
+"""The MCP server in the packaged program: the console exe is used, the windowed one is refused, and a missing or broken 'mcp'
+package gets a message that says what to do. No Qt and no mcp package needed."""
+import sys
+
+import pytest
+
+import mcp_core as core
+import mcp_server as S
+
+
+def test_console_exe_is_the_c_build_beside_the_windowed_one(tmp_path):
+    win = tmp_path / "Gleek3Deek.exe"
+    win.write_bytes(b"x")
+    assert core.console_exe(str(win)) == str(win)                       # no console build there: unchanged
+    con = tmp_path / "Gleek3Deekc.exe"
+    con.write_bytes(b"x")
+    assert core.console_exe(str(win)) == str(con)
+    assert core.console_exe(str(con)) == str(con)                       # already the console one
+    py = tmp_path / "python.exe"
+    py.write_bytes(b"x")
+    assert core.console_exe(str(py)) == str(py)                         # anything else is left alone
+
+
+def test_a_packaged_config_runs_renders_through_the_console_exe(tmp_path, monkeypatch):
+    win, con = tmp_path / "Gleek3Deek.exe", tmp_path / "Gleek3Deekc.exe"
+    win.write_bytes(b"x")
+    con.write_bytes(b"x")
+    monkeypatch.setattr(sys, "executable", str(win))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    cfg = core.Config(roots=[str(tmp_path)], out=str(tmp_path / "o"))
+    assert cfg.python == str(con)
+    assert core.command(cfg, "render", ["m.glb"]) == [str(con), "render", "m.glb"]       # no main.py: the exe is the program
+    assert core.command(cfg, "version", []) == [str(con), "--version"]
+    monkeypatch.delattr(sys, "frozen")
+    assert core.Config(roots=[str(tmp_path)], out=str(tmp_path / "o")).python == str(win)  # from source: this Python, as before
+
+
+def test_the_windowed_exe_cannot_run_a_stdio_server(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "stdin", None)
+    assert S.console_missing() is True
+    monkeypatch.setenv("TMP", str(tmp_path))
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    assert S.main(["--allow", str(tmp_path), "--out", str(tmp_path)]) == 2
+    assert "Gleek3Deekc.exe" in (tmp_path / "gleek3deek_mcp_error.txt").read_text()
+    monkeypatch.delattr(sys, "frozen")
+    assert S.console_missing() is False                                  # from source it is never refused
+
+
+def _no_sdk(monkeypatch, errors):
+    monkeypatch.setattr(S, "_Server", None)
+    monkeypatch.setattr(S, "_sdk_errors", errors)
+
+
+def test_a_missing_package_says_how_to_install_it(monkeypatch):
+    gone = [ModuleNotFoundError("No module named 'mcp'", name="mcp"), ModuleNotFoundError("No module named 'mcp'", name="mcp")]
+    _no_sdk(monkeypatch, gone)
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert "pip install mcp" in S.sdk_message()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    m = S.sdk_message()
+    assert "install_mcp_exe.bat" in m and "Gleek3Deekc.exe" in m and "pip install" not in m
+    with pytest.raises(SystemExit, match="install_mcp_exe.bat"):
+        S._need_sdk()
+
+
+def test_a_package_that_will_not_load_shows_the_real_error(monkeypatch):
+    broken = [ModuleNotFoundError("No module named 'pydantic_core'", name="pydantic_core"),
+              ImportError("cannot import name 'TypeAliasType' from 'typing_extensions'")]
+    _no_sdk(monkeypatch, broken)
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    m = S.sdk_message()
+    assert "installed but could not be loaded" in m and "pydantic_core" in m and "typing_extensions" in m and "pip install --upgrade mcp" in m
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert "install_mcp_exe.bat again" in S.sdk_message()
+
+
+def test_no_message_when_the_package_loads(monkeypatch):
+    monkeypatch.setattr(S, "_Server", object())
+    assert S.sdk_message() == ""
+    S._need_sdk()

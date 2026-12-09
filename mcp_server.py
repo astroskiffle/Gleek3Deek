@@ -19,12 +19,15 @@ from typing import Annotated, Literal
 import mcp_core as core
 from mcp_core import ToolError
 
+_sdk_errors = []
 try:                                                # mcp 2.x
     from mcp.server.mcpserver import Image, MCPServer as _Server
-except Exception:                                   # mcp 1.x
+except Exception as _e2:                            # mcp 1.x
+    _sdk_errors.append(_e2)
     try:
         from mcp.server.fastmcp import FastMCP as _Server, Image
-    except Exception:
+    except Exception as _e1:
+        _sdk_errors.append(_e1)
         _Server = Image = None
 
 AbsPath = Annotated[str, "Absolute path inside an allowed folder"]
@@ -46,10 +49,36 @@ def _params(local: dict) -> dict:
     return {k: v for k, v in local.items() if v is not None and k not in ("path", "cfg")}
 
 
+def _sdk_missing() -> bool:
+    """True when the 'mcp' package is simply not installed (as opposed to installed but unable to load, for example because one of
+    its own packages is missing or clashes with one inside the packaged program)."""
+    return all(isinstance(e, ModuleNotFoundError) and (e.name or "").split(".")[0] == "mcp" for e in _sdk_errors)
+
+
+def sdk_message() -> str:
+    """What to tell the person when the SDK cannot be used; empty when it can."""
+    if _Server is not None:
+        return ""
+    frozen = bool(getattr(sys, "frozen", False))
+    if _sdk_missing():
+        how = ("Run install_mcp_exe.bat in the folder that holds Gleek3Deekc.exe, then start the server again."
+               if frozen else "Install it with:  pip install mcp")
+        return f"The MCP server needs the 'mcp' package. {how}\n(It is optional; the rest of Gleek3Deek does not use it.)"
+    why = "; ".join(dict.fromkeys(f"{type(e).__name__}: {e}" for e in _sdk_errors))
+    fix = ("Run install_mcp_exe.bat again (it must use the same Python version as the program), or delete the 'extras' folder "
+           "and run it afresh." if frozen else "Try:  pip install --upgrade mcp")
+    return f"The 'mcp' package is installed but could not be loaded: {why}\n{fix}"
+
+
 def _need_sdk():
-    if _Server is None:
-        raise SystemExit("The MCP server needs the 'mcp' package. Install it with:  pip install mcp\n"
-                         "(it is optional; the rest of Gleek3Deek does not use it).")
+    msg = sdk_message()
+    if msg:
+        raise SystemExit(msg)
+
+
+def console_missing() -> bool:
+    """True for the packaged windowed program, which has no standard input or output (a stdio server cannot work there)."""
+    return bool(getattr(sys, "frozen", False)) and (sys.stdin is None or sys.stdout is None)
 
 
 def _reply(summary: dict, files: list) -> list:
@@ -180,6 +209,16 @@ def build_server(cfg: core.Config):
 
 
 def main(argv: list) -> int:
+    if console_missing():                             # nowhere to print: leave the reason in a file the person can find
+        import tempfile
+        note = os.path.join(tempfile.gettempdir(), "gleek3deek_mcp_error.txt")
+        try:
+            with open(note, "w", encoding="utf-8") as fh:
+                fh.write("The MCP server needs a console program. Start it with Gleek3Deekc.exe (same folder as Gleek3Deek.exe), "
+                         "not Gleek3Deek.exe.\n")
+        except OSError:
+            pass
+        return 2
     ap = argparse.ArgumentParser(prog="main.py mcp", description="Gleek3Deek MCP server (stdio). Lets an AI assistant inspect and render models.")
     ap.add_argument("--allow", action="append", default=[], metavar="FOLDER",
                     help="a folder models may be read from (repeat for more). Nothing outside these is readable.")

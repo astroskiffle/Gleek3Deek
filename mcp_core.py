@@ -48,6 +48,17 @@ class ToolError(ValueError):
     """A problem with a tool call that the client should be told about in plain words."""
 
 
+def console_exe(path: str) -> str:
+    """For the packaged program: the console build beside the windowed one (Gleek3Deek.exe -> Gleek3Deekc.exe) when there is one, else
+    `path` unchanged. The windowed exe has no usable standard output, so a render started through it could not report back."""
+    p = Path(path)
+    if p.suffix.lower() == ".exe" and p.stem.lower() == "gleek3deek":
+        c = p.with_name(p.stem + "c" + p.suffix)
+        if c.is_file():
+            return str(c)
+    return str(path)
+
+
 @dataclass
 class Config:
     roots: list = field(default_factory=list)      # folders models (and panoramas) may be read from
@@ -64,7 +75,7 @@ class Config:
         if self.out is not None:
             self.out = Path(os.path.realpath(self.out))
         if not self.python:
-            self.python = sys.executable
+            self.python = console_exe(sys.executable) if getattr(sys, "frozen", False) else sys.executable
         if not self.main:
             self.main = str(Path(__file__).resolve().with_name("main.py"))
 
