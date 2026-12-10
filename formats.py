@@ -1984,15 +1984,20 @@ def emissive_expr(a):
 GLASS_EDGE_CODE = """  {
     fragOutput0.a *= %(op).4f;
     vec3 geN = normalize(normalVCVSOutput);
-    if (!gl_FrontFacing) geN = -geN;
     vec3 geV = (cameraParallel == 1) ? vec3(0.0, 0.0, 1.0) : normalize(-vertexVCVSOutput.xyz);
-    float geF = pow(1.0 - clamp(dot(geN, geV), 0.0, 1.0), 4.0);
+    float geF = pow(1.0 - clamp(abs(dot(geN, geV)), 0.0, 1.0), 4.0);
+    geF *= smoothstep(0.03, 0.30, dot(fragOutput0.rgb, vec3(0.299, 0.587, 0.114)));
     fragOutput0.a = max(fragOutput0.a, geF * 0.6);
     fragOutput0.rgb = mix(fragOutput0.rgb, vec3(0.85, 0.93, 1.0), geF * 0.45);
   }
 """
 # The part's own opacity moves into the shader (the actor itself is then drawn at opacity 1): an actor at opacity 0 is
 # not drawn at all, and a very low one renders as white, so neither could show an edge.
+# Three guards keep the rim to clear glass seen at a grazing angle. (1) It uses |N.V|, so a face whose normal points
+# away from the viewer (a double-sided card, the far inside faces of a glass box) is judged by how edge-on it is, never as
+# if it were always edge-on: before, such faces came out as an opaque pale sheet. (2) It fades out as the glass colour
+# gets dark, so soot-black glass stays black at its edges instead of turning milky. (3) The part is left out when it
+# glows (see _glass_sync): a flame card does not need a rim to be seen.
 
 
 def cutout_attach(a) -> None:

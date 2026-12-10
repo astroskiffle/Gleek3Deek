@@ -285,12 +285,13 @@ class ShadingMixin:
 
     def _glass_sync(self):
         """Mark the see-through parts that get the Fresnel edge: the material's own transparency is on, the part is not a
-        cut-out, and it is lit (the code reads the view-space normal, which an unlit part does not have)."""
+        cut-out, it is lit (the code reads the view-space normal, which an unlit part does not have) and it does not glow
+        (a flame or lamp card is seen by its own light; the rim made its far side an opaque pale disc)."""
         on = bool(getattr(self, "glass_edge", True)) and bool(self.transparent) and not getattr(self, "_glass_broken", False)
         for a in self.actors:
             t = getattr(a, "_tr", None)
             ok = (on and t is not None and t.has_effect and not t.cutout and not getattr(a, "_unlit", False)
-                  and not self._uv_saved and a.GetProperty().GetLighting())
+                  and not self._uv_saved and a.GetProperty().GetLighting() and emissive_expr(a) is None)
             a._glass = bool(ok)
             if ok:
                 a._glass_op = min(max(float(a.GetProperty().GetOpacity()), 0.0), 1.0)
