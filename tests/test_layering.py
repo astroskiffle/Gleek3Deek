@@ -17,7 +17,7 @@ HEAVY = {"PySide6", "shiboken6", "vtk", "vtkmodules"}
 MUST_STAY_PURE = [
     "analysis_maps", "app_info", "bloom", "cad_materials", "cli_info", "comfy_actions", "comfy_client", "compare",
     "exporters", "extras_path", "fileops", "filetypes", "folderops", "formats_check", "gpu_pref", "ground_material",
-    "library", "mcp_core", "mcp_insight", "mcp_server", "mitsuba_probe", "mitsuba_worker", "notes", "notes_report", "part_select",
+    "library", "mcp_core", "mcp_insight", "mcp_notes", "mcp_server", "mitsuba_probe", "mitsuba_worker", "notes", "notes_report", "part_select",
     "procedural_pano", "pt_backend", "pt_core", "render_cli", "render_look", "settings_util", "theme", "trellis_tex",
     "turn", "turntable", "usd_reader", "uvgen", "vrml_parser",
 ]

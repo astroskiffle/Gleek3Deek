@@ -71,6 +71,7 @@ class Config:
     max_samples: int = 512
     max_frames: int = 240
     max_size: int = 4096
+    allow_notes: bool = False                      # may the assistant add a review note beside a model? (off: the server writes only pictures)
     timeout: int = 1800                            # seconds for one call
     python: str = ""                               # the interpreter; default is this one
     main: str = ""                                 # main.py; default is the one beside this file

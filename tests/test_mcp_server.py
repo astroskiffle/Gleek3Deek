@@ -28,7 +28,10 @@ FAKE = textwrap.dedent('''
         print("  wrote m_screenshot.png"); sys.exit(0)
     if "--info" in a:
         print(json.dumps({"files": [{"file": a[0], "triangles": 12, "info": {"tris": 1000},
-                          "mesh": {"tris": 1000, "tests": {"nonman": 30, "boundary": 5}}}]})); sys.exit(0)
+                          "mesh": {"tris": 1000, "tests": {"nonman": 30, "boundary": 5}},
+                          "part_list": {"count": 3, "parts": [
+                              {"part": 1, "name": "Body", "faces": 10}, {"part": 2, "name": "Lid", "faces": 5},
+                              {"part": 3, "name": "Lid", "faces": 5}]}}]})); sys.exit(0)
     sys.exit(2)
 ''')
 
@@ -52,11 +55,11 @@ def texts(result):
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def test_the_eight_tools_are_listed_with_a_required_path(setup):
+def test_the_ten_tools_are_listed_with_a_required_path(setup):
     app, _cfg, _ = setup
     tools = {t.name: t for t in asyncio.run(app.list_tools())}
     assert set(tools) == {"gleek_version", "gleek_list_models", "gleek_inspect", "gleek_render", "gleek_animate",
-                          "gleek_render_views", "gleek_compare_images", "gleek_issues"}
+                          "gleek_render_views", "gleek_compare_images", "gleek_issues", "gleek_list_notes", "gleek_add_note"}
     assert tools["gleek_render"].input_schema["required"] == ["path"]
     assert "raytrace" in tools["gleek_render"].input_schema["properties"]
     assert "explode_to" in tools["gleek_animate"].input_schema["properties"]
@@ -215,3 +218,112 @@ def test_issues_come_back_ranked(setup):
     assert '"ok": true' in t and "Non-manifold edges" in t and '"high": 1' in t
     assert t.index("Non-manifold edges") < t.index("Open (boundary) edges")
     assert '"ok": false' in texts(call(app, "gleek_issues", {"path": str(models / "a.glb"), "limit": 0}))
+
+
+# ----- review notes
+
+def _notes_file(models):
+    return models / "a.glb.g3dnotes.json"
+
+
+def test_adding_a_note_is_refused_unless_the_person_switched_it_on(setup):
+    app, cfg, models = setup
+    r = texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "check the lid"}))
+    assert '"ok": false' in r and "--allow-notes" in r
+    assert not _notes_file(models).exists()
+
+
+def test_a_note_is_added_listed_and_signed_as_the_assistant(setup):
+    app, cfg, models = setup
+    cfg.allow_notes = True
+    r = texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "  The back looks flipped.  "}))
+    assert '"ok": true' in r and "Claude (AI assistant)" in r
+    assert _notes_file(models).exists()
+    listed = texts(call(app, "gleek_list_notes", {"path": str(models / "a.glb")}))
+    assert "The back looks flipped." in listed and '"by_assistant": true' in listed and '"open": 1' in listed
+    import notes
+    n = notes.NoteStore(str(models / "a.glb"), "").notes
+    assert len(n) == 1 and n[0]["status"] == "open" and n[0]["author"] == "Claude (AI assistant)" and not n[0]["part"]
+
+
+def test_a_note_about_a_part_stores_the_apps_reference(setup):
+    app, cfg, models = setup
+    cfg.allow_notes = True
+    assert '"ok": true' in texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "dented", "part": 1}))
+    assert '"ok": true' in texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "named", "part": "body"}))
+    import notes
+    got = [n["part"] for n in notes.NoteStore(str(models / "a.glb"), "").notes]
+    assert got == [{"name": "Body", "index": 0}, {"name": "Body", "index": 0}]
+    listed = texts(call(app, "gleek_list_notes", {"path": str(models / "a.glb")}))
+    assert '"number": 1' in listed
+
+
+def test_bad_part_values_are_refused_and_nothing_is_written(setup):
+    app, cfg, models = setup
+    cfg.allow_notes = True
+    for bad in (9, "Nothing", "Lid"):                       # no such number, no such name, a name two parts share
+        r = texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "x", "part": bad}))
+        assert '"ok": false' in r, bad
+    assert not _notes_file(models).exists()
+
+
+def test_empty_overlong_and_outside_notes_are_refused(setup, tmp_path):
+    app, cfg, models = setup
+    cfg.allow_notes = True
+    for text in ("", "   "):
+        assert '"ok": false' in texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": text}))
+    assert '"ok": false' in texts(call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "x" * 2001}))
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / "b.glb").write_bytes(b"x")
+    r = texts(call(app, "gleek_add_note", {"path": str(other / "b.glb"), "text": "x"}))
+    assert '"ok": false' in r and not (other / "b.glb.g3dnotes.json").exists()
+    assert not _notes_file(models).exists()
+
+
+def test_adding_keeps_the_notes_people_already_wrote(setup):
+    app, cfg, models = setup
+    import notes
+    st = notes.NoteStore(str(models / "a.glb"), "")
+    mine = st.add("my own note", "mark")
+    st.reply(mine["id"], "a reply", "mark")
+    st.set_resolved(st.add("old", "mark")["id"], True, "mark")
+    cfg.allow_notes = True
+    call(app, "gleek_add_note", {"path": str(models / "a.glb"), "text": "from the assistant"})
+    after = notes.NoteStore(str(models / "a.glb"), "")
+    assert [n["text"] for n in after.visible("all")] == ["my own note", "old", "from the assistant"]
+    assert after.get(mine["id"])["replies"][0]["text"] == "a reply" and after.counts() == (2, 1)
+    assert os.path.exists(str(_notes_file(models)) + ".bak")
+
+
+def test_listing_filters_clips_and_needs_no_switch(setup):
+    app, cfg, models = setup
+    import notes
+    st = notes.NoteStore(str(models / "a.glb"), "")
+    st.add("x" * 900, "mark")
+    done = st.add("finished", "mark")
+    st.set_resolved(done["id"], True, "mark")
+    p = str(models / "a.glb")
+    openr = texts(call(app, "gleek_list_notes", {"path": p}))
+    assert '"text_cut": true' in openr and "finished" not in openr and '"resolved": 1' in openr
+    assert "finished" in texts(call(app, "gleek_list_notes", {"path": p, "status": "resolved"}))
+    assert '"listed": 2' in texts(call(app, "gleek_list_notes", {"path": p, "status": "all"}))
+    assert '"ok": false' in texts(call(app, "gleek_list_notes", {"path": p, "status": "bogus"}))
+    assert '"ok": false' in texts(call(app, "gleek_list_notes", {"path": p, "limit": 0}))
+    (models / "b.glb").write_bytes(b"x")
+    assert "no notes" in texts(call(app, "gleek_list_notes", {"path": str(models / "b.glb")}))
+
+
+def test_a_notes_file_that_is_a_symbolic_link_is_not_followed(setup, tmp_path):
+    app, cfg, models = setup
+    cfg.allow_notes = True
+    target = tmp_path / "secret.json"
+    target.write_text("{}")
+    try:
+        os.symlink(target, _notes_file(models))
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("symbolic links are not available here")
+    p = str(models / "a.glb")
+    assert '"ok": false' in texts(call(app, "gleek_add_note", {"path": p, "text": "x"}))
+    assert '"ok": false' in texts(call(app, "gleek_list_notes", {"path": p}))
+    assert target.read_text() == "{}"
