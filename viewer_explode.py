@@ -330,6 +330,18 @@ class ExplodeMixin:
             return True
         return len(self.actors) == 1 and self._explode_splitting() and self._split_info(self.actors[0]) is not None
 
+    def explode_extent_rank(self, order: str = "outer") -> float:
+        """The stagger rank (see explode_unit_ranks) of the units that travel furthest, which set how wide the exploded model is: the
+        last of them to set off (units within 5% of the furthest count, since both ends of a model set its width). Near 0 when the
+        furthest go first ('outer'), near 1 when they go last ('inner')."""
+        ranks = self.explode_unit_ranks(order)
+        full, _units = self._explode_full()
+        mag = np.linalg.norm(np.asarray(full, float).reshape(-1, 3), axis=1)
+        if not len(mag) or len(mag) != len(ranks):
+            return 0.0
+        near = mag >= 0.95 * float(mag.max())
+        return float(ranks[near].max())
+
     def explode_unit_ranks(self, order: str = "outer") -> np.ndarray:
         """0..1 for each unit that moves in an explode (a part, or a piece of a part): 0 = moves first. 'outer' = the parts that
         travel furthest go first, 'inner' = the nearest go first. Used to stagger an animation."""

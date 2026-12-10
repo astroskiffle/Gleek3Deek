@@ -94,6 +94,19 @@ def stagger_unit_factors(f: float, start: float, end: float, ranks, stagger: flo
     return start + (end - start) * local
 
 
+def camera_progress(f: float, start: float, end: float, extent_rank: float, stagger: float, lo: float, hi: float) -> float:
+    """How far (0..1) the camera of a zoom-out has pulled back when the explode as a whole is at `f`. It follows the parts that set the
+    model's width (the ones that travel furthest, whose stagger rank is `extent_rank`), not the overall amount: with the parts set off
+    one after another those parts finish early, and a camera that kept pulling back after that made them drift back toward the middle
+    of the picture. `lo`/`hi` are the smallest and largest explode amounts of the whole animation."""
+    if hi - lo < 1e-9:
+        return 0.0
+    u = float(f)
+    if stagger > 0 and abs(end - start) >= 1e-9:
+        u = float(stagger_unit_factors(f, start, end, [extent_rank], stagger)[0])
+    return min(1.0, max(0.0, (u - lo) / (hi - lo)))
+
+
 def even(n: int) -> int:
     """MP4 (yuv420p) needs even picture sizes."""
     n = max(2, int(n))

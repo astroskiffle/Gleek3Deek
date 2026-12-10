@@ -631,3 +631,9 @@ def test_fit_model_to_frame_pulls_the_camera_back_for_a_narrower_shape():
     v.renderer.cam.GetParallelProjection = lambda: True
     media_export.fit_model_to_frame(v, (9, 16))
     assert abs(v.renderer.cam.scale - 5.0 / (506 / 900.0)) < 1e-9        # an orthographic camera widens its scale instead
+
+
+def test_extent_rank_is_the_rank_of_the_part_that_travels_furthest():
+    rig = _Rig([True] * 5)                                      # five boxes along X: the two at the ends travel furthest, equally
+    assert rig.explode_extent_rank("outer") == 0.25             # furthest first: the later of the two ends (ranks 0 and 0.25)
+    assert rig.explode_extent_rank("inner") == 1.0              # furthest last: rank 1

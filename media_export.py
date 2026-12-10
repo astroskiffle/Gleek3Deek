@@ -87,6 +87,25 @@ def remember_pt_rate(seconds: float, spp: int, size: tuple):
         pass
 
 
+def _extent_rank(viewer, opts: dict) -> float:
+    """The stagger rank of the parts that set the exploded model's width (0 = first to move)."""
+    order = opts.get("stagger_order", "outer")
+    fn = getattr(viewer, "explode_extent_rank", None)
+    try:
+        if fn is not None:
+            return float(fn(order))
+    except Exception:
+        pass
+    return 0.0 if order == "outer" else 1.0
+
+
+def _zoom_progress(opts: dict, factors, i: int, extent_rank: float) -> float:
+    """How far the zoom-out camera has pulled back at picture i (see turntable.camera_progress)."""
+    a, b = opts.get("explode_from"), opts.get("explode_to")
+    return T.camera_progress(factors[i], float(a) if a is not None else 0.0, float(b) if b is not None else 1.0, extent_rank,
+                             float(opts.get("stagger", 0.0)), min(factors), max(factors))
+
+
 def _zoom_camera(viewer, zoom, z: float, render: bool = True):
     """Pull the camera back along its line of sight (and slide its target) by the fraction z of the way from the framing
     the person had to the framing of the fully exploded model. The turn already applied to the camera is kept."""
@@ -194,6 +213,7 @@ class AnimationPreview:
         self.active = True
         v.turntable_restore(self.base, render=False)          # one picture at the end: no in-between ones to flicker
         ranks = zoom = None
+        ext = 0.0
         if factors is not None and v.can_explode():
             style = opts.get("explode_style") or self.style
             if style and style != v._explode_style():
@@ -221,10 +241,11 @@ class AnimationPreview:
                 v.turntable_restore(self.cache[key], render=False)
             if float(opts.get("stagger", 0.0)) > 0:
                 ranks = v.explode_unit_ranks(opts.get("stagger_order", "outer"))
+                ext = _extent_rank(v, opts)
             _explode_to(v, factors[i], opts, ranks, render=False)
         v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)), render=False)
         if zoom is not None:
-            _zoom_camera(v, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)), render=False)
+            _zoom_camera(v, zoom, _zoom_progress(opts, factors, i, ext), render=False)
         v.rw.Render()
 
     def discard(self):
@@ -272,6 +293,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
     if factors is not None and not viewer.can_explode():
         raise RuntimeError("this model has one piece, so there is nothing to explode")
     ranks = None
+    ext = 0.0
     rig = False
     zoom = None
     zoom_out = bool(opts.get("zoom_out")) and factors is not None and max(factors) > min(factors)
@@ -300,6 +322,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                 viewer._ground_lock = viewer._ground_level()
             if float(opts.get("stagger", 0.0)) > 0:
                 ranks = viewer.explode_unit_ranks(opts.get("stagger_order", "outer"))
+                ext = _extent_rank(viewer, opts)
             if zoom_out:                                   # start as framed now, end framed on the model at its widest
                 zoom = _zoom_ends(viewer, state, max(factors), ratio=ratio)
             elif opts.get("fit_exploded", True):
@@ -321,7 +344,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                     rig = False
             viewer.turntable_step(step, bool(opts.get("follow_light", True)))
             if zoom is not None:
-                _zoom_camera(viewer, zoom, (factors[i] - min(factors)) / (max(factors) - min(factors)))
+                _zoom_camera(viewer, zoom, _zoom_progress(opts, factors, i, ext))
             if app is not None:
                 app.processEvents()
             if use_pt:
