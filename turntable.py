@@ -94,17 +94,26 @@ def stagger_unit_factors(f: float, start: float, end: float, ranks, stagger: flo
     return start + (end - start) * local
 
 
-def camera_progress(f: float, start: float, end: float, extent_rank: float, stagger: float, lo: float, hi: float) -> float:
-    """How far (0..1) the camera of a zoom-out has pulled back when the explode as a whole is at `f`. It follows the parts that set the
-    model's width (the ones that travel furthest, whose stagger rank is `extent_rank`), not the overall amount: with the parts set off
-    one after another those parts finish early, and a camera that kept pulling back after that made them drift back toward the middle
-    of the picture. `lo`/`hi` are the smallest and largest explode amounts of the whole animation."""
+def plain_progress(f: float, lo: float, hi: float) -> float:
+    """How far (0..1) the explode as a whole has got between its smallest and largest amount: what a zoom-out follows when all the
+    parts move together."""
     if hi - lo < 1e-9:
         return 0.0
-    u = float(f)
-    if stagger > 0 and abs(end - start) >= 1e-9:
-        u = float(stagger_unit_factors(f, start, end, [extent_rank], stagger)[0])
-    return min(1.0, max(0.0, (u - lo) / (hi - lo)))
+    return min(1.0, max(0.0, (float(f) - lo) / (hi - lo)))
+
+
+def zoom_curve(extents) -> list:
+    """How far (0..1) a zoom-out has pulled back at each picture, given how wide the exploded model is in each one (its size at that
+    moment, from the real positions of the parts). Pacing the camera by the model's real width means it stops pulling back the moment
+    the model stops growing, whichever parts set off first or travel furthest: a camera that kept on after that made parts that had
+    already arrived drift back toward the middle of the picture. Out and back (ping-pong) comes back with the model."""
+    e = np.asarray(extents, float).reshape(-1)
+    if len(e) == 0:
+        return []
+    lo, hi = float(e.min()), float(e.max())
+    if hi - lo < 1e-9 * max(1.0, abs(hi)):
+        return [0.0] * len(e)
+    return [float(v) for v in np.clip((e - lo) / (hi - lo), 0.0, 1.0)]
 
 
 def even(n: int) -> int:

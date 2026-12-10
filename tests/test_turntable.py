@@ -345,28 +345,18 @@ def test_frame_widen_is_how_much_smaller_the_kept_frame_is_than_the_viewport():
     assert T.frame_widen(0, 0, (1, 1)) == 1.0
 
 
-def test_zoom_camera_follows_the_parts_that_set_the_width_not_the_overall_amount():
-    n, s = 90, 0.33
-    f = T.explode_factors(n, 0.0, 1.0, "smooth", 0, False)
-    q = [T.camera_progress(x, 0.0, 1.0, 0.0, s, 0.0, 1.0) for x in f]       # the furthest-travelling parts go first (rank 0)
-    assert q[0] == 0.0 and q[-1] == 1.0 and all(b >= a - 1e-12 for a, b in zip(q, q[1:]))
-    done = next(i for i, v in enumerate(q) if v >= 1.0 - 1e-12)
-    assert done < n * 0.75                                                   # it stops pulling back when those parts stop, well before the end
-    assert q[len(q) // 2] > f[len(f) // 2]                                   # and runs ahead of the overall amount until then
-    # the furthest parts never drift back toward the middle of the picture: position / camera distance only grows
-    own = [T.stagger_unit_factors(x, 0.0, 1.0, [0.0], s)[0] for x in f]
-    d0, d1 = 10.0, 18.0
-    screen = [o / (d0 + (d1 - d0) * c) for o, c in zip(own, q)]
-    assert all(b >= a - 1e-12 for a, b in zip(screen, screen[1:]))
+def test_zoom_curve_is_the_models_size_scaled_between_its_smallest_and_largest():
+    assert T.zoom_curve([]) == []
+    assert T.zoom_curve([5.0, 5.0, 5.0]) == [0.0, 0.0, 0.0]                  # nothing grows: nothing to zoom
+    z = T.zoom_curve([10, 12, 16, 18, 18, 18])
+    assert z[0] == 0.0 and z[-1] == 1.0 and z == sorted(z)
+    assert z[3] == z[4] == z[5] == 1.0                                       # it stops pulling back the moment the model stops growing
+    out_back = T.zoom_curve([10, 14, 18, 14, 10])                            # out and back: the camera comes back with the model
+    assert out_back == [0.0, 0.5, 1.0, 0.5, 0.0]
 
 
-def test_zoom_camera_progress_for_the_other_orders_and_no_stagger():
+def test_plain_progress_is_the_overall_explode_amount_scaled():
     f = T.explode_factors(60, 0.0, 1.0, "linear", 0, False)
-    plain = [T.camera_progress(x, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) for x in f]
-    assert all(abs(a - b) < 1e-12 for a, b in zip(plain, f))                 # no stagger: the overall amount, as before
-    inner = [T.camera_progress(x, 0.0, 1.0, 1.0, 0.4, 0.0, 1.0) for x in f]  # the furthest go last (rank 1): the camera waits for them
-    assert inner[0] == 0.0 and inner[-1] == 1.0 and inner[10] == 0.0 and all(b >= a - 1e-12 for a, b in zip(inner, inner[1:]))
-    assert T.camera_progress(0.5, 0.0, 1.0, 0.0, 0.3, 0.5, 0.5) == 0.0       # nothing to zoom when the explode does not change
-    out_back = T.explode_factors(60, 0.0, 1.0, "smooth", 0, True)            # out and back: the camera returns with the parts
-    cp = [T.camera_progress(x, 0.0, 1.0, 0.0, 0.3, min(out_back), max(out_back)) for x in out_back]
-    assert cp[0] == 0.0 and max(cp) == 1.0 and cp[-1] < 0.2
+    assert all(abs(T.plain_progress(x, 0.0, 1.0) - x) < 1e-12 for x in f)    # all parts together: as it always was
+    assert T.plain_progress(0.5, 0.5, 0.5) == 0.0                            # the explode does not change: nothing to zoom
+    assert T.plain_progress(0.4, 0.2, 0.6) == pytest.approx(0.5)

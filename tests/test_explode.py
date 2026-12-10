@@ -4,6 +4,7 @@ import pytest
 
 import viewer as viewer_mod
 import viewer_explode as ex
+import turntable as T
 
 needs_qt = pytest.mark.skipif(viewer_mod._QtBase is object, reason="needs the real Qt")
 
@@ -633,7 +634,37 @@ def test_fit_model_to_frame_pulls_the_camera_back_for_a_narrower_shape():
     assert abs(v.renderer.cam.scale - 5.0 / (506 / 900.0)) < 1e-9        # an orthographic camera widens its scale instead
 
 
-def test_extent_rank_is_the_rank_of_the_part_that_travels_furthest():
-    rig = _Rig([True] * 5)                                      # five boxes along X: the two at the ends travel furthest, equally
-    assert rig.explode_extent_rank("outer") == 0.25             # furthest first: the later of the two ends (ranks 0 and 0.25)
-    assert rig.explode_extent_rank("inner") == 1.0              # furthest last: rank 1
+def test_explode_extents_are_the_size_of_the_box_around_the_shown_parts_at_each_moment():
+    rig = _Rig([True] * 5)                                     # five unit boxes, 4 apart along X (x from 0 to 17 together)
+    off, _u = rig._explode_full()
+    rest = rig.explode_extents(np.zeros((1, 5)))[0]
+    full = rig.explode_extents(np.ones((1, 5)))[0]
+    assert rest == pytest.approx(np.linalg.norm([17.0, 1.0, 1.0]))
+    assert full == pytest.approx(np.linalg.norm([17.0 + 2 * abs(off[0][0]), 1.0, 1.0]))
+    half = rig.explode_extents(np.full((1, 5), 0.5))[0]
+    assert rest < half < full                                  # it grows with the explode
+    only_ends = np.array([[1.0, 0.0, 0.0, 0.0, 1.0]])         # the two end boxes apart, the rest still home
+    assert rig.explode_extents(only_ends)[0] == pytest.approx(full)       # the ends alone set the size
+    with pytest.raises(ValueError):
+        rig.explode_extents(np.zeros((2, 4)))                   # one amount per unit
+
+
+def test_explode_extents_leave_out_the_hidden_parts():
+    rig = _Rig([True, True, True, False, False])
+    shown_only = rig.explode_extents(np.zeros((1, 5)))[0]
+    assert shown_only == pytest.approx(np.linalg.norm([9.0, 1.0, 1.0]))     # boxes 0..2 span x 0..9
+
+
+def test_a_staggered_zoom_out_stops_pulling_back_when_the_model_stops_growing():
+    rig = _Rig([True] * 5)
+    n, s = 90, 0.25
+    f = T.explode_factors(n, 0.0, 1.0, "smooth", 0, False)
+    ranks = rig.explode_unit_ranks("outer")
+    scales = np.array([T.stagger_unit_factors(x, 0.0, 1.0, ranks, s) for x in f])
+    ext = rig.explode_extents(scales)
+    z = T.zoom_curve(ext)
+    assert z[0] == 0.0 and z[-1] == 1.0 and all(b >= a - 1e-12 for a, b in zip(z, z[1:]))
+    done = next(i for i, v in enumerate(z) if v >= 1.0 - 1e-9)
+    assert n * 0.5 < done < n * 0.8                            # the furthest boxes arrive well before the last one starts to finish
+    assert all(v >= 1.0 - 1e-9 for v in z[done:])              # and the camera holds still from then on
+    assert f[-1] > f[done] + 0.05                              # while the overall amount (the old pacing) was still rising
