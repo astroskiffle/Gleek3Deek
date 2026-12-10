@@ -1,7 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller recipe for Gleek3Deek.
-#   Single .exe (default):   pyinstaller --noconfirm --clean gleek3deek.spec
-#   Folder build (faster start-up):  set GLEEK_ONEDIR=1 first
+#   build_exe.bat makes the folder build (dist\Gleek3Deek\, starts at once); build_exe.bat onefile makes a single .exe.
+#   Run by hand:  pyinstaller --noconfirm --clean gleek3deek.spec         -> single .exe
+#                 set GLEEK_ONEDIR=1 first for the folder build
 import os
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 

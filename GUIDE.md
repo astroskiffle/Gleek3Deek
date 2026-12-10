@@ -759,7 +759,7 @@ To connect an assistant that reads a config file (Claude's desktop app, for exam
 ```
 
 - **Use `Gleek3Deekc.exe`, not `Gleek3Deek.exe`.** The windowed program has no standard input or output, which the server talks through, so it cannot run there: it leaves a note in `gleek3deek_mcp_error.txt` in the temp folder and stops. The server starts its renders through the console exe beside it for the same reason.
-- **A folder build starts faster.** The single-file .exe unpacks itself every time it starts, and the server starts the program again for each call, so each call pays that cost. A folder build (`set GLEEK_ONEDIR=1` before `build_exe.bat`) does not.
+- **The folder build is the one to use.** `build_exe.bat` makes it by default (`dist\Gleek3Deek\`). A single-file .exe (`build_exe.bat onefile`) unpacks about 450 MB into the temp folder every time it starts, and the server starts the program again for each call, so each call would pay that cost. Measured on one PC, `Gleek3Deekc.exe --version` took about 3.3 seconds as a single file and about 0.13 seconds as a folder (0.77 the very first time, while Windows looked at the files once). Point the server entry at `dist\Gleek3Deek\Gleek3Deekc.exe`.
 - **If it will not start,** the message says whether `mcp` is missing (run the installer) or is installed but cannot load, and then gives the reason: usually a different Python version from the .exe's, or a package that clashes with one inside the .exe. Delete the `extras` folder and run the installer again.
 - **The packaged build leaves `mcp` out on purpose** (even if it is installed where you build), so a half-bundled copy cannot get in the way of the one the installer adds.
 
@@ -793,7 +793,7 @@ Any file whose thumbnail can't be generated keeps the generic cube icon. Thumbna
 
 ## Building the Windows .exe
 
-**On your own PC:** double-click `build_exe.bat` (or run `build_exe.bat onedir` for a folder build that starts faster). The result is `dist\Gleek3Deek.exe`. It needs Python 3.10–3.12 and an internet connection for the first build.
+**On your own PC:** double-click `build_exe.bat`. The result is a folder, `dist\Gleek3Deek\`, with `Gleek3Deek.exe` and `Gleek3Deekc.exe` in it (keep the whole folder together; zip the folder to share it). It starts at once. `build_exe.bat onefile` makes a single `dist\Gleek3Deek.exe` instead, which unpacks itself to a temporary folder on every start (about 3 seconds on the PC it was measured on). The build deletes everything in `dist` first, so copy out anything you want to keep; it keeps the ray tracer and MCP add-ons (`extras`) and the library file for the same kind of build. It needs Python 3.10–3.12 and an internet connection for the first build. The GitHub workflow below still builds the single file.
 
 **Automatically on GitHub:** the workflow in `.github/workflows/build-windows.yml` builds the exe on a Windows runner. Publish a release by pushing a version tag:
 

@@ -30,7 +30,7 @@ echo GLEEK_NO_CONSOLE_EXE=1, or copy Gleek3Deekc.exe here.
 :checked
 echo.
 echo Done. Point your assistant at Gleek3Deekc.exe ^(the console program, not Gleek3Deek.exe^). In the guide, see
-echo "AI assistant access" for the settings entry. A folder build ^(GLEEK_ONEDIR=1^) starts faster than the single-file exe.
+echo "AI assistant access" for the settings entry. The folder build ^(the default of build_exe.bat^) starts faster than the single-file exe.
 goto end
 
 :findorg

@@ -28,9 +28,10 @@ pause
 exit /b 1
 :lockcheck_done
 
-rem Usage:  build_exe.bat          -> dist\Gleek3Deek.exe  (single file)
-rem         build_exe.bat onedir   -> dist\Gleek3Deek\     (folder, starts faster)
-if /i "%1"=="onedir" set "GLEEK_ONEDIR=1"
+rem Usage:  build_exe.bat          -> dist\Gleek3Deek\     (a folder: starts at once; the default)
+rem         build_exe.bat onefile  -> dist\Gleek3Deek.exe  (one file: unpacks itself on every start, about 3 seconds)
+set "GLEEK_ONEDIR=1"
+if /i "%1"=="onefile" set "GLEEK_ONEDIR="
 
 set "PY="
 where py >nul 2>nul && set "PY=py -3"

@@ -146,3 +146,13 @@ def test_the_build_script_stops_early_when_the_program_in_dist_is_running():
     assert bat.index(":lockcheck_done") < bat.index("rem Usage:")           # before any work is done
     assert bat.index("Get-Process") < bat.index("python -m pip install")    # and before the slow part
     assert bat.count("goto :lockcheck_done") == 2
+
+
+def test_the_build_script_makes_the_folder_build_unless_asked_for_one_file():
+    import os
+    bat = open(os.path.join(os.path.dirname(__file__), "..", "build_exe.bat"), "rb").read()
+    text = bat.decode("utf-8")
+    assert b"\n" not in bat.replace(b"\r\n", b"")                                   # Windows line ends throughout
+    assert 'set "GLEEK_ONEDIR=1"' in text and 'if /i "%1"=="onefile" set "GLEEK_ONEDIR="' in text
+    assert text.index('set "GLEEK_ONEDIR=1"') < text.index('if /i "%1"=="onefile"') < text.index('set "OUTD=dist"')   # decided before it is used
+    assert 'if /i "%1"=="onedir"' not in text                                       # the old opt-in is gone
