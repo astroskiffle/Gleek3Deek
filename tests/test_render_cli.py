@@ -253,3 +253,17 @@ def test_white_backdrop_does_not_override_what_was_asked_for():
     assert look["bg_color"] == _look("--background", "#102030")["bg_color"] and "bg_index" not in look
     assert _look("--white-backdrop", "--skybox")["skybox"] is True
     assert _look("--white-backdrop", "--background", "transparent")["transparent"] is True
+
+
+def test_ground_material_options_are_checked_and_turn_the_floor_on():
+    look = _look("--ground-material", "Glossy-White", "--ground-roughness", "0.2", "--ground-colour", "#102030")
+    assert look["ground"]["material"] == "glossy_white" and look["ground"]["rough"] == 0.2
+    assert look["ground"]["color"] == pytest.approx([0x10 / 255, 0x20 / 255, 0x30 / 255]) and look["floor"] is True
+    assert _look("--ground-material", "mirror", "--no-floor")["floor"] is False                 # an explicit --no-floor wins
+    assert "ground" not in _look("--floor")
+    mirror_on_white = _look("--white-backdrop", "--ground-material", "mirror")
+    assert mirror_on_white["floor"] is True and mirror_on_white["skybox"] is False              # a mirror floor on the white backdrop
+    for bad in (("--ground-material", "wood"), ("--ground-reflectivity", "2"), ("--ground-roughness", "-0.1"),
+                ("--ground-colour", "red")):
+        with pytest.raises(ValueError):
+            _look(*bad)

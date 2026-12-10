@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel
 
 from formats import _mapper_data, uv_v_down
+import ground_material
 import pt_core
 from viewer_helpers import PT_FLOOR_DROP
 from pt_core import PtMesh, ProgressiveImage
@@ -432,7 +433,7 @@ class PathTraceMixin:
 
     def _pt_signature(self):
         """What the parts of the scene depend on (the parts, the cut, the floor); a change rebuilds the scene."""
-        keys = ("enabled", "skybox", "floor", "floor_size")
+        keys = ("enabled", "skybox", "floor", "floor_size", "floor_material", "floor_rough", "floor_reflect", "floor_color")
         sig = [self.up_axis, tuple(str(self.env.get(k)) for k in keys), round(float(getattr(self, "floor_offset", 0.0)), 6),
                (bool(getattr(self, "section_on", False)), int(getattr(self, "section_axis", 0)),
                 round(float(getattr(self, "section_pos", 0.5)), 4), bool(getattr(self, "section_flip", False))),
@@ -708,7 +709,7 @@ class PathTraceMixin:
             except Exception:
                 r_model = 0.0
             radius = max(3.0 * half, 8.0 * r_model)                                 # well past the picture, then a soft rim
-            return pt_core.floor_disc(c, np.cross(e1, e2), e1, radius, tuple(self._floor_color()), rough=1.0)
+            return pt_core.floor_disc(c, np.cross(e1, e2), e1, radius, tuple(self._floor_color()), **ground_material.pt_params(self.env))
         except Exception:
             return None
 

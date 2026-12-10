@@ -541,7 +541,8 @@ def fade_alpha(n: int = 1024, inner: float = 0.3) -> np.ndarray:
     return _FADE_CACHE[key]
 
 
-def floor_disc(center, normal, u_axis, radius: float, rgb, rough: float = 1.0) -> PtMesh:
+def floor_disc(center, normal, u_axis, radius: float, rgb, rough: float = 1.0, metal: float = 0.0, specular: float = 1.0,
+               coat: float = 0.0, coat_rough: float = 0.1) -> PtMesh:
     """The ground for the path-traced view: a big sheet through `center` (perpendicular to `normal`) that is cut out to a
     round disc of `radius` with a soft rim. Light, shadows and reflections all see the same fade."""
     c = np.asarray(center, np.float64)
@@ -554,8 +555,8 @@ def floor_disc(center, normal, u_axis, radius: float, rgb, rough: float = 1.0) -
     R = float(radius)
     verts = np.array([c - u * R - v * R, c + u * R - v * R, c - u * R + v * R, c + u * R + v * R], np.float32)
     uv = np.array([[0, 0], [1, 0], [0, 1], [1, 1]], np.float32)
-    return PtMesh("ground", verts, np.array([[0, 1, 3], [0, 3, 2]]), uv=uv, base_rgb=tuple(rgb), rough=rough, metal=0.0,
-                  two_sided=True, alpha_tex=fade_alpha())
+    return PtMesh("ground", verts, np.array([[0, 1, 3], [0, 3, 2]]), uv=uv, base_rgb=tuple(rgb), rough=rough, metal=metal,
+                  specular=specular, coat=coat, coat_rough=coat_rough, two_sided=True, alpha_tex=fade_alpha())
 
 
 def is_closed(verts: np.ndarray, faces: np.ndarray) -> bool:

@@ -23,6 +23,7 @@ except Exception:  # pragma: no cover
     vtkHDRReader = None
 from matcap import _vec3
 import theme
+import ground_material
 
 
 # ---------------------------------------------------------------------------
@@ -38,6 +39,7 @@ ENV_DEFAULTS = {
     "exposure": 0.0, "tonemap": "none", "sky_blur": 0.0, "gradient_bg": False,
     "fake_ao": False, "ao_strength": 0.6, "pano_light": 0.0, "pbr": False,
     "floor": False, "floor_size": 1.0,
+    "floor_material": "matte", "floor_rough": 1.0, "floor_reflect": 0.0, "floor_color": None,       # see ground_material.py
 }
 
 
@@ -79,6 +81,8 @@ ENV_SLIDERS = [
     ("shadow_opacity", "Shadow opacity", 0.0, 1.0, 0.01, 2),
     ("shadow_size", "Shadow size", 0.5, 2.0, 0.05, 2),
     ("floor_size", "Floor size", 0.25, 3.0, 0.05, 2),
+    ("floor_rough", "Ground roughness", 0.0, 1.0, 0.01, 2),
+    ("floor_reflect", "Ground reflectivity", 0.0, 1.0, 0.01, 2),
     ("exposure", "Exposure (stops)", -3.0, 3.0, 0.1, 1),
     ("sky_blur", "Sky blur", 0.0, 1.0, 0.01, 2),
     ("ao_strength", "Fake AO strength", 0.0, 1.0, 0.01, 2),
@@ -149,10 +153,11 @@ def clean_env(raw) -> dict:
                     e[key] = [min(1.0, max(0.0, float(x))) for x in v]
                 except (TypeError, ValueError):
                     pass
+        ground_material.clean_into(e, raw)
     return e
 
 
-PRESET_ENV_KEYS = [k for k, _l in ENV_FLAGS if k != "enabled"] + ["tonemap"] + \
+PRESET_ENV_KEYS = [k for k, _l in ENV_FLAGS if k != "enabled"] + ["tonemap", "floor_material", "floor_color"] + \
                   [k for k, _l in ENV_COLORS] + [k for k, _l, *_rest in ENV_SLIDERS]
 
 
@@ -722,6 +727,7 @@ class EnvironmentPanel(QWidget):
         self.env = copy.deepcopy(env)
         self._checks: dict = {}
         self._sliders: dict = {}
+        self._ground_tips: dict = {}              # each ground control's own tooltip, put back when the floor is ticked
         self._labels: dict = {}
         self._row_labels: dict = {}
         self._color_btns: dict = {}
@@ -802,6 +808,8 @@ class EnvironmentPanel(QWidget):
             holder.addWidget(s, 1)
             holder.addWidget(lab)
             row_label = QLabel(label)
+            if key == "floor_rough":
+                self._add_ground_rows(form)
             form.addRow(row_label, holder)
             self._row_labels[key] = row_label
             self._sliders[key] = (s, step, dec)
@@ -843,6 +851,77 @@ class EnvironmentPanel(QWidget):
         self.floor_off.setValue(float(value))
         self.floor_off.blockSignals(False)
 
+    def _add_ground_rows(self, form):
+        """The ground material pulldown and the ground colour, above the roughness and reflectivity sliders."""
+        self.ground_box = QComboBox()
+        self.ground_box.addItems([v[0] for v in ground_material.GROUND_MATERIALS.values()] + ["Custom"])
+        self.ground_box.setToolTip("The ground floor's material. Reflections show in the path-traced view (Look > Path-traced view); "
+                                   "the normal view shows the colour only. Changing the colour, roughness or reflectivity makes it Custom.")
+        self.ground_box.currentIndexChanged.connect(self._ground_chosen)
+        self._ground_label = QLabel("Ground material")
+        form.addRow(self._ground_label, self.ground_box)
+        self.ground_color_btn = QPushButton("")
+        self.ground_color_btn.setToolTip("The floor's colour. Automatic follows the panorama's own floor colour.")
+        self.ground_color_btn.clicked.connect(self._ground_pick_color)
+        self.ground_auto_btn = QPushButton("Auto")
+        self.ground_auto_btn.setFixedWidth(48)
+        self.ground_auto_btn.setToolTip("Back to the colour of the panorama's floor")
+        self.ground_auto_btn.clicked.connect(self._ground_auto_color)
+        row = QHBoxLayout()
+        row.addWidget(self.ground_color_btn, 1)
+        row.addWidget(self.ground_auto_btn)
+        self._ground_color_label = QLabel("Ground colour")
+        form.addRow(self._ground_color_label, row)
+
+    def _sync_ground_widgets(self):
+        """Show the settings' ground material, colour and sliders without sending anything back."""
+        key = self.env.get("floor_material") if self.env.get("floor_material") in ground_material.GROUND_MATERIALS else None
+        idx = list(ground_material.GROUND_MATERIALS).index(key) if key else len(ground_material.GROUND_MATERIALS)
+        self.ground_box.blockSignals(True)
+        self.ground_box.setCurrentIndex(idx)
+        self.ground_box.blockSignals(False)
+        for k in ("floor_rough", "floor_reflect"):
+            self._set_slider(k, float(self.env.get(k, 0.0)))
+        c = ground_material.color_override(self.env)
+        if c is None:
+            self.ground_color_btn.setText("Automatic (from the panorama)")
+            self.ground_color_btn.setStyleSheet("")
+        else:
+            lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+            self.ground_color_btn.setText("")
+            self.ground_color_btn.setStyleSheet(
+                f"background:rgb({int(c[0] * 255)},{int(c[1] * 255)},{int(c[2] * 255)});"
+                f"color:{'#101418' if lum > 0.55 else '#f2f5f8'};border:1px solid #3a4656;")
+
+    def _ground_changed_by_hand(self):
+        """A colour or slider was changed: the material is the preset that matches, else Custom."""
+        self.env["floor_material"] = ground_material.preset_for(self.env)
+        self._sync_ground_widgets()
+        self._touched()
+
+    def _ground_chosen(self, index: int):
+        keys = ground_material.keys()
+        if index < len(keys):
+            ground_material.apply_material(self.env, keys[index])
+        else:
+            self.env["floor_material"] = ground_material.GROUND_CUSTOM
+        self._sync_ground_widgets()
+        self._touched()
+
+    def _ground_pick_color(self):
+        c0 = ground_material.color_override(self.env) or self._ground_auto_guess()
+        c = QColorDialog.getColor(QColor.fromRgbF(c0[0], c0[1], c0[2]), self, "Ground colour")
+        if c.isValid():
+            self.env["floor_color"] = [c.redF(), c.greenF(), c.blueF()]
+            self._ground_changed_by_hand()
+
+    def _ground_auto_guess(self) -> list:
+        return [float(x) for x in self.env.get("ground", [0.4, 0.4, 0.4])]
+
+    def _ground_auto_color(self):
+        self.env["floor_color"] = None
+        self._ground_changed_by_hand()
+
     def set_env(self, env: dict, pano_path=None):
         self.env = copy.deepcopy(env)
         for key, cb in self._checks.items():
@@ -851,6 +930,7 @@ class EnvironmentPanel(QWidget):
             cb.blockSignals(False)
         for key in self._sliders:
             self._set_slider(key, self.env[key])
+        self._sync_ground_widgets()
         self.mode_box.blockSignals(True)
         self.mode_box.setCurrentIndex([k for k, _l in SURFACE_MODES].index(surface_mode(self.env)))
         self.mode_box.blockSignals(False)
@@ -939,9 +1019,13 @@ class EnvironmentPanel(QWidget):
         for w in (self.floor_off, self._floor_off_label):
             w.setEnabled(fl)
             w.setToolTip(self._floor_off_tip if fl else "Needs Ground floor ticked")
-        for w in (self._sliders["floor_size"][0], self._labels["floor_size"], self._row_labels["floor_size"]):
+        for w in (self._sliders["floor_size"][0], self._labels["floor_size"], self._row_labels["floor_size"],
+                  self._sliders["floor_rough"][0], self._labels["floor_rough"], self._row_labels["floor_rough"],
+                  self._sliders["floor_reflect"][0], self._labels["floor_reflect"], self._row_labels["floor_reflect"],
+                  self.ground_box, self._ground_label, self.ground_color_btn, self.ground_auto_btn, self._ground_color_label):
+            self._ground_tips.setdefault(w, w.toolTip())
             w.setEnabled(fl)
-            w.setToolTip("" if fl else "Needs Ground floor ticked")
+            w.setToolTip(self._ground_tips[w] if fl else "Needs Ground floor ticked")
         for key, on, tip in (
                 ("pano_light", self._has_pano and lit,
                  "Needs a loaded panorama (Load panorama…)" if lit else "Needs Surface lighting (Standard or PBR)"),
@@ -959,6 +1043,9 @@ class EnvironmentPanel(QWidget):
             self._set_slider("sun_az", az)
         self.env[key] = value
         self._labels[key].setText(f"{value:.{dec}f}")
+        if key in ("floor_rough", "floor_reflect"):
+            self._ground_changed_by_hand()
+            return
         self._touched()
 
     def pick_color(self, key: str, label: str):

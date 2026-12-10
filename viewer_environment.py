@@ -11,6 +11,7 @@ from environment import (blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN
     env_shader_code, EnvironmentPanel, floor_texture_array, frame_to_world, numpy_to_vtk_image, pano_available,
     pano_frame_matrix, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama, SKY_TEX_W,
     sun_dir_frame)
+import ground_material
 from viewer_helpers import BLOB_DROP, FLOOR_DROP
 from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, takes_reflection_map
 from pathlib import Path
@@ -320,6 +321,9 @@ class EnvironmentMixin:
             self._floor_added = False
 
     def _floor_color(self):
+        own = ground_material.color_override(self.env)          # the ground material's colour, when it has one
+        if own is not None:
+            return own
         info = (self._pano or {}).get("info") or {}
         c = info.get("floor") if self._pano is not None else None
         return [float(x) for x in (c if c is not None else self.env["ground"])]
@@ -395,7 +399,8 @@ class EnvironmentMixin:
         if ov is None:
             return
         self._preset_idx = list(ENV_BUILTIN_PRESETS).index(name)
-        keep = {k: self.env.get(k, ENV_DEFAULTS[k]) for k in ("fake_ao", "ao_strength")}
+        keep = {k: self.env.get(k, ENV_DEFAULTS[k])
+                for k in ("fake_ao", "ao_strength", "floor_material", "floor_rough", "floor_reflect", "floor_color")}
         self.apply_environment_preset(clean_env({**ENV_DEFAULTS, **keep, **ov, "path": ""}), "", name)
         if ov.get("pano_proc"):                     # every preset has a panorama drawn in code (procedural_pano.py)
             self.load_panorama(PROC_PREFIX + name)  # fits the lighting to it
@@ -588,6 +593,23 @@ class EnvironmentMixin:
         self._env_view_locked = False
         self.fit_to_panorama(announce=False)
         self.message.emit(f"Panorama loaded: {Path(path).name} (lighting fitted to it)")
+
+    def set_ground_material(self, material=None, rough=None, reflect=None, color=None):
+        """The ground floor's material (render command, AI tools): a preset name (see ground_material.py), then any of roughness,
+        reflectivity (0..1) and colour (r, g, b) on top of it. Raises ValueError for an unknown preset."""
+        if material is not None:
+            ground_material.apply_material(self.env, ground_material.resolve(material))
+        if rough is not None:
+            self.env["floor_rough"] = min(1.0, max(0.0, float(rough)))
+        if reflect is not None:
+            self.env["floor_reflect"] = min(1.0, max(0.0, float(reflect)))
+        if color is not None:
+            self.env["floor_color"] = ground_material.clean_color(color)
+        self.env["floor_material"] = ground_material.preset_for(self.env)
+        self._save_env()
+        if self._env_panel is not None:
+            self._env_panel.set_env(self.env, self._pano_path)
+        self._env_refresh()
 
     def fit_to_panorama(self, announce: bool = True):
         if self._pano is None:

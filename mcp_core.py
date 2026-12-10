@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import ground_material
 import part_select
 
 VIEWS = ("front", "back", "left", "right", "top", "bottom", "iso")
@@ -208,6 +209,15 @@ def look_args(cfg: Config, p: dict) -> list:
             a += ["--" + name if g(name) else "--no-" + name]
     if g("white_backdrop"):
         a += ["--white-backdrop"]
+    if g("ground_material"):
+        a += ["--ground-material", _choice("ground_material", str(g("ground_material")).lower().replace("_", "-"), ground_material.names())]
+    for name in ("ground_roughness", "ground_reflectivity"):
+        if g(name) is not None:
+            a += ["--" + name.replace("_", "-"), str(_num(name, g(name), 0, 1))]
+    if g("ground_colour"):
+        if not COLOUR_RE.match(str(g("ground_colour"))):
+            raise ToolError("ground_colour must be #rrggbb")
+        a += ["--ground-colour", str(g("ground_colour"))]
     if g("exposure") is not None:
         a += ["--exposure", str(_num("exposure", g("exposure"), -3, 3))]
     if g("background"):

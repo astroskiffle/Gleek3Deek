@@ -35,6 +35,7 @@ View = Literal["front", "back", "left", "right", "top", "bottom", "iso"]
 Env = Literal["Studio Soft", "Overcast", "Midday Sun", "Golden Hour", "Blue Hour", "Dramatic Rim", "Neutral Grey", "Photo Studio"]
 PartSel = Annotated[str | list[int | str] | None, "Parts as numbers (from 1, as in gleek_inspect), ranges like 3-5, or names: a string such as 1,15-17,\"Bezel Frame\" or a list"]
 Mat = Literal["auto", "none", "aluminium", "abs", "powder", "enamel"]
+Ground = Literal["matte", "satin", "glossy-white", "polished-black", "mirror"]
 
 INSTRUCTIONS = (
     "Gleek3Deek is a 3D model viewer. Use these tools to look at models on this computer: gleek_list_models finds files, gleek_inspect "
@@ -153,6 +154,8 @@ def build_server(cfg: core.Config):
         background: Annotated[str | None, "#rrggbb, or dark-gradient, mid-grey, light-grey, white, black, transparent"] = None,
         floor: bool | None = None, grid: bool | None = None, axes: bool | None = None, shadow: bool | None = None,
         white_backdrop: bool = False,
+        ground_material: Ground | None = None, ground_roughness: float | None = None, ground_reflectivity: float | None = None,
+        ground_colour: Annotated[str | None, "#rrggbb; default: the panorama's floor colour"] = None,
         section_axis: Literal["x", "y", "z"] | None = None, section_pos: float = 0.5, section_flip: bool = False,
         explode: float | None = None, explode_style: Literal["radial", "x", "y", "z"] | None = None,
         show_parts: PartSel = None, hide_parts: PartSel = None, explode_visible_only: bool = False,
@@ -161,7 +164,7 @@ def build_server(cfg: core.Config):
         raytrace: bool = False, samples: int | None = None, denoise: bool = True,
     ) -> list:
         """Render a still of a model. kind: screenshot, maps (depth/normal/canny/lines/parts) or a reference sheet. Options mirror the
-        render command: camera (view, fov, azimuth, elevation, zoom), look (env, background, floor..., white_backdrop for a plain white background with no sky or floor), cut and explode, the default
+        render command: camera (view, fov, azimuth, elevation, zoom), look (env, background, floor..., white_backdrop for a plain white background with no sky or floor; ground_material matte, satin, glossy-white, polished-black or mirror, with ground_roughness, ground_reflectivity and ground_colour: the floor's reflections show with raytrace), cut and explode, the default
         material for parts with none, which parts to show (show_parts / hide_parts: numbers from gleek_inspect, ranges or names; explode_visible_only works an explode out from the shown parts), and path tracing (raytrace, samples). Returns the output file paths and the pictures."""
         p = _params(dict(locals()))
         model = core.check_readable(cfg, path)
@@ -192,6 +195,8 @@ def build_server(cfg: core.Config):
         background: str | None = None,
         floor: bool | None = None, grid: bool | None = None, axes: bool | None = None, shadow: bool | None = None,
         white_backdrop: bool = False,
+        ground_material: Ground | None = None, ground_roughness: float | None = None, ground_reflectivity: float | None = None,
+        ground_colour: str | None = None,
         show_parts: PartSel = None, hide_parts: PartSel = None, explode_visible_only: bool = False,
         default_material: Mat | None = None, default_material_colour: str | None = None,
         raytrace: bool = False, samples: int | None = None, denoise: bool = True,

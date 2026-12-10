@@ -25,6 +25,11 @@ def add_look_arguments(p: argparse.ArgumentParser):
                    "or 'transparent' (PNG output only)")
     g.add_argument("--white-backdrop", action="store_true", help="a plain white background with no sky and no floor (the same as --no-skybox --no-floor "
                    "--background white); anything you give for those yourself still wins")
+    g.add_argument("--ground-material", metavar="NAME", help="the ground floor's material: matte, satin, glossy-white, polished-black or mirror "
+                   "(turns the floor on unless --no-floor). Reflections show with --raytrace; the normal view shows the colour only")
+    g.add_argument("--ground-roughness", type=float, metavar="0-1", help="the ground's roughness on top of --ground-material (0 sharp, 1 matte)")
+    g.add_argument("--ground-reflectivity", type=float, metavar="0-1", help="the ground's reflectivity on top of --ground-material (0 none, 1 mirror)")
+    g.add_argument("--ground-colour", "--ground-color", dest="ground_colour", metavar="COLOR", help="the ground's colour (#rrggbb), instead of the panorama's floor colour")
     g.add_argument("--axes", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the axes gizmo")
     g.add_argument("--grid", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the ground grid")
     g.add_argument("--floor", action=argparse.BooleanOptionalAction, default=None, help="show (or hide) the ground floor (turns the lighting on)")
@@ -83,6 +88,22 @@ def parse_look(args) -> dict:
     from viewer_helpers import BACKGROUNDS
     from matcap import MATCAPS
     look = {}
+    ground = {}
+    if getattr(args, "ground_material", None):
+        import ground_material
+        ground["material"] = ground_material.resolve(args.ground_material)
+    for flag, key in (("ground_roughness", "rough"), ("ground_reflectivity", "reflect")):
+        val = getattr(args, flag, None)
+        if val is not None:
+            if not (0.0 <= val <= 1.0):
+                raise ValueError(f"--{flag.replace('_', '-')} must be between 0 and 1")
+            ground[key] = float(val)
+    if getattr(args, "ground_colour", None):
+        ground["color"] = list(parse_color(args.ground_colour))
+    if ground:
+        look["ground"] = ground
+        if args.floor is None:                                 # a ground material is for a floor that shows
+            args.floor = True
     if getattr(args, "white_backdrop", False):                 # only fills in what was not asked for: an explicit option wins
         if args.skybox is None:
             args.skybox = False
@@ -201,7 +222,7 @@ def parse_look(args) -> dict:
 
 
 def uses_environment(look: dict) -> bool:
-    return any(k in look for k in ("env_preset", "env_file", "hdri", "exposure", "skybox", "floor", "shadow"))
+    return any(k in look for k in ("env_preset", "env_file", "hdri", "exposure", "skybox", "floor", "shadow", "ground"))
 
 
 def apply_look(v, look: dict):
@@ -231,6 +252,9 @@ def apply_look(v, look: dict):
                 v.env[key] = bool(look[key])
         if "exposure" in look:
             v.env["exposure"] = look["exposure"]
+        if "ground" in look:
+            g = look["ground"]
+            v.set_ground_material(g.get("material"), g.get("rough"), g.get("reflect"), g.get("color"))
         v._sync_env_action()
         v._save_env()
         v._env_refresh()
