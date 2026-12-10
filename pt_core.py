@@ -216,7 +216,7 @@ def tint_texture(arr, rgb):
     """A colour picture multiplied by the part's colour, as the shaded view does (a glTF base colour factor tints its map: a
     glass pane of factor 0.013 over a white soot map is nearly black, a flame of (1, .24, 0) over white is orange). The
     product is taken in linear light, like the plain colour case. White (or no colour) returns the picture unchanged."""
-    if arr is None or rgb is None:
+    if arr is None or rgb is None or os.environ.get("GLEEK_PT_NO_TINT"):      # a test switch: does a look come from the tint?
         return arr
     c = np.asarray(rgb, np.float32)[:3]
     if c.shape != (3,) or float(np.min(c)) >= 0.999:
@@ -233,6 +233,8 @@ def glow_both_sides(m: PtMesh) -> PtMesh:
     positions, reversed winding, flipped normals): a card moves, explodes and is selected as one part, since it stays in the
     part's own mesh. Meshes that don't glow, or are solid, are returned unchanged."""
     glows = m.emissive_tex is not None or bool(m.emissive_rgb)
+    if os.environ.get("GLEEK_PT_NO_GLOWBOTH"):                                # a test switch: does a look come from the doubled sheet?
+        return m
     if not glows or not (m.two_sided or m.alpha_tex is not None) or m.glass or len(m.faces) == 0:
         return m
     n = len(m.verts)
