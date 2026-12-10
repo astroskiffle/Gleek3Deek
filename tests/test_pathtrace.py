@@ -2158,7 +2158,9 @@ def test_a_double_sided_glowing_card_gets_a_back_face_that_glows_the_other_way()
     assert len(m.verts) == 8 and len(m.faces) == 4 and len(m.normals) == 8 and len(m.uv) == 8
     assert np.allclose(m.normals[:4, 2], 1) and np.allclose(m.normals[4:, 2], -1)       # the copy faces the other way
     assert np.array_equal(m.faces[2], m.faces[0][::-1] + 4)                             # reversed winding on the copy
-    assert np.allclose(m.verts[:4], m.verts[4:])                                        # same place: it moves with the part
+    assert np.all(m.verts[:4, 2] > 0) and np.all(m.verts[4:, 2] < 0)                    # each copy sits a hair toward the side it faces
+    assert float(m.verts[0, 2]) < 0.01                                                  # ... a hair: well under 1% of the card
+    assert np.allclose(m.verts[:4, :2], m.verts[4:, :2])                                # and in the same place across
 
 
 def test_only_double_sided_glows_are_doubled():

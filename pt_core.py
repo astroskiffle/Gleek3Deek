@@ -237,7 +237,23 @@ def glow_both_sides(m: PtMesh) -> PtMesh:
         return m
     n = len(m.verts)
     faces = np.concatenate([np.asarray(m.faces), np.asarray(m.faces)[:, ::-1] + n])
-    verts = np.concatenate([m.verts, m.verts])
+    v0 = np.asarray(m.verts, np.float64)
+    if m.normals is not None:
+        nn = np.asarray(m.normals, np.float64)
+    else:                                                                   # no normals: average the faces' own
+        f0 = np.asarray(m.faces)
+        fn = np.cross(v0[f0[:, 1]] - v0[f0[:, 0]], v0[f0[:, 2]] - v0[f0[:, 0]])
+        nn = np.zeros_like(v0)
+        for k in range(3):
+            np.add.at(nn, f0[:, k], fn)
+    ln = np.linalg.norm(nn, axis=1)[:, None]
+    nn = np.where(ln > 1e-12, nn / np.maximum(ln, 1e-12), 0.0)
+    # The two sheets must not lie exactly on each other: a ray that meets the one facing away first would then have to get
+    # through the see-through map to reach the one that glows at it, and the glow would be mostly lost from that side. So
+    # each copy moves a hair toward the side it faces (a few thousandths of the part's size), and a viewer meets the copy
+    # that faces them first.
+    eps = 0.004 * float(np.linalg.norm(v0.max(axis=0) - v0.min(axis=0)))
+    verts = np.concatenate([v0 + nn * eps, v0 - nn * eps]).astype(np.asarray(m.verts).dtype, copy=False)
     normals = None if m.normals is None else np.concatenate([m.normals, -np.asarray(m.normals)])
     uv = None if m.uv is None else np.concatenate([m.uv, m.uv])
     vcol = None if m.vcol is None else np.concatenate([m.vcol, m.vcol])
