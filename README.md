@@ -96,7 +96,7 @@ The complete list is under [Controls](GUIDE.md#controls).
 
 ## Documentation
 
-New here? Read the **[quick start](QUICKSTART.md)** (about five minutes). The **[user guide](GUIDE.md)** covers everything in detail: the library, every panel and tool, the command-line mode, supported formats, building the exe and troubleshooting.
+New here? Read the **[quick start](QUICKSTART.md)** (about five minutes). The **[user guide](GUIDE.md)** covers everything in detail: the library, every panel and tool, the command-line mode, supported formats, building the exe and troubleshooting. What changed in each version is in the [release notes](docs/release-notes/); the notes for the version being prepared sit at the top level.
 
 ## Contributing
 
