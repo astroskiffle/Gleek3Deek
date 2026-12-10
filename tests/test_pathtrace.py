@@ -2212,3 +2212,13 @@ def test_metal_and_roughness_factors_multiply_their_maps_like_the_shaded_view():
     pt_core.bsdf_dict(_card(orm_tex=orm), tex)                        # no factors given: the map as it is
     assert int(seen["rough"].max()) == 230
     assert pt_core.scale_map(orm[..., 1], 1.0) is not None and int(pt_core.scale_map(orm[..., 1], 2.0).max()) == 255
+
+
+def test_the_part_builder_really_passes_roughness_and_metal_to_the_mesh():
+    """A comment once swallowed `rough=..., metal=...` on a shared line, and every part rendered at the defaults (matte, no
+    metal) in the path tracer. The Qt-free test reads the source: both must be live code, on a line with no comment before them."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "viewer_pathtrace.py"), encoding="utf-8").read()
+    for key in ("rough=float(pbr[1])", "metal=float(pbr[0])"):
+        lines = [ln for ln in src.splitlines() if key in ln]
+        assert len(lines) == 1, key
+        assert "#" not in lines[0].split(key)[0], f"{key} is inside a comment"
