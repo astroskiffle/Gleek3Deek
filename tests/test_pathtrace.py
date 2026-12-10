@@ -2171,3 +2171,27 @@ def test_only_double_sided_glows_are_doubled():
     assert pt_core.glow_both_sides(plain_sheet) is plain_sheet
     flat = pt_core.glow_both_sides(_card(emissive_rgb=(1.0, 0.5, 0.0), two_sided=True))
     assert len(flat.faces) == 4
+
+
+def test_closed_glass_takes_its_roughness_from_the_map_not_only_the_factor():
+    orm = np.zeros((2, 2, 3), np.uint8)
+    orm[..., 1] = [[0, 128], [255, 90]]                                   # smooth, half, fully rough, moderately rough
+    a = pt_core.glass_alpha_map(orm, 1.0)
+    assert a.shape == (2, 2) and a.dtype == np.uint8
+    assert a[0, 0] == round(0.02 * 255)                                   # a smooth texel stays glass-smooth, not frosted
+    assert a[1, 0] == round(0.3 * 255)                                    # a rough texel is capped as the scalar case is
+    assert a[0, 1] > a[1, 1] > a[0, 0]
+    assert int(pt_core.glass_alpha_map(orm, 0.5).max()) < int(a.max())    # the factor scales the map
+
+
+def test_a_glass_part_with_a_roughness_map_gets_a_textured_roughness():
+    seen = []
+    def tex(arr, name, mode, raw=False, **kw):
+        seen.append(name)
+        return {"type": "bitmap", "name": name}
+    orm = np.zeros((4, 4, 3), np.uint8)
+    m = _card(glass=True, glass_closed=True, opacity=0.2, rough=1.0, orm_tex=orm)
+    b = pt_core.bsdf_dict(m, tex)
+    assert b["type"] == "roughdielectric" and isinstance(b["alpha"], dict) and "rough" in seen
+    m2 = _card(glass=True, glass_closed=True, opacity=0.2, rough=1.0)       # no map: the old scalar behaviour
+    assert isinstance(pt_core.bsdf_dict(m2, tex)["alpha"], float)

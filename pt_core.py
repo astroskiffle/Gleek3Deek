@@ -650,6 +650,16 @@ def repair_normals(verts, faces, normals):
     return n
 
 
+def glass_alpha_map(orm, factor=1.0) -> np.ndarray:
+    """A closed glass part's microfacet roughness (alpha) per texel as an H x W uint8 picture, from its roughness map (the
+    green channel of the occlusion/roughness/metal picture) times the roughness factor. Without the map the factor alone
+    would stand for the whole part, and a glTF part with no factor (which means 1.0) would frost over, though its map says
+    it is glossy. Alpha is the roughness squared, kept between smooth glass (0.02) and the limit the scalar case uses (0.3)."""
+    g = np.asarray(orm)[..., 1].astype(np.float32) / 255.0 * float(factor)
+    a = np.clip(g * g, 0.02, 0.3)
+    return np.ascontiguousarray(np.rint(a * 255.0).astype(np.uint8))
+
+
 def bsdf_dict(m: PtMesh, tex) -> dict:
     """The material of a part as a renderer description. `tex(array, name, mode, raw)` turns an image array into the
     renderer's bitmap entry. Colours are display values and are decoded to linear light here."""
@@ -680,6 +690,9 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         rough = float(m.rough)
         if not m.glass_closed:
             b = {"type": "thindielectric", "int_ior": 1.5, "specular_transmittance": {"type": "rgb", "value": tint}}
+        elif m.orm_tex is not None and not os.environ.get("GLEEK_PT_NO_ORM"):          # a roughness map: glossy glass with rough patches, not frosted all over
+            b = {"type": "roughdielectric", "int_ior": 1.5, "alpha": T(glass_alpha_map(m.orm_tex, rough), "rough", "L", True, "mr"),
+                 "specular_transmittance": {"type": "rgb", "value": tint}}
         elif rough > 0.05:
             b = {"type": "roughdielectric", "int_ior": 1.5, "alpha": min(rough * rough, 0.3),
                  "specular_transmittance": {"type": "rgb", "value": tint}}
