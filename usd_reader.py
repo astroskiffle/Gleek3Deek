@@ -10,6 +10,7 @@ skeletons and animation, and MaterialX or other renderer-specific materials. A Z
 from __future__ import annotations
 
 import os
+import sys
 
 import numpy as np
 
@@ -698,6 +699,9 @@ def read(path: str, tmpdir: str) -> list:
     try:
         from pxr import Usd, UsdGeom
     except ImportError:
+        if getattr(sys, "frozen", False):
+            raise UsdError("USD files need the optional usd-core package.\n\nRun install_formats_exe.bat usd in the program's "
+                           "folder (it needs Python from python.org), then start Gleek3Deek again.")
         raise UsdError("USD files need the optional usd-core package.\n\nInstall it with:  pip install usd-core")
     try:
         stage = Usd.Stage.Open(path)

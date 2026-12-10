@@ -57,10 +57,11 @@ The zip holds one folder, which contains:
 - `Gleek3Deek.exe`: the program. Double-click it, no console window appears.
 - `Gleek3Deekc.exe`: the same program for the command line. A terminal waits for it, so output can be redirected and the exit code read. Use it for the `render` and `audit` modes, for example `Gleek3Deekc.exe render model.glb --out renders --screenshot`. See [Render mode](GUIDE.md#render-mode-command-line).
 - `_internal`: the program's libraries. Keep it beside the exes.
-- `install_raytracing_exe.bat`, `install_mcp_exe.bat` and `exe_python.txt`: the two optional add-ons (see below) and the Python version they need.
+- `install_raytracing_exe.bat`, `install_mcp_exe.bat`, `install_formats_exe.bat` and `exe_python.txt`: the three optional add-ons (see below) and the Python version they need.
 
 - **Optional path tracing (NVIDIA RTX card):** install Python 3.13 from python.org (not the Microsoft Store copy) and run `install_raytracing_exe.bat` from the unzipped folder. It adds the ray tracer in an `extras` folder beside the exe (a few minutes, about 150 MB). Then restart Gleek3Deek and press **F9**. Keep `extras` beside the exe; without it everything else works as before.
 - **Optional AI assistant access (MCP):** run `install_mcp_exe.bat` the same way (same Python 3.13 from python.org), then add `Gleek3Deekc.exe mcp ...` as a server in your AI app, for example Claude Desktop. The assistant can then list, inspect and render your models. It only reads the folders you allow and only writes pictures into one output folder. See [AI assistant access](GUIDE.md#ai-assistant-access-mcp-server) for the settings entry.
+- **Optional USD and CAD files (STEP, IGES, BREP):** the packaged program does not read these on its own. Run `install_formats_exe.bat` the same way (same Python 3.13 from python.org) to add both, or `install_formats_exe.bat usd` / `install_formats_exe.bat cad` for one. USD is about 50 MB; CAD is several hundred MB. Each part is tested after it installs.
 - Keep the whole unzipped folder together: `Gleek3Deek.exe` needs the files beside it. It starts at once. (A single-file exe, from `build_exe.bat onefile`, takes a few seconds on every launch because it unpacks itself to a temporary folder.)
 - The exe is not code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info → Run anyway**. Some antivirus tools also flag PyInstaller programs by mistake; you can always run from source instead.
 

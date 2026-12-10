@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-for %%F in (main.py extras_path.py mitsuba_probe.py mitsuba_worker.py install_raytracing_exe.bat install_mcp_exe.bat mcp_server.py mcp_core.py part_select.py cad_materials.py panels_animation.py formats.py analysis.py analysis_model.py analysis_audit.py analysis_uv.py analysis_maps.py analysis_tasks.py cli.py render_cli.py gpucheck.py memcheck.py turntable.py media_export.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py filetypes.py preview.py gallery_details.py fileinfo.py thumb_env.py procedural_pano.py library.py fileops.py folderops.py main_widgets.py main_panes.py main_docks.py main_files.py main_folders.py main_library.py main_nav.py main_viewer.py compare.py viewer.py app_info.py viewer_helpers.py viewer_widgets.py viewer_hud.py viewer_shading.py viewer_compare.py viewer_split.py viewer_camera.py viewer_environment.py viewer_ao.py viewer_scene.py viewer_uv.py viewer_uvgen.py viewer_measure.py viewer_analysis.py viewer_maps.py viewer_capture.py viewer_bloom.py viewer_aa.py viewer_perf.py viewer_explode.py viewer_sharp.py turn.py partinfo.py vrml_parser.py usd_reader.py gpu_pref.py bloom.py environment.py panels.py panels_scene.py panels_dialogs.py panels_materials.py requirements.txt requirements-build.txt gleek3deek.spec) do (
+for %%F in (main.py extras_path.py mitsuba_probe.py mitsuba_worker.py install_raytracing_exe.bat install_mcp_exe.bat install_formats_exe.bat formats_check.py mcp_server.py mcp_core.py part_select.py cad_materials.py panels_animation.py formats.py analysis.py analysis_model.py analysis_audit.py analysis_uv.py analysis_maps.py analysis_tasks.py cli.py render_cli.py gpucheck.py memcheck.py turntable.py media_export.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py filetypes.py preview.py gallery_details.py fileinfo.py thumb_env.py procedural_pano.py library.py fileops.py folderops.py main_widgets.py main_panes.py main_docks.py main_files.py main_folders.py main_library.py main_nav.py main_viewer.py compare.py viewer.py app_info.py viewer_helpers.py viewer_widgets.py viewer_hud.py viewer_shading.py viewer_compare.py viewer_split.py viewer_camera.py viewer_environment.py viewer_ao.py viewer_scene.py viewer_uv.py viewer_uvgen.py viewer_measure.py viewer_analysis.py viewer_maps.py viewer_capture.py viewer_bloom.py viewer_aa.py viewer_perf.py viewer_explode.py viewer_sharp.py turn.py partinfo.py vrml_parser.py usd_reader.py gpu_pref.py bloom.py environment.py panels.py panels_scene.py panels_dialogs.py panels_materials.py requirements.txt requirements-build.txt gleek3deek.spec) do (
     if not exist "%%F" (
         echo.
         echo Missing file: %%F
@@ -95,6 +95,7 @@ if defined GLEEK_ONEDIR set "OUTD=dist\Gleek3Deek"
 if exist "%OUTD%" (
     copy /y install_raytracing_exe.bat "%OUTD%\install_raytracing_exe.bat" >nul
     copy /y install_mcp_exe.bat "%OUTD%\install_mcp_exe.bat" >nul
+    copy /y install_formats_exe.bat "%OUTD%\install_formats_exe.bat" >nul
     python -c "import sys;print('%%d.%%d' %% sys.version_info[:2])" > "%OUTD%\exe_python.txt"
 )
 set "KEEPD=.extras_keep"
@@ -107,10 +108,10 @@ if exist "%OUTD%\exe_python.txt" set /p NEWPY=<"%OUTD%\exe_python.txt"
 if defined OLDPY if not "%OLDPY%"=="%NEWPY%" goto :extras_changed
 if exist "%KEEPD%\.python" del "%KEEPD%\.python"
 move "%KEEPD%" "%OUTD%\extras" >nul
-echo Kept the add-ons ^(extras folder: ray tracer, MCP^).
+echo Kept the add-ons ^(extras folder: ray tracer, MCP, USD, CAD^).
 goto :extras_done
 :extras_changed
-echo The build Python changed ^(%OLDPY% to %NEWPY%^), so the old add-ons do not fit: run install_raytracing_exe.bat and install_mcp_exe.bat again.
+echo The build Python changed ^(%OLDPY% to %NEWPY%^), so the old add-ons do not fit: run install_raytracing_exe.bat, install_mcp_exe.bat and install_formats_exe.bat again.
 rmdir /s /q "%KEEPD%"
 :extras_done
 echo.

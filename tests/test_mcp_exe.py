@@ -1,6 +1,7 @@
 """The MCP server in the packaged program: the console exe is used, the windowed one is refused, and a missing or broken 'mcp'
 package gets a message that says what to do. No Qt and no mcp package needed."""
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -156,3 +157,37 @@ def test_the_build_script_makes_the_folder_build_unless_asked_for_one_file():
     assert 'set "GLEEK_ONEDIR=1"' in text and 'if /i "%1"=="onefile" set "GLEEK_ONEDIR="' in text
     assert text.index('set "GLEEK_ONEDIR=1"') < text.index('if /i "%1"=="onefile"') < text.index('set "OUTD=dist"')   # decided before it is used
     assert 'if /i "%1"=="onedir"' not in text                                       # the old opt-in is gone
+
+
+def test_the_formats_installer_and_its_check_are_wired_in():
+    root = Path(__file__).resolve().parent.parent
+    bat = (root / "install_formats_exe.bat").read_bytes()
+    assert b"\r\n" in bat and b"\r\n" in (root / "build_exe.bat").read_bytes()
+    text = bat.decode("ascii")
+    assert "usd-core" in text and "cadquery" in text and "formats-check" in text and "exe_python.txt" in text
+    assert '"%~1"=="usd"' in text and '"%~1"=="cad"' in text                     # one part can be asked for
+    build = (root / "build_exe.bat").read_text()
+    assert "install_formats_exe.bat" in build and "formats_check.py" in build
+    spec = (root / "gleek3deek.spec").read_text()
+    assert '"formats_check"' in spec and '"pxr"' in spec and '"OCP"' in spec        # in the exe; the packages themselves are not
+    assert 'sys.argv[1] == "formats-check"' in (root / "main.py").read_text(encoding="utf-8")
+
+
+def test_formats_check_names_the_part_that_does_not_load(capsys, monkeypatch):
+    import formats_check as fc
+    monkeypatch.setattr(fc, "check_usd", lambda: None)
+    monkeypatch.setattr(fc, "check_cad", lambda: "ModuleNotFoundError: No module named 'x'")
+    assert fc.main(["usd"]) == 0
+    assert fc.main(["cad"]) == 1
+    assert fc.main([]) == 1                                                        # no argument: both
+    err = capsys.readouterr().err
+    assert "CAD: cadquery is installed but does not work" in err and "install_formats_exe.bat" in err
+    assert "USD:" not in err
+
+
+def test_a_missing_reader_in_the_exe_points_at_the_installer(monkeypatch):
+    import formats, usd_reader
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setitem(sys.modules, "cadquery", None)                              # import fails
+    with pytest.raises(formats.LoadError, match=r"(?s)BREP .*install_formats_exe.bat cad"):
+        formats._load_step_inprocess("x.brep")

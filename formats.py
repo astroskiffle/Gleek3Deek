@@ -840,6 +840,10 @@ def _load_step_inprocess(path: str) -> vtkPolyData:
         raise
     except Exception as e:
         errors.append(f"cadquery: {e}")
+    if getattr(sys, "frozen", False):
+        raise LoadError(f"{kind} ({ext}) needs an OpenCASCADE backend.\n"
+                        "Run install_formats_exe.bat cad in the program's folder (it needs Python from python.org), then start "
+                        "Gleek3Deek again.\n\n" + "\n".join(errors))
     raise LoadError(f"{kind} ({ext}) needs an OpenCASCADE backend.\n"
                     "Install one:  pip install cadquery" + ("   (or a VTK build with IOOCCT)" if kind != "BREP" else "") + ".\n\n"
                     + "\n".join(errors))

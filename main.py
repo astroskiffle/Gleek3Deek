@@ -40,6 +40,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "xatlas-worker":      # the UV generator
     from xatlas_worker import main as _xatlas_worker_main
     sys.exit(_xatlas_worker_main(sys.argv[2:]))
 
+if len(sys.argv) > 1 and sys.argv[1] == "formats-check":       # do the optional USD / CAD packages work here? (used by install_formats_exe.bat)
+    from formats_check import main as _formats_check_main
+    sys.exit(_formats_check_main(sys.argv[2:]))
+
 if len(sys.argv) > 1 and sys.argv[1] == "mcp":                  # the MCP server (stdio): no window, no Qt; needs the optional 'mcp' package
     from mcp_server import main as _mcp_main
     sys.exit(_mcp_main(sys.argv[2:]))

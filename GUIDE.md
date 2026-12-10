@@ -804,14 +804,15 @@ git push origin v0.1.0
 
 GitHub then attaches `Gleek3Deek.exe` to a Release. You can also run it by hand from the repository's **Actions** tab.
 
-The `.exe` is large (VTK and Qt are bundled). STEP support through CadQuery is not included in it; use the source install for that.
+The `.exe` is large (VTK and Qt are bundled). USD and the CAD formats (STEP, IGES, BREP) are not inside it: run `install_formats_exe.bat` from the program's folder (Python from python.org, the same version as in `exe_python.txt`). With no argument it installs both, `install_formats_exe.bat usd` only USD (about 50 MB) and `install_formats_exe.bat cad` only CAD (cadquery with the packages it needs: several hundred MB). Each part is tested inside the program after installing (`Gleek3Deekc.exe formats-check usd` or `cad` does the same by hand), and one failing does not stop the other. A CAD file you have opened before from a source install can still open without it, from the saved mesh cache.
 
 ## Troubleshooting
 
 - **App won't start / install fails:** check `python --version`. Use Python 3.10–3.12 if a package can't be found for your version.
 - **FBX / DAE / LWO won't open:** make sure `assimp-py` installed (`pip install assimp-py` inside `.venv`). The error box shows the exact reason.
 - **A compressed GLB says to install a decoder:** run `pip install DracoPy meshoptimizer` inside `.venv` (use the one the message names).
-- **STEP, IGES or BREP files won't open:** run `pip install cadquery`.
+- **STEP, IGES or BREP files won't open:** run `pip install cadquery` in the source install. In the packaged program, run `install_formats_exe.bat cad`.
+- **USD files won't open in the packaged program:** run `install_formats_exe.bat usd`.
 - **A `.wrl` file won't open:** if it starts with `#VRML V1.0` it is the old VRML 1.0, which the reader does not support; convert it (Blender and MeshLab both import it) and open the result.
 - **Black or blank 3D view:** update your graphics driver. VTK needs OpenGL 3.2 or newer.
 - **A GLB/glTF shows without its textures:** the model points at picture files that are not where it expects them (the textures folder was moved, renamed or deleted). It still opens, drawn with its plain material colours, and the status bar names the missing files. Put the folder back, or re-export the model with the textures embedded, to see them again.
