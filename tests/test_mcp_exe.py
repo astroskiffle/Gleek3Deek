@@ -191,3 +191,9 @@ def test_a_missing_reader_in_the_exe_points_at_the_installer(monkeypatch):
     monkeypatch.setitem(sys.modules, "cadquery", None)                              # import fails
     with pytest.raises(formats.LoadError, match=r"(?s)BREP .*install_formats_exe.bat cad"):
         formats._load_step_inprocess("x.brep")
+
+
+def test_the_spec_bundles_the_standard_library_modules_cadquery_needs():
+    spec = (Path(__file__).resolve().parent.parent / "gleek3deek.spec").read_text()
+    for m in ("'timeit'", "'dataclasses'", "'msvcrt'", "'concurrent.futures'", "'multiprocessing'", "'unittest'"):
+        assert m in spec
