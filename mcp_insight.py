@@ -250,5 +250,6 @@ def issues_digest(audit_file: dict, limit: int = 12) -> dict:
                       (f"{counts['high']} high, {counts['medium']} medium, {counts['low']} low" if found else "nothing to judge"),
            "issues": found[:limit]}
     if len(found) > limit:
-        out["more"] = f"{len(found) - limit} lower-ranked findings left out; raise limit"
+        n = len(found) - limit
+        out["more"] = f"{n} lower-ranked finding{'' if n == 1 else 's'} left out; raise limit"
     return out

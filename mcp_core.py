@@ -331,6 +331,10 @@ def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
         raise ToolError("kind must be one of: screenshot, maps, sheet")
     if p.get("size") is not None:
         a += ["--size", str(_num("size", p["size"], 128, cfg.max_size, int))]
+        if kind == "screenshot" and p.get("width") is None and p.get("height") is None:
+            # --size only sizes maps and path-traced pictures; an ordinary screenshot is the window, so the window gets the size too
+            w = max(256, min(int(p["size"]), 2048))
+            p = dict(p, width=w, height=max(256, round(w * 0.75)))
     return a + window_args(p, cfg) + look_args(cfg, p)
 
 

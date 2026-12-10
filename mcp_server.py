@@ -167,7 +167,7 @@ def build_server(cfg: core.Config):
         default_material: Mat | None = None,
         default_material_colour: Annotated[str | None, "#RRGGBB for abs, powder or enamel"] = None,
         raytrace: bool = False, samples: int | None = None, denoise: bool = True,
-        preview: Annotated[bool, "a quick small look: at most 512 px and never path-traced (raytrace is ignored)"] = False,
+        preview: Annotated[bool, "a quick small look: a window of at most 512 px, never path-traced (raytrace is ignored)"] = False,
     ) -> list:
         """Render a still of a model. kind: screenshot, maps (depth/normal/canny/lines/parts) or a reference sheet. Options mirror the
         render command: camera (view, fov, azimuth, elevation, zoom), look (env, background, floor..., white_backdrop for a plain white background with no sky or floor; ground_material matte, satin, glossy-white, polished-black or mirror, with ground_roughness, ground_reflectivity and ground_colour: the floor's reflections show with raytrace), cut and explode, the default
@@ -223,7 +223,7 @@ def build_server(cfg: core.Config):
     @_safe
     def gleek_render_views(
         path: AbsPath,
-        views: list[View] | None = None, size: int = 512, columns: int | None = None, up: Literal["Y", "Z"] | None = None,
+        views: list[View] | None = None, size: Annotated[int, "width of each view's window in pixels (256 to 2048); on a scaled display the picture is a little larger"] = 512, columns: int | None = None, up: Literal["Y", "Z"] | None = None,
         fov: float | None = None, ortho: bool = False, frame: Literal["fit", "tight"] | None = None,
         env: Env | None = None, hdri: str | None = None, skybox: bool | None = None, exposure: float | None = None,
         background: str | None = None,
@@ -238,7 +238,7 @@ def build_server(cfg: core.Config):
     ) -> list:
         """Render several camera views of one model and lay them out in one labelled picture, so a model can be checked from all sides
         in one call. views: 2 to 7 of front, back, left, right, top, bottom, iso (default front, back, left, right, top, iso); size
-        is the width of each tile (default 512). The other options are the same as gleek_render and apply to every view. Each view is a
+        is the width of each view's window (default 512). The other options are the same as gleek_render and apply to every view. Each view is a
         separate render, so path tracing is limited to 4 views. The single pictures are kept beside the sheet."""
         p = _params(dict(locals()))
         model = core.check_readable(cfg, path)

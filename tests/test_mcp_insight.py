@@ -178,6 +178,7 @@ def test_preview_makes_a_small_look_without_path_tracing(tmp_path):
     assert "--raytrace" not in a and a[a.index("--size") + 1] == "512"
     default = core.render_args(cfg, m, tmp_path / "o", {"preview": True})
     assert default[default.index("--size") + 1] == "384"
+    assert default[default.index("--window") + 1] == "384x288"          # a plain screenshot is the window, so it gets the size
     full = core.render_args(cfg, m, tmp_path / "o", {"raytrace": True, "size": 2048})
     assert "--raytrace" in full and full[full.index("--size") + 1] == "2048"
     an = core.animate_args(cfg, m, tmp_path / "o", {"preview": True, "raytrace": True, "frames": 200, "size": 1440})
@@ -193,3 +194,26 @@ def test_views_must_be_a_short_list_of_known_different_names():
     for bad in (["front"], [], "front", ["front", "front"], ["front", "sideways"], ["front", "back", "left", "right", "top", "bottom", "iso", "iso"]):
         with pytest.raises(ToolError):
             core.check_views(bad)
+
+
+def test_size_sets_the_window_of_a_screenshot_but_not_of_maps_or_an_explicit_window(tmp_path):
+    cfg = core.Config(roots=[str(tmp_path)], out=str(tmp_path / "o"))
+    m = tmp_path / "a.glb"
+    m.write_bytes(b"x")
+
+    def win(p):
+        a = core.render_args(cfg, m, tmp_path / "o", p)
+        return a[a.index("--window") + 1] if "--window" in a else None
+    assert win({"size": 800}) == "800x600"
+    assert win({"size": 4000}) == "2048x1536"                  # the window never goes past 2048
+    assert win({"size": 300}) == "300x256"                     # nor below 256 on a side
+    assert win({"size": 800, "width": 640, "height": 480}) == "640x480"      # an explicit window wins
+    assert win({"size": 800, "kind": "maps"}) is None          # maps use --size as their long side
+    assert win({}) is None                                     # nothing asked for: the program's own window
+
+
+def test_the_issues_note_says_finding_or_findings():
+    a = audit(mesh__nonman=1, mesh__winding=1, mesh__dupface=1)
+    assert I.issues_digest(a, limit=2)["more"].startswith("1 lower-ranked finding left out")
+    b = audit(mesh__nonman=1, mesh__winding=1, mesh__dupface=1, mesh__degen=1)
+    assert I.issues_digest(b, limit=2)["more"].startswith("2 lower-ranked findings left out")
