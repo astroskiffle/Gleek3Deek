@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.4
 
-(In progress. Entries are added here as each change is made.)
+The packaged program is now a folder that starts at once, the Animation tab can dim what the pictures leave out, and animations that stagger parts or zoom out frame and ease more cleanly.
 
 ## New
 
