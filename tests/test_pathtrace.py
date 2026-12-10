@@ -2077,3 +2077,59 @@ def test_explode_animation_moves_parts_in_place_when_it_can(monkeypatch, tmp_pat
         assert v.explode == 0.0
     finally:
         v.close()
+
+
+def _flat_pass(calls):
+    def render(n, seed):
+        calls.append((n, seed))
+        return np.full((2, 2, 4), 0.5, np.float32)
+    return render
+
+
+def test_render_samples_without_a_stop_check_adds_the_passes_as_before():
+    calls, seen = [], []
+    prog = pt_core.ProgressiveImage()
+    pt_core.render_samples(_flat_pass(calls), prog, 80, 32, 1000, between=seen.append)
+    assert calls == [(32, 1000), (32, 1032), (16, 1064)]             # passes of 32 samples, the last one shorter, each with its own seed
+    assert prog.spp == 80 and seen == [32, 64, 80]                    # the window is kept alive after every pass
+    assert np.allclose(prog.mean(), 0.5)
+
+
+def test_render_samples_stops_within_one_pass_of_being_asked():
+    calls, asked = [], []
+    prog = pt_core.ProgressiveImage()
+
+    def should_stop():
+        asked.append(prog.spp)
+        return prog.spp >= 64                                         # Cancel is pressed during the second pass
+    with pytest.raises(pt_core.Stopped):
+        pt_core.render_samples(_flat_pass(calls), prog, 512, 32, 1000, should_stop=should_stop)
+    assert len(calls) == 2 and prog.spp == 64 and asked == [0, 32, 64]   # asked before every pass; no third pass was drawn
+
+
+def test_render_samples_hears_a_click_handled_between_passes():
+    calls = []
+    prog = pt_core.ProgressiveImage()
+    flag = {"stop": False}
+
+    def between(done):
+        if done == 32:
+            flag["stop"] = True                                       # what the window's event loop does when Cancel is clicked
+    with pytest.raises(pt_core.Stopped):
+        pt_core.render_samples(_flat_pass(calls), prog, 256, 32, 1000, between=between, should_stop=lambda: flag["stop"])
+    assert len(calls) == 1                                            # the next pass was not started
+
+
+def test_render_samples_stops_even_when_cancelled_during_the_last_pass():
+    calls = []
+    prog = pt_core.ProgressiveImage()
+    with pytest.raises(pt_core.Stopped):                              # so the finished picture is not cleaned up and denoised for nothing
+        pt_core.render_samples(_flat_pass(calls), prog, 64, 32, 1000, should_stop=lambda: len(calls) == 2)
+    assert len(calls) == 2
+
+
+def test_render_samples_cancelled_before_it_starts_draws_nothing():
+    calls = []
+    with pytest.raises(pt_core.Stopped):
+        pt_core.render_samples(_flat_pass(calls), pt_core.ProgressiveImage(), 128, 32, 1000, should_stop=lambda: True)
+    assert calls == []

@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QLabel, QLineEdit, QMessageBox, QProgressDialog, QSpinBox, QVBoxLayout)
 
+import pt_core
 import turntable as T
 
 
@@ -358,7 +359,10 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                     vw, vh = max(1, viewer.vtk_widget.width()), max(1, viewer.vtk_widget.height())
                     _x, _y, cw, ch = T.crop_rect(vw, vh, ratio)
                     long_side = int(round(long_side * max(vw, vh) / float(max(cw, ch))))
-                img = viewer.pt_frame(long_side, int(opts.get("pt_spp", 128)), relight, opts.get("denoise") or None)
+                try:
+                    img = viewer.pt_frame(long_side, int(opts.get("pt_spp", 128)), relight, opts.get("denoise") or None, cancelled)
+                except pt_core.Stopped:                    # Cancel was pressed part-way through this picture
+                    raise Cancelled()
                 pt_times.append(time.perf_counter() - t_frame)
             else:
                 img = viewer.grab_image()

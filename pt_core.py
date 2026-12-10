@@ -156,6 +156,25 @@ def write_ply(path: str, mesh: PtMesh):
         fh.write(fac.tobytes())
 
 
+class Stopped(Exception):
+    """Raised inside a picture that is being rendered when the caller asked it to stop (the Cancel button of an export)."""
+
+
+def render_samples(render, prog, total: int, batch: int = SHOT_BATCH, seed: int = 1000, between=None, should_stop=None) -> None:
+    """Add passes of `batch` samples to `prog` until it holds `total`. render(n, seed) draws one pass. `between(samples_so_far)` runs after
+    each pass (the window is kept alive there) and `should_stop()` is asked before each pass and once more after the last, so a
+    cancelled picture stops within one pass and is not cleaned up or denoised afterwards. Raises Stopped."""
+    while prog.spp < total:
+        if should_stop is not None and should_stop():
+            raise Stopped()
+        n = min(int(batch), int(total) - prog.spp)
+        prog.add(despeckle(render(n, int(seed) + prog.spp)), n)
+        if between is not None:
+            between(prog.spp)
+    if should_stop is not None and should_stop():
+        raise Stopped()
+
+
 class ProgressiveImage:
     """Adds up the passes of a still camera: mean of everything rendered so far, and how many samples that is."""
 
