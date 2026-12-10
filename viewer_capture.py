@@ -26,8 +26,12 @@ class CaptureMixin:
             from viewer_guide import FrameGuide
             self._guide = FrameGuide(self.stage)
         if self._guide_dim and getattr(self, "_dim", None) is None:
-            from viewer_guide import GuideDim
-            self._dim = GuideDim(self.renderer)
+            try:
+                from viewer_guide import GuideDim
+                self._dim = GuideDim(self.renderer)
+            except Exception as e:                           # the outline must still show if the dimming cannot be drawn by this VTK
+                self._guide_dim = False
+                self.message.emit(f"The dimming outside the outline could not be drawn: {type(e).__name__}: {str(e)[:120]}")
         self._place_guide()
         label = getattr(self, "_pt_label", None)
         if label is not None:

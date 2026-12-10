@@ -47,7 +47,7 @@ class GuideDim:
         self.actor.GetProperty().SetOpacity(DIM_OPACITY)
         self.actor.PickableOff()
         self.actor.SetVisibility(0)
-        renderer.AddActor2D(self.actor)
+        renderer.AddViewProp(self.actor)             # not AddActor2D: VTK 9.7 removed it (the packaged program bundles 9.7, the source install may have 9.6)
         self._wanted = False                         # whether the dimming is switched on (it may be hidden for a capture)
 
     def place(self, ratio, w: int, h: int) -> bool:
@@ -76,7 +76,7 @@ class GuideDim:
 
     def remove(self):
         try:
-            self.renderer.RemoveActor2D(self.actor)
+            self.renderer.RemoveViewProp(self.actor)
         except Exception:
             pass
 

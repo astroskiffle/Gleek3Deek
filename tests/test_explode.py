@@ -684,3 +684,18 @@ def test_a_staggered_zoom_out_with_eased_parts_slows_to_a_stop():
     assert z[0] == 0.0 and z[-1] == 1.0 and (steps >= -1e-12).all()
     assert steps[done - 1] < 0.1 * steps[:done].mean()                  # the camera slows right down as it stops, it is not cut off
     assert done > int(np.argmax(curve("linear") >= 1.0 - 1e-9))        # (the eased parts take a little longer to arrive)
+
+
+def test_the_app_calls_no_vtk_method_that_vtk_9_7_removed():
+    """The packaged program bundles VTK 9.7, a source install may have 9.6: stay with calls both have. (AddActor2D / RemoveActor2D were
+    removed in 9.7; AddViewProp / RemoveViewProp exist in both.) A silent AttributeError once hid the dimming and the whole outline in the exe."""
+    import glob, os, re
+    root = os.path.join(os.path.dirname(__file__), "..")
+    bad = []
+    for path in glob.glob(os.path.join(root, "*.py")):
+        if os.path.basename(path).startswith("diag_"):
+            continue
+        for n, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
+            if re.search(r"\.(AddActor2D|RemoveActor2D)\(", line) and not line.lstrip().startswith("#"):
+                bad.append(f"{os.path.basename(path)}:{n}")
+    assert not bad, "use AddViewProp / RemoveViewProp: " + ", ".join(bad)

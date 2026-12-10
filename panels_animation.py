@@ -407,8 +407,14 @@ class AnimationPanel(QWidget):
             key = self.aspect.currentData()
             ratio = T.aspect_ratio(key) if on else None
             self.viewer.set_frame_guide(ratio, key if ratio else "", dim=self.dim.isChecked())
-        except Exception:
-            pass
+        except Exception as e:                                 # say so: a silent failure here once hid the whole outline in the packaged program
+            msg = f"The shape outline could not be drawn: {type(e).__name__}: {str(e)[:120]}"
+            if msg != getattr(self, "_guide_err", ""):
+                self._guide_err = msg
+                try:
+                    self.viewer.message.emit(msg)
+                except Exception:
+                    pass
 
     def _hook_dock(self):
         """Switching to another panel's tab inside the same dock area hides this panel's dock without any hide event reaching this
