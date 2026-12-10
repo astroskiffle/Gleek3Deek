@@ -78,6 +78,7 @@ class PtMesh:
     coat: float = 0.0                          # clear-coat strength (a lacquer layer; 0 = none)
     coat_rough: float = 0.1                    # how soft the clear coat's highlight is
     vcol: np.ndarray | None = None             # N x 3 uint8: per-vertex colours (display values) used as the base colour when there is no map
+    orm_k: tuple | None = None                 # (metallic factor, roughness factor) that multiply the metal/roughness map per pixel (glTF); None = 1, 1
 
 
 def srgb_encode(lin: np.ndarray) -> np.ndarray:
@@ -650,6 +651,15 @@ def repair_normals(verts, faces, normals):
     return n
 
 
+def scale_map(ch, k) -> np.ndarray:
+    """A one-channel uint8 map multiplied by a factor (1 returns it unchanged), as the shaded view multiplies a glTF
+    roughness or metallic factor into its map."""
+    a = np.asarray(ch)
+    if k is None or abs(float(k) - 1.0) < 1e-6:
+        return a
+    return np.ascontiguousarray(np.clip(np.rint(a.astype(np.float32) * float(k)), 0, 255).astype(np.uint8))
+
+
 def glass_alpha_map(orm, factor=1.0) -> np.ndarray:
     """A closed glass part's microfacet roughness (alpha) per texel as an H x W uint8 picture, from its roughness map (the
     green channel of the occlusion/roughness/metal picture) times the roughness factor. Without the map the factor alone
@@ -691,7 +701,7 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         if not m.glass_closed:
             b = {"type": "thindielectric", "int_ior": 1.5, "specular_transmittance": {"type": "rgb", "value": tint}}
         elif m.orm_tex is not None and not os.environ.get("GLEEK_PT_NO_ORM"):          # a roughness map: glossy glass with rough patches, not frosted all over
-            b = {"type": "roughdielectric", "int_ior": 1.5, "alpha": T(glass_alpha_map(m.orm_tex, rough), "rough", "L", True, "mr"),
+            b = {"type": "roughdielectric", "int_ior": 1.5, "alpha": T(glass_alpha_map(m.orm_tex, (m.orm_k or (1.0, 1.0))[1]), "rough", "L", True, "mr"),
                  "specular_transmittance": {"type": "rgb", "value": tint}}
         elif rough > 0.05:
             b = {"type": "roughdielectric", "int_ior": 1.5, "alpha": min(rough * rough, 0.3),
@@ -709,8 +719,9 @@ def bsdf_dict(m: PtMesh, tex) -> dict:
         b["specular"] = min(max(0.5 * float(m.specular), 0.0), 1.0)          # Mitsuba's default 0.5 is glTF's default strength
     if m.orm_tex is not None:
         a = np.asarray(m.orm_tex)
-        b["roughness"] = T(a[..., 1], "rough", "L", True, "mr")
-        b["metallic"] = T(a[..., 2], "metal", "L", True, "mr")
+        km, kr = m.orm_k or (1.0, 1.0)                            # glTF: the factor times the map, so a factor of 0.3 on a pale map stays glossy
+        b["roughness"] = T(scale_map(a[..., 1], kr), "rough", "L", True, "mr")
+        b["metallic"] = T(scale_map(a[..., 2], km), "metal", "L", True, "mr")
     else:
         b["roughness"] = float(m.rough)
         b["metallic"] = float(m.metal)
@@ -750,7 +761,7 @@ def merge_same_material(meshes: list) -> list:
             continue
         key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
                tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
-               round(float(m.coat), 4), round(float(m.coat_rough), 4), m.normals is not None, m.uv is not None, repr(m.uv_xf), repr(m.uv_wrap), round(float(m.specular), 4))
+               round(float(m.coat), 4), round(float(m.coat_rough), 4), repr(m.orm_k), m.normals is not None, m.uv is not None, repr(m.uv_xf), repr(m.uv_wrap), round(float(m.specular), 4))
         if key not in groups:
             groups[key] = []
             order.append(("grp", key))

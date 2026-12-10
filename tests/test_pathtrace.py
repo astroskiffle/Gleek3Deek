@@ -2195,3 +2195,20 @@ def test_a_glass_part_with_a_roughness_map_gets_a_textured_roughness():
     assert b["type"] == "roughdielectric" and isinstance(b["alpha"], dict) and "rough" in seen
     m2 = _card(glass=True, glass_closed=True, opacity=0.2, rough=1.0)       # no map: the old scalar behaviour
     assert isinstance(pt_core.bsdf_dict(m2, tex)["alpha"], float)
+
+
+def test_metal_and_roughness_factors_multiply_their_maps_like_the_shaded_view():
+    seen = {}
+    def tex(arr, name, mode, raw=False, **kw):
+        seen[name] = np.asarray(arr)
+        return {"type": "bitmap", "name": name}
+    orm = np.zeros((2, 2, 3), np.uint8)
+    orm[..., 1], orm[..., 2] = 230, 200                               # a pale map: rough 0.9, metal 0.8
+    b = pt_core.bsdf_dict(_card(orm_tex=orm, orm_k=(1.0, 0.3)), tex)
+    assert b["type"] == "principled"
+    assert int(seen["rough"].max()) == round(230 * 0.3)               # factor 0.3 keeps a pale map glossy
+    assert int(seen["metal"].max()) == 200                            # factor 1: unchanged
+    seen.clear()
+    pt_core.bsdf_dict(_card(orm_tex=orm), tex)                        # no factors given: the map as it is
+    assert int(seen["rough"].max()) == 230
+    assert pt_core.scale_map(orm[..., 1], 1.0) is not None and int(pt_core.scale_map(orm[..., 1], 2.0).max()) == 255

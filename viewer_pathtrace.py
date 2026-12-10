@@ -178,6 +178,7 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         matrix=np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)], np.float64),
         base_rgb=(float(r), float(g), float(b)) if albedo is None else (1.0, 1.0, 1.0),
         base_tex=(pt_core.tint_texture(texture_array(albedo, cache), (r, g, b)) if albedo is not None else None),   # the shaded view multiplies the map by the part's colour rough=float(pbr[1]), metal=float(pbr[0]),
+        orm_k=(tuple(float(x) for x in getattr(a, "_pbr_map", None)) if getattr(a, "_pbr_map", None) else None),
         orm_tex=texture_array(p.GetTexture("materialTex"), cache), normal_tex=texture_array(p.GetTexture("normalTex"), cache),
         emissive_tex=texture_array(em, cache) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
