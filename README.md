@@ -39,6 +39,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Export** to STL, OBJ or PLY, optionally simplified to a percentage of the faces, or one file per selected part (kitbash extraction, nothing simplified).
 - **Reference sheets** for AI 3D tools: several views of a model on one image, ready for Meshy, Tripo, Rodin and similar tools.
 - **Command-line mode** that audits whole folders and writes reports, read-only by design.
+- **AI assistant access (MCP):** an optional local server (`python main.py mcp`, or `Gleek3Deekc.exe mcp` in the packaged program) that lets an AI assistant such as Claude Desktop list, inspect and render your models and animations. Read-only on your models, limited to folders you allow, no network. See [AI assistant access](GUIDE.md#ai-assistant-access-mcp-server).
 - **Render mode** (`python main.py render model.glb --out renders`) that makes depth, normal, Canny, line and part-ID maps for AI image tools, reference sheets and screenshots from the command line, for one model or a whole folder.
 - **AI render via ComfyUI**: send a depth, normal, Canny, line or part-ID map of the current view to your own ComfyUI server (SDXL Turbo, ControlNet and so on) and get a picture back, from the AI panel (Ctrl+Shift+F12) or the command line. Nothing is bundled and nothing leaves your network.
 
@@ -49,15 +50,17 @@ glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD,
 
 ## Download (Windows, no Python needed)
 
-Go to the **[Releases](https://github.com/astroskiffle/Gleek3Deek/releases)** page, download the zip file, unzip it anywhere, and double-click `Gleek3Deek.exe`. Nothing to install.
+Go to the **[Releases](https://github.com/astroskiffle/Gleek3Deek/releases)** page, download the zip file, **unzip it** anywhere (do not run the exe from inside the zip), and double-click `Gleek3Deek.exe` in the unzipped folder. Nothing to install.
 
-The zip contains:
+The zip holds one folder, which contains:
 
 - `Gleek3Deek.exe`: the program. Double-click it, no console window appears.
 - `Gleek3Deekc.exe`: the same program for the command line. A terminal waits for it, so output can be redirected and the exit code read. Use it for the `render` and `audit` modes, for example `Gleek3Deekc.exe render model.glb --out renders --screenshot`. See [Render mode](GUIDE.md#render-mode-command-line).
-- `install_raytracing_exe.bat` and `exe_python.txt`: the optional path-traced view (see below).
+- `_internal`: the program's libraries. Keep it beside the exes.
+- `install_raytracing_exe.bat`, `install_mcp_exe.bat` and `exe_python.txt`: the two optional add-ons (see below) and the Python version they need.
 
 - **Optional path tracing (NVIDIA RTX card):** install Python 3.13 from python.org (not the Microsoft Store copy) and run `install_raytracing_exe.bat` from the unzipped folder. It adds the ray tracer in an `extras` folder beside the exe (a few minutes, about 150 MB). Then restart Gleek3Deek and press **F9**. Keep `extras` beside the exe; without it everything else works as before.
+- **Optional AI assistant access (MCP):** run `install_mcp_exe.bat` the same way (same Python 3.13 from python.org), then add `Gleek3Deekc.exe mcp ...` as a server in your AI app, for example Claude Desktop. The assistant can then list, inspect and render your models. It only reads the folders you allow and only writes pictures into one output folder. See [AI assistant access](GUIDE.md#ai-assistant-access-mcp-server) for the settings entry.
 - Keep the whole unzipped folder together: `Gleek3Deek.exe` needs the files beside it. It starts at once. (A single-file exe, from `build_exe.bat onefile`, takes a few seconds on every launch because it unpacks itself to a temporary folder.)
 - The exe is not code-signed, so Windows SmartScreen may say "Windows protected your PC". Choose **More info → Run anyway**. Some antivirus tools also flag PyInstaller programs by mistake; you can always run from source instead.
 
