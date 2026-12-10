@@ -172,19 +172,19 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         pt_core.tlog(f"part {getattr(a, '_gk_name', '') or getattr(a, '_name', '')}: alpha_mode={getattr(a, '_alpha_mode', None)}, see={see}, "
                      f"albedo components={comps}, alpha map={'yes' if alpha is not None else 'no'}, opacity={op:.2f}")
     glass = bool(see and not cut and alpha is None and op < 0.99)
-    return PtMesh(
+    return pt_core.glow_both_sides(PtMesh(
         name=str(getattr(a, "_gk_name", "") or ""), verts=verts, faces=faces,
         normals=nrm_a, uv=uv_a, vcol=vcol, uv_xf=getattr(a, "_uv_xf", None), uv_wrap=getattr(a, "_uv_wrap", None), specular=float(getattr(a, "_specular", 1.0)),
         matrix=np.array([[mat.GetElement(i, j) for j in range(4)] for i in range(4)], np.float64),
         base_rgb=(float(r), float(g), float(b)) if albedo is None else (1.0, 1.0, 1.0),
-        base_tex=texture_array(albedo, cache), rough=float(pbr[1]), metal=float(pbr[0]),
+        base_tex=(pt_core.tint_texture(texture_array(albedo, cache), (r, g, b)) if albedo is not None else None),   # the shaded view multiplies the map by the part's colour rough=float(pbr[1]), metal=float(pbr[0]),
         orm_tex=texture_array(p.GetTexture("materialTex"), cache), normal_tex=texture_array(p.GetTexture("normalTex"), cache),
         emissive_tex=texture_array(em, cache) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
         opacity=op, alpha_tex=alpha, glass=glass,
         two_sided=bool(getattr(a, "_plain", False)),         # a mesh from a file with no materials (CAD, STL, PLY): its faces may point either way, and a back face must not go black
         coat=float((getattr(a, "_coat", None) or (0.0, 0.1))[0]), coat_rough=float((getattr(a, "_coat", None) or (0.0, 0.1))[1]),
-        glass_closed=bool(glass and pt_core.is_closed(verts, faces)))
+        glass_closed=bool(glass and pt_core.is_closed(verts, faces))))
 
 
 class _PicLabel(QLabel):

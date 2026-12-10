@@ -2133,3 +2133,39 @@ def test_render_samples_cancelled_before_it_starts_draws_nothing():
     with pytest.raises(pt_core.Stopped):
         pt_core.render_samples(_flat_pass(calls), pt_core.ProgressiveImage(), 128, 32, 1000, should_stop=lambda: True)
     assert calls == []
+
+
+def test_a_colour_factor_tints_the_texture_like_the_shaded_view():
+    white = np.full((2, 2, 3), 255, np.uint8)
+    assert pt_core.tint_texture(white, (1.0, 1.0, 1.0)) is white                       # white = no change, same array
+    dark = pt_core.tint_texture(white, (0.0133, 0.0133, 0.0133))                        # soot glass: nearly black, not white
+    assert int(dark.max()) < 90
+    orange = pt_core.tint_texture(white, (1.0, 0.2438, 0.0))                            # a flame card: orange, not white
+    assert orange[0, 0, 0] == 255 and 0 < orange[0, 0, 1] < 200 and orange[0, 0, 2] == 0
+    assert pt_core.tint_texture(None, (0.5, 0.5, 0.5)) is None
+
+
+def _card(**kw):
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], np.float32)
+    f = np.array([[0, 1, 2], [1, 3, 2]])
+    n = np.tile(np.array([[0, 0, 1]], np.float32), (4, 1))
+    return PtMesh("card", v, f, normals=n, uv=np.zeros((4, 2), np.float32), **kw)
+
+
+def test_a_double_sided_glowing_card_gets_a_back_face_that_glows_the_other_way():
+    glow = np.full((2, 2, 3), 200, np.uint8)
+    m = pt_core.glow_both_sides(_card(emissive_tex=glow, alpha_tex=np.full((2, 2), 255, np.uint8)))
+    assert len(m.verts) == 8 and len(m.faces) == 4 and len(m.normals) == 8 and len(m.uv) == 8
+    assert np.allclose(m.normals[:4, 2], 1) and np.allclose(m.normals[4:, 2], -1)       # the copy faces the other way
+    assert np.array_equal(m.faces[2], m.faces[0][::-1] + 4)                             # reversed winding on the copy
+    assert np.allclose(m.verts[:4], m.verts[4:])                                        # same place: it moves with the part
+
+
+def test_only_double_sided_glows_are_doubled():
+    glow = np.full((2, 2, 3), 200, np.uint8)
+    solid_glow = _card(emissive_tex=glow)                                               # a one-sided glow stays as it is
+    assert pt_core.glow_both_sides(solid_glow) is solid_glow
+    plain_sheet = _card(two_sided=True)                                                 # no glow: nothing to double
+    assert pt_core.glow_both_sides(plain_sheet) is plain_sheet
+    flat = pt_core.glow_both_sides(_card(emissive_rgb=(1.0, 0.5, 0.0), two_sided=True))
+    assert len(flat.faces) == 4

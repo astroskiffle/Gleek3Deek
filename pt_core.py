@@ -212,6 +212,38 @@ def srgb_decode(x):
     return np.where(x <= 0.04045, x / 12.92, np.power((x + 0.055) / 1.055, 2.4)).astype(np.float32)
 
 
+def tint_texture(arr, rgb):
+    """A colour picture multiplied by the part's colour, as the shaded view does (a glTF base colour factor tints its map: a
+    glass pane of factor 0.013 over a white soot map is nearly black, a flame of (1, .24, 0) over white is orange). The
+    product is taken in linear light, like the plain colour case. White (or no colour) returns the picture unchanged."""
+    if arr is None or rgb is None:
+        return arr
+    c = np.asarray(rgb, np.float32)[:3]
+    if c.shape != (3,) or float(np.min(c)) >= 0.999:
+        return arr
+    k = srgb_decode(np.clip(c, 0.0, 1.0))
+    lin = srgb_decode(np.asarray(arr, np.float32)[..., :3] / 255.0) * k
+    out = np.ascontiguousarray(srgb_encode(lin))
+    return out
+
+
+def glow_both_sides(m: PtMesh) -> PtMesh:
+    """A glowing sheet that is lit from either side (a flame card: double-sided, alpha-blended) shines on both faces. The
+    renderer's area light shines only the way its surface faces, so the sheet gets a second copy facing the other way (same
+    positions, reversed winding, flipped normals): a card moves, explodes and is selected as one part, since it stays in the
+    part's own mesh. Meshes that don't glow, or are solid, are returned unchanged."""
+    glows = m.emissive_tex is not None or bool(m.emissive_rgb)
+    if not glows or not (m.two_sided or m.alpha_tex is not None) or m.glass or len(m.faces) == 0:
+        return m
+    n = len(m.verts)
+    faces = np.concatenate([np.asarray(m.faces), np.asarray(m.faces)[:, ::-1] + n])
+    verts = np.concatenate([m.verts, m.verts])
+    normals = None if m.normals is None else np.concatenate([m.normals, -np.asarray(m.normals)])
+    uv = None if m.uv is None else np.concatenate([m.uv, m.uv])
+    vcol = None if m.vcol is None else np.concatenate([m.vcol, m.vcol])
+    return replace(m, verts=verts, faces=faces, normals=normals, uv=uv, vcol=vcol)
+
+
 def to_display(lin: np.ndarray, ev: float = 0.0, tone: str = "none") -> np.ndarray:
     """Linear light -> display floats 0..1 the way the shaded view finishes a picture: the sRGB curve, then exposure
     (stops) and the chosen tone curve on the display value, then a clamp."""
