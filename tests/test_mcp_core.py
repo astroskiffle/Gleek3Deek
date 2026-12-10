@@ -236,7 +236,7 @@ def test_compact_audit_puts_each_part_and_texture_on_one_line():
     f = out["files"][0]
     pl = f["part_list"]
     assert pl["count"] == 5 and pl["listed"] == 5 and "more" not in pl
-    assert pl["parts"][0] == "1. P1 | 1 x 2 x 0.5 | 100 faces | #c2bdc9 maps: colour"
+    assert pl["parts"][0] == "1. P1 | 1 x 2 x 0.5 at 0 x 0 x 0 | 100 faces | #c2bdc9 maps: colour"
     assert "[Grp]" in pl["parts"][1] and pl["parts"][2].endswith("| hidden")
     assert f["textures"]["entries"] == ["Base colour: 2048x2048, 3 ch, 8-bit, sRGB, used by 1 part(s)"]
     assert f["info"] == {"parts": 5}                                    # everything else is untouched

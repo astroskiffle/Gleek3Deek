@@ -40,6 +40,10 @@ HDRI_EXTS = (".hdr", ".jpg", ".jpeg", ".png")
 MODEL_EXTS = (".glb", ".gltf", ".obj", ".stl", ".ply", ".fbx", ".dae", ".3mf", ".off", ".x3d", ".wrl", ".usd", ".usda", ".usdc", ".usdz",
               ".step", ".stp", ".iges", ".igs", ".brep", ".brp", ".blend", ".abc", ".3ds", ".lwo", ".ase", ".ms3d")
 
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+MAX_PICTURE_MB = 60
+PREVIEW_STILL_SIZE = 384
+PREVIEW_ANIM_SIZE = 320
 COLOUR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_LISTED = 500
 LOG_TAIL = 1500
@@ -112,6 +116,44 @@ def check_readable(cfg: Config, path: str, want: str = "file") -> Path:
     elif not real.is_file():
         raise ToolError("no such file: " + str(p))
     return real
+
+
+def check_picture(cfg: Config, path: str) -> Path:
+    """The real path of a picture the server may read: a picture file inside an allowed folder or inside the output folder (where its
+    own renders go). Same rules as check_readable: absolute, no symbolic links, nothing outside."""
+    if not isinstance(path, str) or not path.strip() or "\0" in path:
+        raise ToolError("path is empty or invalid")
+    p = Path(path.strip())
+    if not p.is_absolute():
+        raise ToolError("path must be absolute")
+    real = Path(os.path.realpath(p))
+    places = list(cfg.roots) + ([cfg.out] if cfg.out is not None else [])
+    if not places:
+        raise ToolError("no folders are allowed: start the server with --allow FOLDER and --out FOLDER")
+    if not any(_inside(r, real) for r in places):
+        raise ToolError("that picture is outside the allowed folders and the output folder: " + ", ".join(str(r) for r in places))
+    if os.path.islink(p):
+        raise ToolError("symbolic links are not followed")
+    if not real.is_file():
+        raise ToolError("no such file: " + str(p))
+    if real.suffix.lower() not in PICTURE_EXTS:
+        raise ToolError("not a picture type I can compare: use one of " + ", ".join(PICTURE_EXTS))
+    if real.stat().st_size > MAX_PICTURE_MB * 1024 * 1024:
+        raise ToolError(f"that picture is larger than {MAX_PICTURE_MB} MB")
+    return real
+
+
+def check_views(views) -> list:
+    """The list of camera views for a views sheet: 2 to 7 different names from VIEWS."""
+    if not isinstance(views, (list, tuple)) or not 2 <= len(views) <= len(VIEWS):
+        raise ToolError(f"views must be a list of 2 to {len(VIEWS)} of: " + ", ".join(VIEWS))
+    out = []
+    for v in views:
+        v = _choice("views", v, VIEWS)
+        if v in out:
+            raise ToolError("views must not repeat a view: " + v)
+        out.append(v)
+    return out
 
 
 def new_out_dir(cfg: Config, stem: str, now: float | None = None) -> Path:
@@ -271,6 +313,9 @@ def window_args(p: dict, cfg: Config) -> list:
 
 def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
     """Arguments after `main.py render` for a still."""
+    if p.get("preview"):                                    # a quick small look: no path tracing, a small picture
+        p = dict(p, raytrace=False, size=min(int(p.get("size") or PREVIEW_STILL_SIZE), 512))
+        p.pop("samples", None)
     a = [str(model), "--out", str(out_dir)]
     kind = p.get("kind", "screenshot")
     if kind == "screenshot":
@@ -291,6 +336,13 @@ def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
 
 def animate_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
     """Arguments after `main.py render` for an animation (a turntable when nothing else is set, an explode when it is)."""
+    if p.get("preview"):                                    # a quick small look: no path tracing, few frames, a small picture
+        p = dict(p, raytrace=False, size=min(int(p.get("size") or PREVIEW_ANIM_SIZE), 480))
+        p.pop("samples", None)
+        if p.get("duration") is not None:
+            p["duration"] = min(float(p["duration"]), 3.0)
+        else:
+            p["frames"] = min(int(p.get("frames") or 12), 24)
     a = [str(model), "--out", str(out_dir), "--animate", _choice("format", p.get("format", "gif"), ANIM_FORMATS)]
     if p.get("duration") is not None:
         a += ["--duration", str(_num("duration", p["duration"], 0.5, 30))]
@@ -521,10 +573,11 @@ def compact_audit(data: dict, parts_limit: int = 100, parts_sort: str = "order")
                 path = r.get("path") or []
                 where = f" [{' > '.join(path[:-1])}]" if len(path) > 1 else ""
                 maps = f" maps: {', '.join(r['maps'])}" if r.get("maps") else ""
-                lines.append(f"{r['part']}. {r['name']}{where} | {_dims(r.get('size'))} | {r.get('faces', 0):,} faces | "
-                             f"{r.get('colour', '-')}{maps}{'' if r.get('shown', True) else ' | hidden'}")
+                at = f" at {_dims(r['centre'])}" if r.get("centre") else ""
+                lines.append(f"{r['part']}. {r['name']}{where} | {_dims(r.get('size'))}{at} | "
+                             f"{r.get('faces', 0):,} faces | {r.get('colour', '-')}{maps}{'' if r.get('shown', True) else ' | hidden'}")
             f["part_list"] = {"count": pl.get("count"), "listed": len(lines), "sorted_by": parts_sort,
-                              "format": "number. name [folders] | size | faces | colour maps",
+                              "format": "number. name [folders] | size (x y z) at centre (x y z) | faces | colour maps",
                               "parts": lines}
             if len(rows) > len(shown) or pl.get("truncated"):
                 f["part_list"]["more"] = ("more parts exist than are listed: raise parts_limit (up to 500)"
