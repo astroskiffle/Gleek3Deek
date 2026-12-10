@@ -668,3 +668,19 @@ def test_a_staggered_zoom_out_stops_pulling_back_when_the_model_stops_growing():
     assert n * 0.5 < done < n * 0.8                            # the furthest boxes arrive well before the last one starts to finish
     assert all(v >= 1.0 - 1e-9 for v in z[done:])              # and the camera holds still from then on
     assert f[-1] > f[done] + 0.05                              # while the overall amount (the old pacing) was still rising
+
+
+def test_a_staggered_zoom_out_with_eased_parts_slows_to_a_stop():
+    rig = _Rig([True] * 9)
+    n, s = 90, 0.25
+    f = T.explode_factors(n, 0.0, 1.0, "smooth", 0, False)
+    ranks = rig.explode_unit_ranks("outer")
+    def curve(mode):
+        scales = np.array([T.stagger_unit_factors(x, 0.0, 1.0, ranks, s, mode) for x in f])
+        return np.array(T.zoom_curve(rig.explode_extents(scales)))
+    z = curve("smooth")
+    steps = np.diff(z)
+    done = int(np.argmax(z >= 1.0 - 1e-9))
+    assert z[0] == 0.0 and z[-1] == 1.0 and (steps >= -1e-12).all()
+    assert steps[done - 1] < 0.1 * steps[:done].mean()                  # the camera slows right down as it stops, it is not cut off
+    assert done > int(np.argmax(curve("linear") >= 1.0 - 1e-9))        # (the eased parts take a little longer to arrive)

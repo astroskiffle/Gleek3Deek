@@ -360,3 +360,33 @@ def test_plain_progress_is_the_overall_explode_amount_scaled():
     assert all(abs(T.plain_progress(x, 0.0, 1.0) - x) < 1e-12 for x in f)    # all parts together: as it always was
     assert T.plain_progress(0.5, 0.5, 0.5) == 0.0                            # the explode does not change: nothing to zoom
     assert T.plain_progress(0.4, 0.2, 0.6) == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("mode", ["smooth", "in", "out", "linear"])
+def test_ease_inverse_undoes_ease(mode):
+    for t in (0.0, 0.1, 0.25, 0.5, 0.77, 1.0):
+        assert T.ease_inverse(T.ease(t, mode), mode) == pytest.approx(t, abs=1e-9)
+    assert T.ease_inverse(-1, mode) == pytest.approx(0.0, abs=1e-12) and T.ease_inverse(2, mode) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_staggered_parts_arrive_gently_when_the_ease_is_not_linear():
+    n, s = 90, 0.25
+    ranks = [0.0, 0.5, 1.0]
+    for mode in ("smooth", "out", "in"):
+        f = T.explode_factors(n, 0.0, 1.0, mode, 0, False)
+        amt = np.array([T.stagger_unit_factors(x, 0.0, 1.0, ranks, s, mode) for x in f])
+        assert np.allclose(amt[0], 0.0) and np.allclose(amt[-1], 1.0)                       # all start home and finish apart
+        assert (np.diff(amt, axis=0) >= -1e-12).all()                                       # and only ever move outward
+    f = T.explode_factors(n, 0.0, 1.0, "smooth", 0, False)
+    lin = np.array([T.stagger_unit_factors(x, 0.0, 1.0, ranks, s) for x in f])             # linear windows: cut off at full speed
+    ez = np.array([T.stagger_unit_factors(x, 0.0, 1.0, ranks, s, "smooth") for x in f])    # each part eased
+    def last_step(a):
+        v = np.diff(a)
+        done = int(np.argmax(a >= 1.0 - 1e-9))
+        return v[done - 1] / v[:done].mean()
+    assert last_step(lin[:, 0]) > 0.8                                                       # the first part stops almost at its average speed
+    assert last_step(ez[:, 0]) < 0.15                                                       # eased: it slows right down as it arrives
+    late = lambda a: np.diff(a)[int(np.argmax(a > 1e-9)) - 1] / np.diff(a).max()           # the last part's first step, against its fastest
+    assert late(ez[:, 2]) < late(lin[:, 2])                                                 # and sets off gently
+    same = [T.stagger_unit_factors(x, 0.0, 1.0, ranks, 0.0, "smooth") for x in f]          # no stagger: nothing changes
+    assert all(np.allclose(r, x) for r, x in zip(same, f))

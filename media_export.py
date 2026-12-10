@@ -96,7 +96,7 @@ def _zoom_curve(viewer, opts: dict, factors, ranks) -> list:
     fn = getattr(viewer, "explode_extents", None)
     if st > 0 and ranks is not None and a is not None and b is not None and fn is not None:
         try:
-            scales = np.array([T.stagger_unit_factors(f, float(a), float(b), ranks, st) for f in factors])
+            scales = np.array([T.stagger_unit_factors(f, float(a), float(b), ranks, st, opts.get("ease", "smooth")) for f in factors])
             return T.zoom_curve(fn(scales))
         except Exception as e:                        # fall back to the overall amount, but say so: it would otherwise look like no change
             sys.stderr.write("zoom-out: could not pace the camera by the model's size (%s: %s); it follows the overall explode amount\n"
@@ -172,7 +172,7 @@ def _explode_to(viewer, f: float, opts: dict, ranks, render: bool = True):
     st = float(opts.get("stagger", 0.0))
     per = None
     if st > 0 and ranks is not None and opts.get("explode_from") is not None:
-        per = T.stagger_unit_factors(f, float(opts["explode_from"]), float(opts["explode_to"]), ranks, st)
+        per = T.stagger_unit_factors(f, float(opts["explode_from"]), float(opts["explode_to"]), ranks, st, opts.get("ease", "smooth"))
     viewer.set_explode(f, render=render, per_unit=per)
 
 

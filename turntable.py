@@ -56,6 +56,29 @@ def ease(t: float, mode: str = "smooth") -> float:
     return t
 
 
+def ease_inverse(p: float, mode: str = "smooth") -> float:
+    """The time (0..1) at which ease(t, mode) reaches p: the other way round."""
+    p = min(1.0, max(0.0, float(p)))
+    if mode == "in":
+        return p ** 0.5
+    if mode == "out":
+        return 1.0 - (1.0 - p) ** 0.5
+    if mode == "smooth":
+        return 0.5 - float(np.sin(np.arcsin(1.0 - 2.0 * p) / 3.0))
+    return p
+
+
+def _ease_array(t, mode: str):
+    t = np.clip(np.asarray(t, float), 0.0, 1.0)
+    if mode == "in":
+        return t * t
+    if mode == "out":
+        return 1.0 - (1.0 - t) ** 2
+    if mode == "smooth":
+        return t * t * (3.0 - 2.0 * t)
+    return t
+
+
 def explode_factors(frames: int, start: float, end: float, mode: str = "smooth", hold: int = 0,
                     pingpong: bool = False) -> list:
     """The explode amount (0..1) for each of `frames` pictures: from `start` to `end`, eased, with `hold` still frames at
@@ -81,16 +104,22 @@ def explode_factors(frames: int, start: float, end: float, mode: str = "smooth",
     return seq
 
 
-def stagger_unit_factors(f: float, start: float, end: float, ranks, stagger: float) -> np.ndarray:
+def stagger_unit_factors(f: float, start: float, end: float, ranks, stagger: float, mode: str = "linear") -> np.ndarray:
     """The explode amount of each part when the animation as a whole is at `f` (between start and end) and the parts set off one
     after another: the part with rank 0 starts at once, the one with rank 1 starts `stagger` (0..0.9) of the way through, and
-    each takes the rest of the time. stagger 0 = all together."""
+    each takes the rest of the time. stagger 0 = all together.
+    `mode` is the ease the overall amount was made with. With 'smooth', 'in' or 'out' each part eases its own move with it, so a part
+    arrives gently (and a late one sets off gently) instead of being cut off at full speed when its time is up; 'linear' keeps hard ends."""
     ranks = np.asarray(ranks, float)
     stagger = min(0.9, max(0.0, float(stagger)))
     if stagger <= 0 or abs(end - start) < 1e-9:
         return np.full(len(ranks), float(f))
     p = (float(f) - start) / (end - start)
-    local = np.clip((p - stagger * ranks) / (1.0 - stagger), 0.0, 1.0)
+    if mode in ("smooth", "in", "out"):
+        q = ease_inverse(p, mode)                      # back to the plain timeline the overall amount was eased from
+        local = _ease_array(np.clip((q - stagger * ranks) / (1.0 - stagger), 0.0, 1.0), mode)
+    else:
+        local = np.clip((p - stagger * ranks) / (1.0 - stagger), 0.0, 1.0)
     return start + (end - start) * local
 
 
