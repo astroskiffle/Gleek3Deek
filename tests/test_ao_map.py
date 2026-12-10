@@ -122,7 +122,7 @@ def test_the_lantern_pair_case_is_listed_and_its_fixture_script_compiles():
     import gpucheck
     assert "lantern_pair" in [c[0] for c in gpucheck.CASES]
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    py_compile.compile(os.path.join(root, "make_lantern_fixture.py"), doraise=True)
+    py_compile.compile(os.path.join(root, "tools", "make_lantern_fixture.py"), doraise=True)
 
 
 

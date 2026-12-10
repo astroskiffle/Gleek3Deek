@@ -9,11 +9,16 @@ timeline. 'streamed' means the lines arrived while xatlas was working; 'at the e
 it finished, and the bar then falls back to the time-based guess."""
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
 
 import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder: this script lives in tools/
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def sphere(tri_target: int):

@@ -350,14 +350,14 @@ def _ao_view(v):
 
 
 def _lantern_pair_view(v):
-    """The synthetic lantern (make_lantern_fixture.py) loaded from its GLB and its FBX, side by side: the two files carry the
+    """The synthetic lantern (tools/make_lantern_fixture.py) loaded from its GLB and its FBX, side by side: the two files carry the
     same model, so they have to look alike (textures, solid parts, glow). Fails if one half is much darker than the other."""
     import formats
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gpu_fixtures")
     paths = [os.path.join(folder, "lantern_synth" + e) for e in (".glb", ".fbx")]
     for p in paths:
         if not os.path.isfile(p):
-            raise RuntimeError(f"missing {os.path.basename(p)}: make it with Blender and make_lantern_fixture.py")
+            raise RuntimeError(f"missing {os.path.basename(p)}: make it with Blender and tools/make_lantern_fixture.py")
     both = []
     for i, p in enumerate(paths):
         parts = formats.load_scene(p)

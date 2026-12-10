@@ -9,6 +9,9 @@ GLB made from the same model. No window opens. The text is also written to diag_
 import os
 import sys
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder: this script lives in tools/
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 here = os.path.dirname(os.path.abspath(__file__))
 lines = []
 

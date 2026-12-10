@@ -12,6 +12,9 @@ import time
 
 import numpy as np
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder: this script lives in tools/
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 here = os.path.dirname(os.path.abspath(__file__))
 out_dir = os.path.join(here, "diag_heat_out")
 os.makedirs(out_dir, exist_ok=True)

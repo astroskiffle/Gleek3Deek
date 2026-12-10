@@ -2,7 +2,7 @@
 
 Run it with Blender (any recent version) from the Gleek3Deek folder:
 
-    "C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe" -b --python make_lantern_fixture.py
+    "C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe" -b --python tools\\make_lantern_fixture.py
 
 It builds a lantern-like model with the traits that once made the old Lantern.glb/.fbx load differently:
   * a baked colour map with a few stray see-through texels (the loader must ignore them),
@@ -15,7 +15,7 @@ import os
 
 import bpy
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gpu_fixtures")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gpu_fixtures")   # the project folder's gpu_fixtures (this script lives in tools/)
 NAME = "lantern_synth"
 SIZE = 128
 

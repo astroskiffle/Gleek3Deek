@@ -692,9 +692,7 @@ def test_the_app_calls_no_vtk_method_that_vtk_9_7_removed():
     import glob, os, re
     root = os.path.join(os.path.dirname(__file__), "..")
     bad = []
-    for path in glob.glob(os.path.join(root, "*.py")):
-        if os.path.basename(path).startswith("diag_"):
-            continue
+    for path in glob.glob(os.path.join(root, "*.py")) + glob.glob(os.path.join(root, "tools", "*.py")):
         for n, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
             if re.search(r"\.(AddActor2D|RemoveActor2D)\(", line) and not line.lstrip().startswith("#"):
                 bad.append(f"{os.path.basename(path)}:{n}")

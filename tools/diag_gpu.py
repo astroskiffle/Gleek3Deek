@@ -12,7 +12,9 @@ def run(cmd):
     except Exception as e:
         return f"(could not run: {e})"
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder: this script lives in tools/
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 import gpu_pref
 p("python", sys.version.split()[0], "| executable:", sys.executable, "| base:", getattr(sys, "_base_executable", ""))
 p("running exe:", gpu_pref.running_exe())

@@ -7,11 +7,15 @@ It lists the packing options this xatlas build has, then packs a sphere (and a c
 option settings and prints the size and fill each gives. Paste the whole output."""
 from __future__ import annotations
 
+import os
 import sys
 import time
 
 import numpy as np
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder: this script lives in tools/
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 from diag_xatlas import sphere
 
 

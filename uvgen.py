@@ -460,13 +460,13 @@ def _xatlas_atlas(items, size, padding, cancel, fast: bool = False):
 # ---------------------------------------------------------------------------------------------------------
 # xatlas in its own process
 # ---------------------------------------------------------------------------------------------------------
-# xatlas (as wrapped for Python) prints only a short summary when it finishes, never percentages (see diag_xatlas.bat), so
+# xatlas (as wrapped for Python) prints only a short summary when it finishes, never percentages (see tools/diag_xatlas.bat), so
 # this stays empty in normal use and the bar uses the time-based guess. The reader is kept for builds that do print progress
 # (switch it on with the environment variable GLEEK_XATLAS_VERBOSE=1).
 # What the running xatlas says about itself, for the UV tab: {"stage": text, "frac": 0..1 over the whole run or None}.
 # It is written by the thread that watches the worker and read by the viewer's once-a-second timer.
 PROGRESS = {"stage": "", "frac": None}
-RAW_LOG = None            # set to a list to keep every line xatlas printed with its time (diag_xatlas.py does this)
+RAW_LOG = None            # set to a list to keep every line xatlas printed with its time (tools/diag_xatlas.py does this)
 
 # xatlas's stages in order, with a rough share of the whole run (the charts take by far the longest). The shares are
 # a guess, so the bar is only a guide; a stage not recognised leaves the bar to the time-based guess.

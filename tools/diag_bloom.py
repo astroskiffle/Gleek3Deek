@@ -8,6 +8,7 @@ import time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)   # the project folder: this script lives in tools/
 OUT = os.path.join(HERE, "diag_bloom_out")
 
 
@@ -128,5 +129,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, HERE)
+    sys.path.insert(0, ROOT)
     sys.exit(main())

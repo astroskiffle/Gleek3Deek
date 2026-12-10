@@ -10,6 +10,10 @@ dist/
 .venv-build/
 gleek3deek-library.json*
 diag_bloom_out/
+tools/diag_bloom_out/
+tools/diag_heat_out/
+tools/diag_*_started.txt
+tools/diag_*_log.txt
 
 gleek3deek-library.json
 gleek3deek-library.json.bak

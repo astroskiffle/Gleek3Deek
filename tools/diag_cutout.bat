@@ -1,8 +1,9 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+rem This file lives in the tools folder; go up to the project folder, where .venv and the modules are.
+cd /d "%~dp0.."
 if "%~1"=="" (
-    echo Usage: diag_heat.bat model.glb
+    echo Usage: diag_cutout.bat model.glb
     pause
     exit /b 1
 )
@@ -12,5 +13,5 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 call ".venv\Scripts\activate.bat"
-python diag_heat.py %*
+python tools\diag_cutout.py %*
 pause
