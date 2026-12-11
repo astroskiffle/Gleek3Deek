@@ -1024,7 +1024,7 @@ class MaterialsPanel(QWidget):
                 if r["open_parts"]:
                     vol += f"<br><i>{r['open_parts']} open part(s) are not counted</i>"
             else:
-                vol = ("not available: this CAD file holds only surfaces, not a closed solid" if r.get("exact")
+                vol = ("not available: " + CM.no_volume_reason(r.get("cad_faces"), r.get("cad_sewn"), r.get("cad_solids", 0)) if r.get("exact")
                        else "not available: no part is closed (watertight)")
             c = np.asarray(r["com"]) * k
             rows = [("Size (x × y × z)", f"{fmt_num(d[0])} × {fmt_num(d[1])} × {fmt_num(d[2])} {u}"),

@@ -23,6 +23,7 @@ import html
 import io
 import json
 import os
+from cad_materials import no_volume_reason
 import subprocess
 import sys
 import time
@@ -194,7 +195,7 @@ def format_text(res: dict, want: set) -> str:
             row("Measure", f"box {fmt_num(b[0])} × {fmt_num(b[1])} × {fmt_num(b[2])} {u} · oriented "
                            f"{fmt_num(o[0])} × {fmt_num(o[1])} × {fmt_num(o[2])} {u}")
             vol = (f"{fmt_num(ms['volume'])} {u}³ (≈ {fmt_num(ms['volume_litres'])} litres)" if ms["volume"] is not None
-                   else "not available (this CAD file holds only surfaces, no closed solid)" if ms.get("exact")
+                   else "not available (" + no_volume_reason(ms.get("cad_faces"), ms.get("cad_sewn"), ms.get("cad_solids", 0)) + ")" if ms.get("exact")
                    else "not available (no closed part)")
             c = ms["centre_of_mass"]
             if ms.get("mass_g") is not None:

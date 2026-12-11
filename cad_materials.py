@@ -160,3 +160,18 @@ def combine_facts(parts):
     return {"area": sum(p["area"] for p in parts), "volume": None if any(v is None for v in vols) else sum(vols),
             "solids": sum(p["solids"] for p in parts), "faces": sum(p["faces"] for p in parts),
             "sewn": any(p.get("sewn") for p in parts), "sew_tolerance": max(p.get("sew_tolerance", 0.0) for p in parts)}
+
+
+def no_volume_reason(faces, sewn, solids=0) -> str:
+    """Why a CAD file has no volume, in a few words (the file has no closed solid and the stitching did not give one)."""
+    try:
+        faces = int(faces or 0)
+    except (TypeError, ValueError):
+        faces = 0
+    if not sewn and not solids and faces > SEW_MAX_FACES:
+        return (f"this CAD file has {faces:,} faces, more than the {SEW_MAX_FACES:,} that are stitched into a solid, so it was not "
+                "stitched and has no volume")
+    if sewn:
+        return "its surfaces were stitched together but do not close into a solid"
+    return "this CAD file holds only surfaces, not a closed solid"
+

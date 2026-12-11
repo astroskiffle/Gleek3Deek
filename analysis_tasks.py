@@ -508,6 +508,8 @@ def audit_model(actors: list, path: str, want, units=("m", "m"), density=None) -
                 f2 = f.get(src, 1.0)
                 res["measure"]["exact"] = True
                 res["measure"]["cad_solids"] = facts["solids"]
+                res["measure"]["cad_faces"] = facts["faces"]
+                res["measure"]["cad_sewn"] = facts["sewn"]
                 res["measure"]["surface_area"] = facts["area"] * k * k
                 res["measure"]["volume"] = None if facts["volume"] is None else facts["volume"] * k ** 3
                 res["measure"]["volume_litres"] = None if facts["volume"] is None else facts["volume"] * f2 ** 3 * 1000.0

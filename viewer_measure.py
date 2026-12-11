@@ -92,6 +92,7 @@ class MeasureMixin:
         if facts is None:
             return
         r["area"], r["exact"] = facts["area"], True
+        r["cad_faces"], r["cad_sewn"], r["cad_solids"] = facts["faces"], facts["sewn"], facts["solids"]
         if facts["volume"] is not None:
             r["volume"], r["open_parts"], r["closed_parts"] = facts["volume"], 0, max(facts["solids"], 1)
 

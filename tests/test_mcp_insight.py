@@ -258,10 +258,10 @@ def test_a_cad_file_with_only_surfaces_says_so_instead_of_staying_silent_about_t
     a["cad"] = {"note": "x"}
     a["measure"] = {"open_parts": 1, "closed_parts": 0, "exact": True, "volume": None, "cad_solids": 0}
     out = I.issues_digest(a)
-    f = [x for x in out["issues"] if x["what"] == "CAD file holds only surfaces"]
+    f = [x for x in out["issues"] if x["what"] == "CAD file has no volume"]
     assert len(f) == 1 and f[0]["severity"] == "low" and "closed solid" in f[0]["why"]
     a["measure"] = {"open_parts": 0, "closed_parts": 1, "exact": True, "volume": 3677.9, "cad_solids": 1}
-    assert not any(x["what"] == "CAD file holds only surfaces" for x in I.issues_digest(a)["issues"])
+    assert not any(x["what"] == "CAD file has no volume" for x in I.issues_digest(a)["issues"])
 
 
 def test_stitching_tolerances_run_from_tight_to_loose_and_scale_with_the_model():
@@ -282,3 +282,18 @@ def test_the_stitched_flag_and_tolerance_travel_with_the_facts():
     assert old["sewn"] is False and old["sew_tolerance"] == 0.0
     both = C.combine_facts([f, C.unpack_facts(C.pack_facts(1, 1, 1, 1))])
     assert both["sewn"] is True and both["sew_tolerance"] == pytest.approx(0.002)
+
+
+def test_the_reason_a_cad_file_has_no_volume_names_the_real_cause():
+    import cad_materials as C
+    assert "holds only surfaces" in C.no_volume_reason(31, False, 0)
+    big = C.no_volume_reason(120000, False, 0)
+    assert "120,000 faces" in big and f"{C.SEW_MAX_FACES:,}" in big and "not stitched" in big
+    assert "stitched together but do not close" in C.no_volume_reason(500, True, 0)
+    assert "holds only surfaces" in C.no_volume_reason(None, False, 0) and "holds only surfaces" in C.no_volume_reason("x", None)
+    a = audit()
+    a["cad"] = {"note": "x"}
+    a["measure"] = {"open_parts": 1, "closed_parts": 0, "exact": True, "volume": None, "cad_solids": 0, "cad_faces": 120000, "cad_sewn": False}
+    f = [x for x in I.issues_digest(a)["issues"] if x["what"] == "CAD file has no volume"][0]
+    assert f["why"].startswith("This CAD file has 120,000 faces") and "no volume" in f["why"]
+
