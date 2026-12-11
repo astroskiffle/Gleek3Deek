@@ -918,7 +918,7 @@ def _cad_cmd(path: str, out: str) -> list:
 CAD_TIMEOUT_S = 30 * 60
 CAD_CACHE_DIR: "Path | None" = None          # set by the app; None = a folder in the system temp directory
 CAD_CACHE_MAX_BYTES = 2 * 1024 ** 3          # the converted meshes never take more than 2 GB together
-_CAD_CACHE_TAG = "cad1"                      # bump when the conversion changes, so old meshes are not reused
+_CAD_CACHE_TAG = "cad2"                      # bump when the conversion changes, so old meshes are not reused
 
 
 def cad_cache_dir() -> Path:
