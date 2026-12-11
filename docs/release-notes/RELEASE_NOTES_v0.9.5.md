@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.5
 
-(In progress. Entries are added here as each change is made.)
+Path-traced glass, metal and glowing parts now match the shaded view, with a ground material, a new set of AI-server tools, a faster-starting folder build and optional USD and CAD installers for the exe.
 
 ## New
 
