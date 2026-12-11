@@ -17,6 +17,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
+from cad_materials import CAD_FACTS_NAME, pack_facts, unpack_facts
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
@@ -766,7 +767,40 @@ def _cq_polydata(shape) -> vtkPolyData:
     diag = max(float(bb.DiagonalLength), 1e-6)
     verts, tris = shape.tessellate(min(0.05, diag * 0.0004), 0.15)         # fine enough that curved faces look round
     v = np.array([(p.x, p.y, p.z) for p in verts], dtype=np.float32)
-    return smooth_cad_mesh(arrays_to_polydata(v, np.array(tris, dtype=np.int64)))
+    pd = smooth_cad_mesh(arrays_to_polydata(v, np.array(tris, dtype=np.int64)))
+    facts = _cq_facts(shape)
+    if facts is not None:
+        from vtkmodules.vtkCommonCore import vtkDoubleArray
+        arr = vtkDoubleArray()
+        arr.SetName(CAD_FACTS_NAME)
+        arr.SetNumberOfComponents(1)
+        for x in facts:
+            arr.InsertNextValue(x)
+        pd.GetFieldData().AddArray(arr)
+    return pd
+
+
+def _cq_facts(shape):
+    """The exact area and volume of the shape itself, from OpenCASCADE (see cad_materials.pack_facts), or None if it cannot say.
+    The volume is the sum over the closed solids; a shape made only of surfaces has none."""
+    try:
+        solids = list(shape.Solids())
+        faces = list(shape.Faces())
+        vol = sum(abs(float(s.Volume())) for s in solids) if solids else None
+        return pack_facts(float(shape.Area()), vol, len(solids), len(faces))
+    except Exception:
+        return None
+
+
+def cad_facts_of(pd):
+    """The exact facts stored with a converted CAD mesh (cad_materials.unpack_facts), or None."""
+    try:
+        arr = pd.GetFieldData().GetArray(CAD_FACTS_NAME)
+        if arr is None:
+            return None
+        return unpack_facts([arr.GetValue(i) for i in range(arr.GetNumberOfTuples())])
+    except Exception:
+        return None
 
 
 def smooth_cad_mesh(pd: vtkPolyData) -> vtkPolyData:
@@ -2960,9 +2994,11 @@ def _load_scene(path: str) -> list:
                     return actors
             except Exception:
                 pass                              # load_any reports the detailed error
-        a = make_actor(load_any(p))
+        pd = load_any(p)
+        a = make_actor(pd)
         a._plain = True                              # no material came with the file: the Parts panel's default material can be applied
         a._cad = ext in CAD
+        a._cad_facts = cad_facts_of(pd) if a._cad else None       # exact area and volume of the CAD solid, when the reader gave them
         return [a]
 
 

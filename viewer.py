@@ -423,6 +423,7 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
                 pass
             self.renderer.AddActor(a)
         self.actors = actors
+        self._cad_default_units(actors)
         self.apply_default_material(render=False)          # parts with no material of their own get the chosen default (aluminium for CAD)
         self._sync_transp_action(self.transparent)
         self._apply_transparency()
@@ -560,6 +561,16 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         self._update_info()
 
     # ----- export / convert --------------------------------------------------
+    def _cad_default_units(self, actors):
+        """A CAD file is in millimetres (OpenCASCADE converts to them), so unless the user has chosen units themselves, a CAD model
+        is measured in mm and any other model in metres, as before."""
+        if self.settings.value("measure_src") is not None:
+            return                                                  # the user's own choice stands
+        want = "mm" if actors and all(getattr(a, "_cad", False) for a in actors) else "m"
+        if self.unit_src != want or self.unit_disp != want:
+            self.unit_src = self.unit_disp = want
+            self._measure_result = None
+
     def open_export_dialog(self, only=None):
         """Export dialog. `only`: part indices chosen in the Parts list (the dialog then starts on 'Selected parts')."""
         if not isinstance(only, (list, tuple, set, frozenset)):

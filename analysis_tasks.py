@@ -9,6 +9,7 @@ from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkDataSetAttributes, vtkPolyData
 from formats import UV_VDOWN_FIELD, mark_uv_v_down, _face_count, _mapper_data, uv_v_down
 import uvgen
+from cad_materials import CAD_NOTE, CAD_UNIT, combine_facts
 from analysis_audit import MESH_TESTS, UNITS, material_summary, measure_model, mesh_diagnose, unit_scale
 from analysis_model import LOD_LEVELS, collect_model_info, collect_textures, lod_decimate, texture_facts, texture_fingerprint
 from analysis_uv import Cancelled, UV_HEAT_DEFAULTS, UV_ISLAND_MAX_TRIS, UV_ISLAND_TESTS, UV_TESTS, _check, fan_triangulate, uv_diagnose, uv_island_tests, uv_metrics, weighted_median
@@ -412,9 +413,15 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
     """Everything the panels show, as plain data. `want` picks the sections (see AUDIT_SECTIONS); 'info' is
     always included. `units` = (what a model unit means, the unit to report in)."""
     want = set(want) | {"info"}
-    src, disp = units
+    cad = bool(actors) and all(getattr(a, "_cad", False) for a in actors)
+    facts = combine_facts(getattr(a, "_cad_facts", None) for a in actors) if cad else None
+    src, disp = units or ((CAD_UNIT, CAD_UNIT) if cad else ("m", "m"))        # units=None: CAD files are millimetres, others metres
     k = unit_scale(src, disp)
     res: dict = {"file": path, "units": {"model": src, "report": disp}}
+    if cad:
+        res["cad"] = {"note": CAD_NOTE, "exact_measures": facts is not None,
+                      "skipped": sorted(want & {"textures", "uv"})}      # a CAD file has no UVs or textures to audit
+        want -= {"textures", "uv"}
     info = collect_model_info(actors, path, "")
     info.pop("up", None)
     if info.get("dims"):
@@ -478,6 +485,14 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
                 "volume_litres": None if vol is None else vol * f.get(src, 1.0) ** 3 * 1000.0,
                 "centre_of_mass": np.asarray(r["com"]) * k, "centre_of_mass_basis": r["com_kind"],
                 "closed_parts": r["closed_parts"], "open_parts": r["open_parts"], "unit": disp}
+            if facts is not None:            # the solid's own area and volume (OpenCASCADE), not the generated mesh's
+                f2 = f.get(src, 1.0)
+                res["measure"]["exact"] = True
+                res["measure"]["surface_area"] = facts["area"] * k * k
+                res["measure"]["volume"] = None if facts["volume"] is None else facts["volume"] * k ** 3
+                res["measure"]["volume_litres"] = None if facts["volume"] is None else facts["volume"] * f2 ** 3 * 1000.0
+                if facts["volume"] is not None:
+                    res["measure"]["closed_parts"], res["measure"]["open_parts"] = max(facts["solids"], 1), 0
         else:
             res["measure"] = {}
 

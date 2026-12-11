@@ -99,3 +99,40 @@ def apply_to_actor(actor, key: str, hex_colour: str = "") -> None:
         actor._defmat = key
     p.Modified()
     actor.Modified()
+
+
+# ----- what a CAD file's exact surfaces say, kept beside the generated mesh -------------------------------------------------------
+# The reader's separate process measures the solid itself (OpenCASCADE), which is exact, and stores four numbers in the mesh file's
+# field data so they survive the cache. A mesh of a CAD part is only an approximation of it: its open edges, winding and triangle
+# count say how the surfaces were cut into triangles, not what is wrong with the part.
+CAD_FACTS_NAME = "GleekCadFacts"
+CAD_UNIT = "mm"          # OpenCASCADE's STEP and IGES readers convert to millimetres; BREP carries no unit and is taken as millimetres
+CAD_NOTE = ("A CAD file holds exact surfaces; this mesh was generated from them. UVs and textures do not apply, and open edges, "
+            "winding and triangle count describe how the surfaces were cut into triangles, not the part itself.")
+
+
+def pack_facts(area, volume, solids, faces) -> list:
+    """[area, volume (-1 = the shape has no closed solid), solid count, face count]."""
+    return [float(area), -1.0 if volume is None else float(volume), float(solids), float(faces)]
+
+
+def unpack_facts(values):
+    """The dict for four stored numbers, or None when they are missing or unusable."""
+    try:
+        v = [float(x) for x in values]
+    except (TypeError, ValueError):
+        return None
+    if len(v) < 4 or any(x != x or x in (float("inf"), float("-inf")) for x in v) or v[0] < 0:
+        return None
+    return {"area": v[0], "volume": v[1] if v[1] >= 0 else None, "solids": int(v[2]), "faces": int(v[3])}
+
+
+def combine_facts(parts):
+    """One set of facts for a whole model made of several parts, or None when any part lacks them. The volume is the sum when every
+    part is a solid, otherwise None."""
+    parts = list(parts)
+    if not parts or any(p is None for p in parts):
+        return None
+    vols = [p["volume"] for p in parts]
+    return {"area": sum(p["area"] for p in parts), "volume": None if any(v is None for v in vols) else sum(vols),
+            "solids": sum(p["solids"] for p in parts), "faces": sum(p["faces"] for p in parts)}

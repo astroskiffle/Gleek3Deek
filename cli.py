@@ -137,6 +137,9 @@ def format_text(res: dict, want: set) -> str:
         d = info["dims"]
         row("Size", f"{fmt_num(d[0])} × {fmt_num(d[1])} × {fmt_num(d[2])} {u}  (bounding box)")
 
+    if res.get("cad"):
+        row("CAD", res["cad"]["note"])
+
     tx = res.get("textures")
     if tx is not None:
         if not tx["entries"]:
@@ -156,7 +159,7 @@ def format_text(res: dict, want: set) -> str:
         if not me:
             row("Mesh", "no polygon surface to analyse")
         else:
-            row("Mesh", ("watertight" if me["watertight"] else "NOT watertight") + f" · {_n(me['pieces'])} piece(s) · "
+            row("Mesh", ("generated mesh: " if res.get("cad") else "") + ("watertight" if me["watertight"] else "NOT watertight") + f" · {_n(me['pieces'])} piece(s) · "
                 f"{_n(me['loose'])} loose vertices · {_n(me['dup_verts'])} vertices share a position")
             found = [(lab, me["tests"][k]) for k, lab, *_r in MESH_TESTS if me["tests"].get(k)]
             L.append(f"    open edges {_n(me['boundary_edges'])} · non-manifold edges {_n(me['nonman_edges'])}")
@@ -189,7 +192,7 @@ def format_text(res: dict, want: set) -> str:
             vol = (f"{fmt_num(ms['volume'])} {u}³ (≈ {fmt_num(ms['volume_litres'])} litres)" if ms["volume"] is not None
                    else "not available (no closed part)")
             c = ms["centre_of_mass"]
-            L.append(f"    area {fmt_num(ms['surface_area'])} {u}² · volume {vol}")
+            L.append(f"    area {fmt_num(ms['surface_area'])} {u}² · volume {vol}" + (" (exact, from the CAD surfaces)" if ms.get("exact") else ""))
             L.append(f"    centre of mass {fmt_num(c[0])}, {fmt_num(c[1])}, {fmt_num(c[2])} {u}"
                      + ("" if ms["centre_of_mass_basis"] == "volume" else " (of the surface)")
                      + (f" · {ms['open_parts']} open part(s) not in the volume" if ms["open_parts"] else ""))
@@ -499,6 +502,9 @@ def audit_isolated(path: str, argv_opts: list, timeout: int) -> dict:
 
 
 def parse_units(text: str):
+    """(model unit, shown unit), or None for "auto": millimetres for CAD files, metres for the rest."""
+    if text in ("", "auto"):
+        return None
     keys = [k for k, _l, _f in UNITS]
     src, _, disp = text.partition(":")
     disp = disp or src
@@ -526,8 +532,8 @@ def build_parser() -> argparse.ArgumentParser:
                  ("parts", "a list of every part: number, name, size, faces, colour, maps (not part of --all)")):
         p.add_argument("--" + s, action="store_true", help=h)
     p.add_argument("--all", action="store_true", help="info, textures, mesh, uv and measure")
-    p.add_argument("--units", default="m", metavar="SRC[:SHOWN]",
-                   help="what one model unit means, and the unit to report in, e.g. m, mm or mm:cm (default m). "
+    p.add_argument("--units", default="auto", metavar="SRC[:SHOWN]",
+                   help="what one model unit means, and the unit to report in, e.g. m, mm or mm:cm (default auto: mm for CAD files, m for the rest). "
                         "Choices: " + ", ".join(k for k, _l, _f in UNITS))
     p.add_argument("--json", action="store_true", help="print JSON instead of text (same as --format json)")
     p.add_argument("--format", choices=REPORT_FORMATS, metavar="FORMAT",

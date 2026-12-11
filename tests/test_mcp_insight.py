@@ -217,3 +217,37 @@ def test_the_issues_note_says_finding_or_findings():
     assert I.issues_digest(a, limit=2)["more"].startswith("1 lower-ranked finding left out")
     b = audit(mesh__nonman=1, mesh__winding=1, mesh__dupface=1, mesh__degen=1)
     assert I.issues_digest(b, limit=2)["more"].startswith("2 lower-ranked findings left out")
+
+
+def test_a_cad_mesh_is_judged_as_a_generated_mesh_never_high():
+    a = audit(mesh__boundary=5200, mesh__winding=3500, mesh__nonman=4)
+    a["cad"] = {"note": "A CAD file holds exact surfaces; this mesh was generated from them."}
+    a["uv"], a["textures"] = {}, {}                                   # the audit leaves these out for CAD
+    a["measure"] = {"open_parts": 1, "closed_parts": 0, "exact": False}
+    out = I.issues_digest(a)
+    assert out["counts"]["high"] == 0 and out["counts"]["medium"] == 0
+    assert all(f["what"].startswith("Generated mesh: ") and f["severity"] == "low" for f in out["issues"] if "mesh" in f["what"].lower())
+    assert "cad" in out and "mesh (generated from the CAD surfaces)" in out["checked"] and "uv" not in out["checked"]
+    assert {f["what"] for f in out["issues"]} >= {"Generated mesh: open (boundary) edges", "Generated mesh: inconsistent winding"}
+
+
+def test_an_exact_cad_volume_means_no_open_part_warning():
+    a = audit()
+    a["cad"] = {"note": "x"}
+    a["measure"] = {"open_parts": 0, "closed_parts": 1, "exact": True}
+    assert I.issues_digest(a)["issues"] == []
+    a["measure"] = {"open_parts": 1, "closed_parts": 0, "exact": True}                     # even if mesh-based counts said open
+    assert not any("Open parts" in f["what"] for f in I.issues_digest(a)["issues"])
+
+
+def test_the_exact_cad_facts_pack_and_unpack_and_combine():
+    import cad_materials as C
+    f = C.unpack_facts(C.pack_facts(170962.5, 2.5e6, 1, 40))
+    assert f == {"area": 170962.5, "volume": 2.5e6, "solids": 1, "faces": 40}
+    assert C.unpack_facts(C.pack_facts(10.0, None, 0, 3))["volume"] is None            # surfaces only: no volume
+    assert C.unpack_facts([1.0, 2.0]) is None and C.unpack_facts(None) is None and C.unpack_facts([float("nan")] * 4) is None
+    assert C.unpack_facts([-1.0, 1.0, 1.0, 1.0]) is None
+    one, two = C.unpack_facts(C.pack_facts(10, 5, 1, 6)), C.unpack_facts(C.pack_facts(20, 7, 2, 12))
+    assert C.combine_facts([one, two]) == {"area": 30.0, "volume": 12.0, "solids": 3, "faces": 18}
+    assert C.combine_facts([one, None]) is None and C.combine_facts([]) is None
+    assert C.combine_facts([one, C.unpack_facts(C.pack_facts(4, None, 0, 1))])["volume"] is None

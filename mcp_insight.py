@@ -171,6 +171,17 @@ _UV = {
 }
 
 
+def _cad_mesh_finding(key, sev, what):
+    """Severity, label, reason and advice for a mesh test on a mesh generated from CAD surfaces. Never above "low": a gap or a flipped
+    triangle here usually means two surfaces of the file do not meet exactly (common with IGES) or were cut into triangles a little
+    differently, which says little about the part. Zero-area triangles and duplicate faces stay as hints at "low" too."""
+    why = ("this mesh was generated from the CAD surfaces, so this describes how they were cut into triangles; it is often a hairline "
+           "gap between surfaces that do not meet exactly (common with IGES), not a fault in the part")
+    fix = ("if you need a watertight solid, sew or heal the shells in the CAD program, or export STEP solids; for viewing or rendering "
+           "it can be ignored")
+    return "low", "Generated mesh: " + what[0].lower() + what[1:], why, fix
+
+
 def _finding(sev, what, count, of, why, fix, unit):
     f = {"severity": sev, "what": what, "count": int(count), "why": why, "fix": fix}
     if of:
@@ -190,18 +201,23 @@ def issues_digest(audit_file: dict, limit: int = 12) -> dict:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ToolError("limit must be a whole number from 1 to 50")
     info = audit_file.get("info") or {}
+    cad = audit_file.get("cad")
     mesh, uv, tex = audit_file.get("mesh") or {}, audit_file.get("uv") or {}, audit_file.get("textures") or {}
     found, checked = [], []
     tris = mesh.get("tris") or info.get("tris") or 0
     if mesh:
-        checked.append("mesh")
+        checked.append("mesh (generated from the CAD surfaces)" if cad else "mesh")
         for key, (sev, what, why, fix) in _MESH.items():
             n = (mesh.get("tests") or {}).get(key, 0)
             if n:
+                if cad:     # the mesh is a by-product of cutting exact surfaces into triangles: a hint about the file, never a high-ranked fault
+                    sev, what, why, fix = _cad_mesh_finding(key, sev, what)
                 found.append(_finding(sev, what, n, tris, why, fix, "triangles"))
         if mesh.get("inverted_pieces") and not (mesh.get("tests") or {}).get("inverted"):
-            found.append(_finding("high", "Inside-out pieces", mesh["inverted_pieces"], 0, _MESH["inverted"][2],
-                                  _MESH["inverted"][3], "pieces"))
+            sev, what, why, fix = ("high", "Inside-out pieces", _MESH["inverted"][2], _MESH["inverted"][3])
+            if cad:
+                sev, what, why, fix = _cad_mesh_finding("inverted", sev, what)
+            found.append(_finding(sev, what, mesh["inverted_pieces"], 0, why, fix, "pieces"))
     if uv:
         checked.append("uv")
         utris = uv.get("tris") or 0
@@ -239,7 +255,7 @@ def issues_digest(audit_file: dict, limit: int = 12) -> dict:
     meas = audit_file.get("measure") or {}
     if meas:
         checked.append("measure")
-        if meas.get("open_parts"):
+        if meas.get("open_parts") and not meas.get("exact"):
             found.append(_finding("low", "Open parts have no volume", meas["open_parts"], (meas.get("open_parts") or 0) + (meas.get("closed_parts") or 0),
                                   "volume and centre of mass are only exact for closed parts", "close the holes if you need a volume", "parts"))
     found.sort(key=lambda f: (SEVERITY[f["severity"]], -(f.get("share_pct") or 0.0), -f["count"]))
@@ -249,6 +265,8 @@ def issues_digest(audit_file: dict, limit: int = 12) -> dict:
            "verdict": ("no problems found in " + ", ".join(checked)) if checked and not found else
                       (f"{counts['high']} high, {counts['medium']} medium, {counts['low']} low" if found else "nothing to judge"),
            "issues": found[:limit]}
+    if cad:
+        out["cad"] = cad.get("note")
     if len(found) > limit:
         n = len(found) - limit
         out["more"] = f"{n} lower-ranked finding{'' if n == 1 else 's'} left out; raise limit"

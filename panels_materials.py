@@ -887,6 +887,9 @@ class MaterialsPanel(QWidget):
         elif not ready:
             self.uv_note.setText("Press “Run UV tests” to analyse the UVs. Nothing is calculated until you do, "
                                  "so models open quickly.")
+        elif not c["has_uv"] and v.actors and all(getattr(a, "_cad", False) for a in v.actors):
+            self.uv_note.setText("A CAD file holds exact surfaces and has no UVs, so there is nothing to test. "
+                                 "“Generate UVs…” can make some for the generated mesh if you need to texture it.")
         elif not c["has_uv"]:
             self.uv_note.setText("This model (or part) has no UV coordinates, so there is nothing to test. "
                                  "STL, PLY and most CAD files carry no UVs. “Generate UVs…” can make some.")
@@ -952,8 +955,14 @@ class MaterialsPanel(QWidget):
                 ("Open edges", f"{t['boundary_edges']:,}"),
                 ("Non-manifold edges", f"{t['nonman_edges']:,}")]
         html_rows = "".join(f"<tr><td style='padding-right:10px'>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows)
-        verdict = ("Closed and consistent (watertight)." if t["watertight"] else
-                   "Not watertight: it has open or non-manifold edges, or inconsistent winding.")
+        if v.actors and all(getattr(a, "_cad", False) for a in v.actors):          # a mesh cut from exact CAD surfaces
+            verdict = ("This mesh was generated from the CAD surfaces and is closed and consistent." if t["watertight"] else
+                       "This mesh was generated from the CAD surfaces. It has open edges or inconsistent winding, which usually means "
+                       "surfaces in the file that do not meet exactly (common with IGES), not a fault in the part. The area and volume on "
+                       "the Measure tab are exact, taken from the CAD surfaces themselves.")
+        else:
+            verdict = ("Closed and consistent (watertight)." if t["watertight"] else
+                       "Not watertight: it has open or non-manifold edges, or inconsistent winding.")
         self.mesh_stats.setText(f"<table>{html_rows}</table>")
         for k, lab in self.mesh_count_labels.items():
             lab.setText(f"{t['n_' + k]:,}")
@@ -996,8 +1005,8 @@ class MaterialsPanel(QWidget):
             c = np.asarray(r["com"]) * k
             rows = [("Size (x × y × z)", f"{fmt_num(d[0])} × {fmt_num(d[1])} × {fmt_num(d[2])} {u}"),
                     ("Oriented box", f"{fmt_num(o[0])} × {fmt_num(o[1])} × {fmt_num(o[2])} {u}"),
-                    ("Surface area", f"{fmt_num(r['area'] * k * k)} {u}²"),
-                    ("Volume", vol),
+                    ("Surface area", f"{fmt_num(r['area'] * k * k)} {u}²" + (" (exact, from the CAD surfaces)" if r.get("exact") else "")),
+                    ("Volume", vol + (" (exact)" if r.get("exact") and r["volume"] is not None else "")),
                     ("Centre of mass" + ("" if r["com_kind"] == "volume" else " (of the surface)"),
                      f"{fmt_num(c[0])}, {fmt_num(c[1])}, {fmt_num(c[2])} {u}")]
             self.ms_result.setText("<table>" + "".join(

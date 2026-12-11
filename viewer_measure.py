@@ -6,6 +6,7 @@ import math
 import numpy as np
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
+from cad_materials import combine_facts
 from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts
 from formats import _mapper_data
 from vtkmodules.vtkCommonCore import vtkIdList
@@ -72,9 +73,24 @@ class MeasureMixin:
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self._measure_result = measure_model(self._world_parts()) or None
+            self._measure_exact_cad()
         finally:
             QApplication.restoreOverrideCursor()
         self.measure_changed.emit()
+
+    def _measure_exact_cad(self):
+        """For CAD parts, replace the area and volume measured on the generated mesh with the exact ones from the solid itself, when
+        every shown part has them (the reader stores them with the mesh)."""
+        r = self._measure_result
+        if not r:
+            return
+        shown = [a for a in self.actors if a.GetVisibility()]
+        facts = combine_facts(getattr(a, "_cad_facts", None) for a in shown) if shown and all(getattr(a, "_cad", False) for a in shown) else None
+        if facts is None:
+            return
+        r["area"], r["exact"] = facts["area"], True
+        if facts["volume"] is not None:
+            r["volume"], r["open_parts"], r["closed_parts"] = facts["volume"], 0, max(facts["solids"], 1)
 
     def set_units(self, src: str, disp: str):
         keys = [k for k, _l, _f in UNITS]
