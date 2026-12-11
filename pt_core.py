@@ -651,6 +651,25 @@ def repair_normals(verts, faces, normals):
     return n
 
 
+def colours_to_u8(raw) -> np.ndarray | None:
+    """Per-vertex colours as N x 3 uint8 display values, from whatever number type the file carried: 8-bit as they are, 16-bit
+    from the top byte, floats from 0..1 (a glTF COLOR_0 is usually floats) or from 0..255 when they run past 1. None for a shape
+    that is not N x 3 or N x 4."""
+    a = np.asarray(raw)
+    if a.ndim != 2 or a.shape[1] not in (3, 4) or a.shape[0] == 0:
+        return None
+    a = a[:, :3]
+    if a.dtype == np.uint8:
+        return np.ascontiguousarray(a)
+    if a.dtype == np.uint16:
+        return np.ascontiguousarray((a >> 8).astype(np.uint8))
+    f = a.astype(np.float32)
+    top = float(np.nanmax(f)) if f.size else 0.0
+    if top > 1.0001:
+        f = f / 255.0 if top <= 255.0 else f / 65535.0
+    return np.ascontiguousarray(np.rint(np.clip(np.nan_to_num(f), 0.0, 1.0) * 255.0).astype(np.uint8))
+
+
 def scale_map(ch, k) -> np.ndarray:
     """A one-channel uint8 map multiplied by a factor (1 returns it unchanged), as the shaded view multiplies a glTF
     roughness or metallic factor into its map."""

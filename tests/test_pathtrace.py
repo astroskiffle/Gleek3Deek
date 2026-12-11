@@ -2222,3 +2222,18 @@ def test_the_part_builder_really_passes_roughness_and_metal_to_the_mesh():
         lines = [ln for ln in src.splitlines() if key in ln]
         assert len(lines) == 1, key
         assert "#" not in lines[0].split(key)[0], f"{key} is inside a comment"
+
+
+def test_vertex_colours_are_read_whatever_number_type_the_file_carried():
+    f = np.array([[0.0, 0.5, 1.0, 1.0], [1.0, 1.0, 1.0, 0.2]], np.float32)             # a glTF COLOR_0: floats 0..1, with alpha
+    c = pt_core.colours_to_u8(f)
+    assert c.dtype == np.uint8 and c.shape == (2, 3)
+    assert c.tolist() == [[0, 128, 255], [255, 255, 255]]
+    u8 = np.array([[10, 20, 30, 255]], np.uint8)
+    assert pt_core.colours_to_u8(u8).tolist() == [[10, 20, 30]]
+    u16 = np.array([[65535, 256 * 7, 0]], np.uint16)
+    assert pt_core.colours_to_u8(u16).tolist() == [[255, 7, 0]]
+    big = np.array([[255.0, 128.0, 0.0]], np.float32)                                   # floats that run to 255 are 0..255 values
+    assert pt_core.colours_to_u8(big).tolist() == [[255, 128, 0]]
+    assert pt_core.colours_to_u8(np.zeros((3, 2), np.float32)) is None
+    assert pt_core.colours_to_u8(np.zeros((0, 3), np.float32)) is None

@@ -124,8 +124,8 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         if m.GetScalarVisibility() and a.GetTexture() is None and a.GetProperty().GetTexture("albedoTex") is None:
             cell = m.GetScalarMode() == 2                                               # VTK_SCALAR_MODE_USE_CELL_DATA
             arr = out.GetCellData().GetScalars() if cell else out.GetPointData().GetScalars()
-            if arr is not None and arr.GetDataTypeSize() == 1 and arr.GetNumberOfComponents() in (3, 4) and "char" in arr.GetDataTypeAsString().lower():
-                c = numpy_support.vtk_to_numpy(arr)[:, :3].astype(np.uint8)
+            c = pt_core.colours_to_u8(numpy_support.vtk_to_numpy(arr)) if arr is not None else None    # 8-bit, 16-bit or float colours (a glTF COLOR_0 is floats)
+            if c is not None:
                 if cell and len(c) == len(faces):                                      # a colour per face: give every face its own corners
                     verts, nrm_a, uv_a = verts[faces.reshape(-1)], None if nrm_a is None else nrm_a[faces.reshape(-1)], None if uv_a is None else uv_a[faces.reshape(-1)]
                     faces = np.arange(len(verts), dtype=np.int64).reshape(-1, 3)
