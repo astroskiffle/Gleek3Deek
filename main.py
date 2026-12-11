@@ -58,6 +58,7 @@ if any(a in ("--version", "--list-formats") for a in sys.argv[1:]):   # answers 
     sys.exit(0)
 
 if len(sys.argv) > 3 and sys.argv[1] == "cad-worker":          # the CAD (OpenCASCADE) reader's separate process: no window, no Qt
+    extras_path.prefer_extras_for_cad()                          # run.bat: cadquery with its own matching VTK from `extras`, if installed
     from formats import cad_worker
     sys.exit(cad_worker(sys.argv[2], sys.argv[3]))
 

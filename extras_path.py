@@ -77,3 +77,31 @@ def add_extras() -> str | None:
         except Exception:
             pass
     return s
+
+
+def prefer_extras_for_cad() -> bool:
+    """Run from source (run.bat), for the CAD reader's own process only. cadquery's OpenCASCADE package is built for one exact VTK
+    (9.6.2) while the program needs a newer one, so in the same environment the two cannot both be installed and cadquery fails to
+    load. `pip install --target extras cadquery` gives cadquery its own matching VTK; this puts that folder FIRST for the reader
+    (a process with no window, which only writes the mesh to a file), so it sees a matching set. The packaged program is left as it is.
+    Returns True when it did."""
+    if getattr(sys, "frozen", False):
+        return False
+    d = extras_dir()
+    if not (d / "cadquery_ocp.libs").is_dir() and not (d / "OCP").is_dir():
+        return False
+    s = str(d)
+    if s in sys.path:
+        sys.path.remove(s)
+    sys.path.insert(0, s)
+    add = getattr(os, "add_dll_directory", None)
+    if add is not None:
+        for sub in ("", "vtkmodules", "vtk.libs", "cadquery_ocp.libs", "OCP", "numpy.libs", "scipy.libs"):
+            p = d / sub if sub else d
+            if p.is_dir():
+                try:
+                    add(str(p))
+                except OSError:
+                    pass
+    return True
+

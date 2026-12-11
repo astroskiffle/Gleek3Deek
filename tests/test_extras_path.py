@@ -81,3 +81,18 @@ def test_the_pywin32_dll_folder_is_listed():
 def test_no_extras_folder_is_fine(tmp_path, monkeypatch):
     monkeypatch.setattr(E, "extras_dir", lambda: tmp_path / "missing")
     assert E.add_extras() is None
+
+
+def test_cad_reader_prefers_an_installed_cadquery_in_extras(tmp_path, monkeypatch):
+    """run.bat: cadquery's OpenCASCADE needs VTK 9.6.2, the program needs newer, so cadquery lives in `extras` and goes FIRST
+    for the CAD reader's own process (and only when it is there, and never in the packaged program)."""
+    d = tmp_path / "extras"
+    monkeypatch.setattr(E, "extras_dir", lambda: d)
+    monkeypatch.setattr(sys, "path", ["/somewhere", str(d)])
+    assert E.prefer_extras_for_cad() is False and sys.path == ["/somewhere", str(d)]      # no extras folder: nothing changes
+    (d / "OCP").mkdir(parents=True)
+    assert E.prefer_extras_for_cad() is True
+    assert sys.path[0] == str(d) and sys.path.count(str(d)) == 1
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "path", ["/somewhere"])
+    assert E.prefer_extras_for_cad() is False and sys.path == ["/somewhere"]

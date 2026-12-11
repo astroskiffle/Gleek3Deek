@@ -845,7 +845,9 @@ def _load_step_inprocess(path: str) -> vtkPolyData:
                         "Run install_formats_exe.bat cad in the program's folder (it needs Python from python.org), then start "
                         "Gleek3Deek again.\n\n" + "\n".join(errors))
     raise LoadError(f"{kind} ({ext}) needs an OpenCASCADE backend.\n"
-                    "Install one:  pip install cadquery" + ("   (or a VTK build with IOOCCT)" if kind != "BREP" else "") + ".\n\n"
+                    "In the program's folder run:  .venv\\Scripts\\python -m pip install --upgrade --target extras cadquery\n"
+                    "(cadquery needs its own VTK version, so it goes in the 'extras' folder, not the main environment.)\n"
+                    + ("(Or use a VTK build that has the IOOCCT module.)\n" if kind != "BREP" else "") + "\n"
                     + "\n".join(errors))
 
 
