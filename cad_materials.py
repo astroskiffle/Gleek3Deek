@@ -114,16 +114,22 @@ CAD_NOTE = ("A CAD file holds exact surfaces; this mesh was generated from them.
 SEW_MAX_FACES = 30000     # a file with more loose faces than this is not stitched (it would take too long); it stays as it was
 
 
-def sew_tolerance(diagonal: float) -> float:
-    """How far apart two loose surfaces may be and still be stitched into one, in the file's units: a hundred-thousandth of the
-    model's size, never less than 0.0001 or more than 0.05. IGES files typically leave gaps of this order between surfaces."""
+def sew_ladder(diagonal: float) -> list:
+    """The stitching tolerances to try, tightest first, in the file's units: from a hundred-thousandth of the model's size up to
+    five ten-thousandths, never below 0.0001. IGES files leave gaps between surfaces of anywhere in that range (a fan 290 mm across
+    needed 0.01 mm), and a gap that is closed by a looser tolerance is still a hairline, so the tightest that closes the shape wins."""
     try:
         d = float(diagonal)
     except (TypeError, ValueError):
         d = 0.0
     if not d > 0.0:
-        return 0.0001
-    return min(max(d * 1e-5, 0.0001), 0.05)
+        return [0.0001]
+    out = []
+    for k in (1e-5, 3e-5, 1e-4, 3e-4, 5e-4):
+        t = max(d * k, 0.0001)
+        if not out or t > out[-1] * 1.0001:
+            out.append(t)
+    return out
 
 
 def pack_facts(area, volume, solids, faces, sewn=False, tolerance=0.0) -> list:

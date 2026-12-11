@@ -17,7 +17,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
-from cad_materials import CAD_FACTS_NAME, SEW_MAX_FACES, pack_facts, sew_tolerance, unpack_facts
+from cad_materials import CAD_FACTS_NAME, SEW_MAX_FACES, pack_facts, sew_ladder, unpack_facts
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
@@ -781,11 +781,41 @@ def _cq_polydata(shape) -> vtkPolyData:
     return pd
 
 
+def _sew_once(cq, faces, tol: float):
+    """Stitch the faces at one tolerance: (solids made from the closed shells, the shells that stayed open), or None if the result lost
+    a surface."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing  # type: ignore
+    sw = BRepBuilderAPI_Sewing(tol)
+    for f in faces:
+        sw.Add(f.wrapped)
+    sw.Perform()
+    sewn = cq.Shape.cast(sw.SewedShape())
+    if len(list(sewn.Faces())) < len(faces):
+        return None
+    solids, rest = [], []
+    for sh in sewn.Shells():
+        closed = False
+        try:
+            from OCP.BRep import BRep_Tool  # type: ignore
+            closed = bool(BRep_Tool.IsClosed_s(sh.wrapped))
+        except Exception:
+            closed = bool(sh.Closed())
+        if closed:
+            try:
+                solids.append(cq.Solid.makeSolid(sh))
+                continue
+            except Exception:
+                pass
+        rest.append(sh)
+    return solids, rest
+
+
 def _sew_into_solids(shape, diag: float):
     """(shape, tolerance): a file of loose surfaces (IGES usually is) has no solid and no shared edges, so it has no volume, and each
     surface is cut into triangles on its own, leaving hairline gaps between them. When the shape has no solid, stitch its faces together
-    (OpenCASCADE sewing, closing gaps up to the returned tolerance) and make a solid of every closed shell. The tolerance is 0.0 when
-    nothing was stitched: the shape already had a solid, is too big to stitch, or stitching did not work (then it stays as it was)."""
+    (OpenCASCADE sewing) at the tightest tolerance of cad_materials.sew_ladder that closes every shell, and make a solid of each closed
+    shell. The tolerance is 0.0 when nothing was stitched: the shape already had a solid, is too big to stitch, no tolerance closed a shell,
+    or stitching did not work (then it stays as it was)."""
     try:
         if list(shape.Solids()):
             return shape, 0.0
@@ -793,31 +823,19 @@ def _sew_into_solids(shape, diag: float):
         if not faces or len(faces) > SEW_MAX_FACES:
             return shape, 0.0
         import cadquery as cq  # type: ignore
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing  # type: ignore
-        tol = sew_tolerance(diag)
-        sw = BRepBuilderAPI_Sewing(tol)
-        for f in faces:
-            sw.Add(f.wrapped)
-        sw.Perform()
-        sewn = cq.Shape.cast(sw.SewedShape())
-        if len(list(sewn.Faces())) < len(faces):                   # it must not lose any surface
-            return shape, 0.0
-        solids, rest = [], []
-        for sh in sewn.Shells():
-            closed = False
-            try:
-                from OCP.BRep import BRep_Tool  # type: ignore
-                closed = bool(BRep_Tool.IsClosed_s(sh.wrapped))
-            except Exception:
-                closed = bool(sh.Closed())
-            if closed:
-                try:
-                    solids.append(cq.Solid.makeSolid(sh))
-                    continue
-                except Exception:
-                    pass
-            rest.append(sh)
-        return cq.Compound.makeCompound(solids + rest), tol
+        best = None
+        for tol in sew_ladder(diag):
+            got = _sew_once(cq, faces, tol)
+            if got is None:
+                continue
+            solids, rest = got
+            if solids and not rest:
+                return cq.Compound.makeCompound(solids), tol
+            if solids and (best is None or len(rest) < len(best[1])):
+                best = (solids, rest, tol)
+        if best is not None:                                   # some shells closed, some did not, at any tolerance: keep the best try
+            return cq.Compound.makeCompound(best[0] + best[1]), best[2]
+        return shape, 0.0
     except Exception:
         return shape, 0.0
 

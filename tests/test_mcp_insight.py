@@ -264,11 +264,14 @@ def test_a_cad_file_with_only_surfaces_says_so_instead_of_staying_silent_about_t
     assert not any(x["what"] == "CAD file holds only surfaces" for x in I.issues_digest(a)["issues"])
 
 
-def test_stitching_tolerance_scales_with_the_model_and_is_bounded():
+def test_stitching_tolerances_run_from_tight_to_loose_and_scale_with_the_model():
     import cad_materials as C
-    assert C.sew_tolerance(280.0) == pytest.approx(0.0028)
-    assert C.sew_tolerance(1.0) == 0.0001 and C.sew_tolerance(1e9) == 0.05
-    assert C.sew_tolerance(0) == 0.0001 and C.sew_tolerance(None) == 0.0001 and C.sew_tolerance(float("nan")) == 0.0001
+    lad = C.sew_ladder(288.568)                                         # the fan that needed 0.01 mm
+    assert lad == sorted(lad) and len(lad) == 5 and lad[0] == pytest.approx(0.00289, rel=1e-3) and lad[-1] == pytest.approx(0.1443, rel=1e-3)
+    assert any(t >= 0.01 for t in lad)
+    tiny = C.sew_ladder(1.0)                                            # a tiny model: never below 0.0001, and no repeats
+    assert tiny[0] == 0.0001 and tiny == sorted(set(tiny))
+    assert C.sew_ladder(0) == [0.0001] and C.sew_ladder(None) == [0.0001] and C.sew_ladder(float("nan")) == [0.0001]
 
 
 def test_the_stitched_flag_and_tolerance_travel_with_the_facts():
