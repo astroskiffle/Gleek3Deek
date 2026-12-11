@@ -267,7 +267,7 @@ def test_a_cad_file_with_only_surfaces_says_so_instead_of_staying_silent_about_t
 def test_stitching_tolerances_run_from_tight_to_loose_and_scale_with_the_model():
     import cad_materials as C
     lad = C.sew_ladder(288.568)                                         # the fan that needed 0.01 mm
-    assert lad == sorted(lad) and len(lad) == 5 and lad[0] == pytest.approx(0.00289, rel=1e-3) and lad[-1] == pytest.approx(0.1443, rel=1e-3)
+    assert lad == sorted(lad) and len(lad) == 5 and lad[0] == pytest.approx(0.0028857, rel=1e-3) and lad[-1] == pytest.approx(0.1443, rel=1e-3)
     assert any(t >= 0.01 for t in lad)
     tiny = C.sew_ladder(1.0)                                            # a tiny model: never below 0.0001, and no repeats
     assert tiny[0] == 0.0001 and tiny == sorted(set(tiny))
