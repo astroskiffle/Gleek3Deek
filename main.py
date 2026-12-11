@@ -447,7 +447,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         act.triggered.connect(self._choose_folder)
         self.act_export = fm.addAction("Export / convert…")
         self.act_export.setShortcut(QKeySequence("Ctrl+E"))
-        self.act_export.triggered.connect(self.viewer.open_export_dialog)
+        self.act_export.triggered.connect(lambda _checked=False: self.viewer.open_export_dialog())   # the menu passes a 'checked' flag; it must not reach `only`
         self.act_export.setEnabled(False)
         fm.addAction(self.viewer.act_save_shot)
         fm.addAction(self.viewer.act_copy_shot)

@@ -562,6 +562,8 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
     # ----- export / convert --------------------------------------------------
     def open_export_dialog(self, only=None):
         """Export dialog. `only`: part indices chosen in the Parts list (the dialog then starts on 'Selected parts')."""
+        if not isinstance(only, (list, tuple, set, frozenset)):
+            only = None                                     # a stray True/False from a menu signal means 'no choice made'
         if not self.actors:
             self.message.emit("Open a model first, then export it")
             return

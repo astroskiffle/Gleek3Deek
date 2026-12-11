@@ -24,3 +24,13 @@ def test_export_dialog_scope_and_separate_options():
         none.deleteLater()
     finally:
         d.deleteLater()
+
+
+def test_file_menu_export_does_not_hand_the_checked_flag_to_the_dialog():
+    """Regression: File > Export / convert passed Qt's `checked` (False) as `only`, giving "'bool' object is not iterable"."""
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "main.py"), encoding="utf-8").read()
+    assert "act_export.triggered.connect(self.viewer.open_export_dialog)" not in src
+    assert re.search(r"act_export\.triggered\.connect\(lambda[^)]*\)?:\s*self\.viewer\.open_export_dialog\(\)", src)
+    v = open(os.path.join(os.path.dirname(__file__), "..", "viewer.py"), encoding="utf-8").read()
+    assert "if not isinstance(only, (list, tuple, set, frozenset)):" in v
