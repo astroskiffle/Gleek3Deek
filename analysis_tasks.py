@@ -419,7 +419,10 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
     k = unit_scale(src, disp)
     res: dict = {"file": path, "units": {"model": src, "report": disp}}
     if cad:
-        res["cad"] = {"note": CAD_NOTE, "exact_measures": facts is not None,
+        res["cad"] = {"note": CAD_NOTE + ((f" The file's loose surfaces were stitched together (gaps up to {facts['sew_tolerance']:g} mm closed) "
+                                           "to make a solid, so the volume and the mesh are those of the stitched solid.")
+                                          if facts and facts.get("sewn") else ""),
+                      "exact_measures": facts is not None,
                       "skipped": sorted(want & {"textures", "uv"})}      # a CAD file has no UVs or textures to audit
         want -= {"textures", "uv"}
     info = collect_model_info(actors, path, "")

@@ -111,9 +111,25 @@ CAD_NOTE = ("A CAD file holds exact surfaces; this mesh was generated from them.
             "winding and triangle count describe how the surfaces were cut into triangles, not the part itself.")
 
 
-def pack_facts(area, volume, solids, faces) -> list:
-    """[area, volume (-1 = the shape has no closed solid), solid count, face count]."""
-    return [float(area), -1.0 if volume is None else float(volume), float(solids), float(faces)]
+SEW_MAX_FACES = 30000     # a file with more loose faces than this is not stitched (it would take too long); it stays as it was
+
+
+def sew_tolerance(diagonal: float) -> float:
+    """How far apart two loose surfaces may be and still be stitched into one, in the file's units: a hundred-thousandth of the
+    model's size, never less than 0.0001 or more than 0.05. IGES files typically leave gaps of this order between surfaces."""
+    try:
+        d = float(diagonal)
+    except (TypeError, ValueError):
+        d = 0.0
+    if not d > 0.0:
+        return 0.0001
+    return min(max(d * 1e-5, 0.0001), 0.05)
+
+
+def pack_facts(area, volume, solids, faces, sewn=False, tolerance=0.0) -> list:
+    """[area, volume (-1 = the shape has no closed solid), solid count, face count, 1 if the loose surfaces were stitched, the
+    stitching tolerance]."""
+    return [float(area), -1.0 if volume is None else float(volume), float(solids), float(faces), 1.0 if sewn else 0.0, float(tolerance)]
 
 
 def unpack_facts(values):
@@ -124,7 +140,8 @@ def unpack_facts(values):
         return None
     if len(v) < 4 or any(x != x or x in (float("inf"), float("-inf")) for x in v) or v[0] < 0:
         return None
-    return {"area": v[0], "volume": v[1] if v[1] >= 0 else None, "solids": int(v[2]), "faces": int(v[3])}
+    return {"area": v[0], "volume": v[1] if v[1] >= 0 else None, "solids": int(v[2]), "faces": int(v[3]),
+            "sewn": len(v) > 4 and v[4] > 0.5, "sew_tolerance": v[5] if len(v) > 5 else 0.0}
 
 
 def combine_facts(parts):
@@ -135,4 +152,5 @@ def combine_facts(parts):
         return None
     vols = [p["volume"] for p in parts]
     return {"area": sum(p["area"] for p in parts), "volume": None if any(v is None for v in vols) else sum(vols),
-            "solids": sum(p["solids"] for p in parts), "faces": sum(p["faces"] for p in parts)}
+            "solids": sum(p["solids"] for p in parts), "faces": sum(p["faces"] for p in parts),
+            "sewn": any(p.get("sewn") for p in parts), "sew_tolerance": max(p.get("sew_tolerance", 0.0) for p in parts)}

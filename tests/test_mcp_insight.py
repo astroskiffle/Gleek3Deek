@@ -243,12 +243,12 @@ def test_an_exact_cad_volume_means_no_open_part_warning():
 def test_the_exact_cad_facts_pack_and_unpack_and_combine():
     import cad_materials as C
     f = C.unpack_facts(C.pack_facts(170962.5, 2.5e6, 1, 40))
-    assert f == {"area": 170962.5, "volume": 2.5e6, "solids": 1, "faces": 40}
+    assert f == {"area": 170962.5, "volume": 2.5e6, "solids": 1, "faces": 40, "sewn": False, "sew_tolerance": 0.0}
     assert C.unpack_facts(C.pack_facts(10.0, None, 0, 3))["volume"] is None            # surfaces only: no volume
     assert C.unpack_facts([1.0, 2.0]) is None and C.unpack_facts(None) is None and C.unpack_facts([float("nan")] * 4) is None
     assert C.unpack_facts([-1.0, 1.0, 1.0, 1.0]) is None
     one, two = C.unpack_facts(C.pack_facts(10, 5, 1, 6)), C.unpack_facts(C.pack_facts(20, 7, 2, 12))
-    assert C.combine_facts([one, two]) == {"area": 30.0, "volume": 12.0, "solids": 3, "faces": 18}
+    assert C.combine_facts([one, two]) == {"area": 30.0, "volume": 12.0, "solids": 3, "faces": 18, "sewn": False, "sew_tolerance": 0.0}
     assert C.combine_facts([one, None]) is None and C.combine_facts([]) is None
     assert C.combine_facts([one, C.unpack_facts(C.pack_facts(4, None, 0, 1))])["volume"] is None
 
@@ -262,3 +262,20 @@ def test_a_cad_file_with_only_surfaces_says_so_instead_of_staying_silent_about_t
     assert len(f) == 1 and f[0]["severity"] == "low" and "closed solid" in f[0]["why"]
     a["measure"] = {"open_parts": 0, "closed_parts": 1, "exact": True, "volume": 3677.9, "cad_solids": 1}
     assert not any(x["what"] == "CAD file holds only surfaces" for x in I.issues_digest(a)["issues"])
+
+
+def test_stitching_tolerance_scales_with_the_model_and_is_bounded():
+    import cad_materials as C
+    assert C.sew_tolerance(280.0) == pytest.approx(0.0028)
+    assert C.sew_tolerance(1.0) == 0.0001 and C.sew_tolerance(1e9) == 0.05
+    assert C.sew_tolerance(0) == 0.0001 and C.sew_tolerance(None) == 0.0001 and C.sew_tolerance(float("nan")) == 0.0001
+
+
+def test_the_stitched_flag_and_tolerance_travel_with_the_facts():
+    import cad_materials as C
+    f = C.unpack_facts(C.pack_facts(80001.8, 448078.0, 1, 31, True, 0.002))
+    assert f["sewn"] is True and f["sew_tolerance"] == pytest.approx(0.002) and f["volume"] == pytest.approx(448078.0)
+    old = C.unpack_facts([10.0, 5.0, 1.0, 6.0])                      # facts stored before stitching existed
+    assert old["sewn"] is False and old["sew_tolerance"] == 0.0
+    both = C.combine_facts([f, C.unpack_facts(C.pack_facts(1, 1, 1, 1))])
+    assert both["sewn"] is True and both["sew_tolerance"] == pytest.approx(0.002)

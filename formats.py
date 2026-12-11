@@ -17,7 +17,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
-from cad_materials import CAD_FACTS_NAME, pack_facts, unpack_facts
+from cad_materials import CAD_FACTS_NAME, SEW_MAX_FACES, pack_facts, sew_tolerance, unpack_facts
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
@@ -765,10 +765,11 @@ def _cq_polydata(shape) -> vtkPolyData:
     """Tessellate a cadquery/OpenCASCADE shape into polydata."""
     bb = shape.BoundingBox()
     diag = max(float(bb.DiagonalLength), 1e-6)
+    shape, sewn_tol = _sew_into_solids(shape, diag)
     verts, tris = shape.tessellate(min(0.05, diag * 0.0004), 0.15)         # fine enough that curved faces look round
     v = np.array([(p.x, p.y, p.z) for p in verts], dtype=np.float32)
     pd = smooth_cad_mesh(arrays_to_polydata(v, np.array(tris, dtype=np.int64)))
-    facts = _cq_facts(shape)
+    facts = _cq_facts(shape, sewn_tol)
     if facts is not None:
         from vtkmodules.vtkCommonCore import vtkDoubleArray
         arr = vtkDoubleArray()
@@ -780,14 +781,55 @@ def _cq_polydata(shape) -> vtkPolyData:
     return pd
 
 
-def _cq_facts(shape):
+def _sew_into_solids(shape, diag: float):
+    """(shape, tolerance): a file of loose surfaces (IGES usually is) has no solid and no shared edges, so it has no volume, and each
+    surface is cut into triangles on its own, leaving hairline gaps between them. When the shape has no solid, stitch its faces together
+    (OpenCASCADE sewing, closing gaps up to the returned tolerance) and make a solid of every closed shell. The tolerance is 0.0 when
+    nothing was stitched: the shape already had a solid, is too big to stitch, or stitching did not work (then it stays as it was)."""
+    try:
+        if list(shape.Solids()):
+            return shape, 0.0
+        faces = list(shape.Faces())
+        if not faces or len(faces) > SEW_MAX_FACES:
+            return shape, 0.0
+        import cadquery as cq  # type: ignore
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing  # type: ignore
+        tol = sew_tolerance(diag)
+        sw = BRepBuilderAPI_Sewing(tol)
+        for f in faces:
+            sw.Add(f.wrapped)
+        sw.Perform()
+        sewn = cq.Shape.cast(sw.SewedShape())
+        if len(list(sewn.Faces())) < len(faces):                   # it must not lose any surface
+            return shape, 0.0
+        solids, rest = [], []
+        for sh in sewn.Shells():
+            closed = False
+            try:
+                from OCP.BRep import BRep_Tool  # type: ignore
+                closed = bool(BRep_Tool.IsClosed_s(sh.wrapped))
+            except Exception:
+                closed = bool(sh.Closed())
+            if closed:
+                try:
+                    solids.append(cq.Solid.makeSolid(sh))
+                    continue
+                except Exception:
+                    pass
+            rest.append(sh)
+        return cq.Compound.makeCompound(solids + rest), tol
+    except Exception:
+        return shape, 0.0
+
+
+def _cq_facts(shape, sewn_tol: float = 0.0):
     """The exact area and volume of the shape itself, from OpenCASCADE (see cad_materials.pack_facts), or None if it cannot say.
     The volume is the sum over the closed solids; a shape made only of surfaces has none."""
     try:
         solids = list(shape.Solids())
         faces = list(shape.Faces())
         vol = sum(abs(float(s.Volume())) for s in solids) if solids else None
-        return pack_facts(float(shape.Area()), vol, len(solids), len(faces))
+        return pack_facts(float(shape.Area()), vol, len(solids), len(faces), sewn_tol > 0.0, sewn_tol)
     except Exception:
         return None
 
@@ -918,7 +960,7 @@ def _cad_cmd(path: str, out: str) -> list:
 CAD_TIMEOUT_S = 30 * 60
 CAD_CACHE_DIR: "Path | None" = None          # set by the app; None = a folder in the system temp directory
 CAD_CACHE_MAX_BYTES = 2 * 1024 ** 3          # the converted meshes never take more than 2 GB together
-_CAD_CACHE_TAG = "cad2"                      # bump when the conversion changes, so old meshes are not reused
+_CAD_CACHE_TAG = "cad3"                      # bump when the conversion changes, so old meshes are not reused
 
 
 def cad_cache_dir() -> Path:
