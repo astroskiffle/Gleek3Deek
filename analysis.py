@@ -25,13 +25,16 @@ from analysis_model import (
     texture_to_array,
     write_mesh)
 from analysis_audit import (
+    DENSITIES,
     FLAG_TESTS,
     MESH_TESTS,
     UNITS,
     _flipped_regions,
     _rot_about,
     angle_at,
+    density_from_text,
     fmt_num,
+    mass_g,
     material_summary,
     measure_model,
     mesh_diagnose,
@@ -117,4 +120,5 @@ from analysis_tasks import (
     uv_report,
     uvgen_atlas,
     uvgen_part,
-    world_parts)
+    world_parts,
+    world_parts_indexed)

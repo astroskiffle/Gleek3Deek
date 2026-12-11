@@ -135,12 +135,13 @@ def build_server(cfg: core.Config):
     @app.tool()
     @_safe
     def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure", "parts"]] | None = None,
-                      parts_limit: int = 100, parts_sort: Literal["order", "faces", "size"] = "order") -> dict:
-        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `parts`: one line per part with its number, name, size, faces, colour and maps; parts_limit (default 100, up to 500) and parts_sort (order, faces or size, biggest first) keep a big model short)."""
+                      parts_limit: int = 100, parts_sort: Literal["order", "faces", "size"] = "order",
+                      density: Annotated[str | None, "g/cm3, or a material: PLA, PETG, ABS, Nylon, Resin, Aluminium, Steel, Stainless steel, Brass, Copper, Titanium, Wood (oak), Water"] = None) -> dict:
+        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `parts`: one line per part with its number, name, size, faces, colour and maps; parts_limit (default 100, up to 500) and parts_sort (order, faces or size, biggest first) keep a big model short). With `density` (g/cm3 or a material name) the measurements also give the mass of a closed solid and of each closed part; it is only as good as the density given, since real parts vary with alloy, print settings and infill."""
         model = core.check_readable(cfg, path)
         core.check_parts_args(parts_limit, parts_sort)                  # refuse bad values before the audit runs
         secs = tuple(sections) if sections else ("textures", "mesh", "measure")
-        res = core.run(cfg, core.command(cfg, "info", core.info_args(model, secs)), cfg.timeout)
+        res = core.run(cfg, core.command(cfg, "info", core.info_args(model, secs, density)), cfg.timeout)
         data = core.parse_info(res)
         if data is None:
             return {"ok": False, "message": core.tail(res.stderr or res.stdout, 800) or "the audit gave no result"}

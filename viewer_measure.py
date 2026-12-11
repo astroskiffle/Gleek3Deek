@@ -7,7 +7,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
 from cad_materials import combine_facts
-from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts
+from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts, world_parts_indexed
 from formats import _mapper_data
 from vtkmodules.vtkCommonCore import vtkIdList
 from vtkmodules.vtkCommonDataModel import vtkPlane
@@ -72,7 +72,10 @@ class MeasureMixin:
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self._measure_result = measure_model(self._world_parts()) or None
+            idx = world_parts_indexed(self.actors)
+            self._measure_result = measure_model([(p, t) for _i, p, t in idx]) or None
+            if self._measure_result:
+                self._measure_result["part_idx"] = [i for i, _p, _t in idx]       # which part each volume belongs to
             self._measure_exact_cad()
         finally:
             QApplication.restoreOverrideCursor()
@@ -91,6 +94,16 @@ class MeasureMixin:
         r["area"], r["exact"] = facts["area"], True
         if facts["volume"] is not None:
             r["volume"], r["open_parts"], r["closed_parts"] = facts["volume"], 0, max(facts["solids"], 1)
+
+    def set_density(self, density: float):
+        """g/cm3 for the mass; 0 = not set. Kept between runs."""
+        try:
+            d = max(0.0, float(density or 0.0))
+        except (TypeError, ValueError):
+            d = 0.0
+        self.density = d
+        self.settings.setValue("measure_density", d)
+        self.measure_changed.emit()
 
     def set_units(self, src: str, disp: str):
         keys = [k for k, _l, _f in UNITS]

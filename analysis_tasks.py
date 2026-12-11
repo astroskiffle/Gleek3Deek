@@ -10,7 +10,7 @@ from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkDataSetAttributes, vt
 from formats import UV_VDOWN_FIELD, mark_uv_v_down, _face_count, _mapper_data, uv_v_down
 import uvgen
 from cad_materials import CAD_NOTE, CAD_UNIT, combine_facts
-from analysis_audit import MESH_TESTS, UNITS, material_summary, measure_model, mesh_diagnose, unit_scale
+from analysis_audit import MESH_TESTS, UNITS, mass_g, material_summary, measure_model, mesh_diagnose, unit_scale
 from analysis_model import LOD_LEVELS, collect_model_info, collect_textures, lod_decimate, texture_facts, texture_fingerprint
 from analysis_uv import Cancelled, UV_HEAT_DEFAULTS, UV_ISLAND_MAX_TRIS, UV_ISLAND_TESTS, UV_TESTS, _check, fan_triangulate, uv_diagnose, uv_island_tests, uv_metrics, weighted_median
 
@@ -20,8 +20,13 @@ from analysis_uv import Cancelled, UV_HEAT_DEFAULTS, UV_ISLAND_MAX_TRIS, UV_ISLA
 # ---------------------------------------------------------------------------
 def world_parts(actors: list) -> list:
     """[(world-space points, triangles)] for the visible parts."""
+    return [(p, t) for _i, p, t in world_parts_indexed(actors)]
+
+
+def world_parts_indexed(actors: list) -> list:
+    """[(index in `actors`, world-space points, triangles)] for the visible parts that have polygons."""
     out = []
-    for a in actors:
+    for idx, a in enumerate(actors):
         if not a.GetVisibility():
             continue
         try:
@@ -40,7 +45,7 @@ def world_parts(actors: list) -> list:
                 pass
             m = a.GetMatrix()
             M = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
-            out.append((pts @ M[:3, :3].T + M[:3, 3], tris))
+            out.append((idx, pts @ M[:3, :3].T + M[:3, 3], tris))
         except Exception:
             continue
     return out
@@ -406,10 +411,11 @@ def to_plain(x):
     return x
 
 
+PART_VOLUMES_MAX = 200
 AUDIT_SECTIONS = ("info", "textures", "mesh", "uv", "measure", "lod", "parts")
 
 
-def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
+def audit_model(actors: list, path: str, want, units=("m", "m"), density=None) -> dict:
     """Everything the panels show, as plain data. `want` picks the sections (see AUDIT_SECTIONS); 'info' is
     always included. `units` = (what a model unit means, the unit to report in)."""
     want = set(want) | {"info"}
@@ -476,7 +482,8 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
         res["uv"] = uv_report(infos)
 
     if "measure" in want:
-        r = measure_model(world_parts(actors))
+        idx_parts = world_parts_indexed(actors)
+        r = measure_model([(p, t) for _i, p, t in idx_parts])
         if r:
             f = {kk: ff for kk, _l, ff in UNITS}
             vol = r["volume"]
@@ -488,6 +495,15 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
                 "volume_litres": None if vol is None else vol * f.get(src, 1.0) ** 3 * 1000.0,
                 "centre_of_mass": np.asarray(r["com"]) * k, "centre_of_mass_basis": r["com_kind"],
                 "closed_parts": r["closed_parts"], "open_parts": r["open_parts"], "unit": disp}
+            if len(idx_parts) > 1:           # each closed part's own volume (open parts have none)
+                pv = []
+                for j, v in enumerate(r["volumes"][:PART_VOLUMES_MAX]):
+                    lit = None if v is None else v * f.get(src, 1.0) ** 3 * 1000.0
+                    row = {"part": idx_parts[j][0] + 1, "volume": None if v is None else v * k ** 3, "volume_litres": lit}
+                    if density and lit is not None:
+                        row["mass_g"] = mass_g(lit, density)
+                    pv.append(row)
+                res["measure"]["part_volumes"] = pv
             if facts is not None:            # the solid's own area and volume (OpenCASCADE), not the generated mesh's
                 f2 = f.get(src, 1.0)
                 res["measure"]["exact"] = True
@@ -497,6 +513,10 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
                 res["measure"]["volume_litres"] = None if facts["volume"] is None else facts["volume"] * f2 ** 3 * 1000.0
                 if facts["volume"] is not None:
                     res["measure"]["closed_parts"], res["measure"]["open_parts"] = max(facts["solids"], 1), 0
+            lit = res["measure"].get("volume_litres")
+            if density and lit is not None:              # mass needs a closed volume and a density you gave
+                res["measure"]["density_g_cm3"] = density
+                res["measure"]["mass_g"] = mass_g(lit, density)
         else:
             res["measure"] = {}
 

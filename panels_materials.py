@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWid
 from PySide6.QtWidgets import QColorDialog, QMenu, QProgressBar
 import cad_materials as CM
 from formats import _cells, human_size
-from analysis import LOD_LEVELS, MESH_TESTS, UNITS, UV_HEAT_DEFAULTS, UV_HEAT_MODES, UV_ISLAND_TESTS, UV_ISLAND_MAX_TRIS, UV_TESTS, collect_textures, fmt_num, material_summary, texture_channel_rgb, texture_facts, texture_fingerprint, texture_to_array, unit_scale
+from analysis import DENSITIES, LOD_LEVELS, MESH_TESTS, UNITS, mass_g, UV_HEAT_DEFAULTS, UV_HEAT_MODES, UV_ISLAND_TESTS, UV_ISLAND_MAX_TRIS, UV_TESTS, collect_textures, fmt_num, material_summary, texture_channel_rgb, texture_facts, texture_fingerprint, texture_to_array, unit_scale
 from panels_scene import PartsList, VIEW_CHANNELS
 from viewer_explode import STYLES as EXPLODE_STYLES
 from panels_widgets import CollapsibleSection, NoteLabel
@@ -484,6 +484,26 @@ class MaterialsPanel(QWidget):
         sl.addLayout(urow)
         self.ms_src.currentIndexChanged.connect(lambda _i: viewer.set_units(self.ms_src.currentData(), self.ms_disp.currentData()))
         self.ms_disp.currentIndexChanged.connect(lambda _i: viewer.set_units(self.ms_src.currentData(), self.ms_disp.currentData()))
+        drow = QHBoxLayout()
+        drow.addWidget(QLabel("Density"))
+        self.ms_density = QDoubleSpinBox()
+        self.ms_density.setRange(0.0, 30.0)
+        self.ms_density.setDecimals(3)
+        self.ms_density.setSingleStep(0.05)
+        self.ms_density.setSuffix(" g/cm³")
+        self.ms_density.setSpecialValueText("not set")
+        self.ms_density.setToolTip("Gives the mass of a closed part: volume × density. A starting point only: the real part depends on the "
+                                   "alloy, the print settings or the infill.")
+        self.ms_preset = QComboBox()
+        self.ms_preset.addItem("Material…", 0.0)
+        for name, d in DENSITIES:
+            self.ms_preset.addItem(f"{name} ({d:g})", d)
+        self.ms_preset.setToolTip("Typical densities, g/cm³. Choosing one fills in the density.")
+        drow.addWidget(self.ms_density, 1)
+        drow.addWidget(self.ms_preset, 1)
+        sl.addLayout(drow)
+        self.ms_density.valueChanged.connect(lambda x: viewer.set_density(x))
+        self.ms_preset.activated.connect(lambda i: self.ms_density.setValue(float(self.ms_preset.itemData(i) or 0.0)) if i > 0 else None)
         self.ms_calc = QPushButton("Calculate size, volume and centre of mass")
         self.ms_calc.setToolTip("Measures the visible parts. Not done automatically, so models open quickly.")
         self.ms_calc.clicked.connect(lambda: viewer.measure_calculate())
@@ -976,6 +996,9 @@ class MaterialsPanel(QWidget):
             w.blockSignals(True)
             w.setCurrentIndex(max(0, w.findData(val)))
             w.blockSignals(False)
+        self.ms_density.blockSignals(True)
+        self.ms_density.setValue(float(getattr(v, "density", 0.0) or 0.0))
+        self.ms_density.blockSignals(False)
         for w, val in ((self.ms_mode, v.measure_on), (self.sec_on, v.section_on),
                        (self.ms_dims, v.show_dims), (self.ms_snap, v.measure_snap)):
             w.blockSignals(True)
@@ -1007,7 +1030,21 @@ class MaterialsPanel(QWidget):
             rows = [("Size (x × y × z)", f"{fmt_num(d[0])} × {fmt_num(d[1])} × {fmt_num(d[2])} {u}"),
                     ("Oriented box", f"{fmt_num(o[0])} × {fmt_num(o[1])} × {fmt_num(o[2])} {u}"),
                     ("Surface area", f"{fmt_num(r['area'] * k * k)} {u}²" + (" (exact, from the CAD surfaces)" if r.get("exact") else "")),
-                    ("Volume", vol + (" (exact)" if r.get("exact") and r["volume"] is not None else "")),
+                    ("Volume", vol + (" (exact)" if r.get("exact") and r["volume"] is not None else ""))]
+            dens = float(getattr(v, "density", 0.0) or 0.0)
+            if dens > 0 and r["volume"] is not None:
+                g = mass_g(r["volume"] * f.get(v.unit_src, 1.0) ** 3 * 1000.0, dens)
+                rows.append(("Mass", f"{g / 1000.0:,.3f} kg" if g >= 1000.0 else f"{g:,.2f} g"))
+                rows[-1] = (rows[-1][0], rows[-1][1] + f"  at {dens:g} g/cm³" + ("  (closed parts only)" if r["open_parts"] else ""))
+            vols = r.get("volumes") or []
+            if len(vols) > 1:                                              # each closed part's own volume, the biggest first
+                names = [getattr(v.actors[i], "_name", "") or f"Part {i + 1}" for i in r.get("part_idx", [])]
+                per = sorted(((vv, n, i) for vv, n, i in zip(vols, names, r.get("part_idx", [])) if vv is not None), key=lambda t: -t[0])
+                if per:
+                    lines = [f"#{i + 1} {n[:24]}: {fmt_num(vv * k ** 3)} {u}³" for vv, n, i in per[:8]]
+                    more = f"<br>… and {len(per) - 8} more closed parts" if len(per) > 8 else ""
+                    rows.append((f"Per part ({len(per)} closed of {len(vols)})", "<br>".join(lines) + more))
+            rows += [
                     ("Centre of mass" + ("" if r["com_kind"] == "volume" else " (of the surface)"),
                      f"{fmt_num(c[0])}, {fmt_num(c[1])}, {fmt_num(c[2])} {u}")]
             self.ms_result.setText("<table>" + "".join(

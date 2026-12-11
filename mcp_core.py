@@ -388,12 +388,26 @@ def animate_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
     return a + window_args(p, cfg) + look_args(cfg, q)
 
 
-def info_args(model: Path, sections: tuple = ("textures", "mesh", "measure")) -> list:
+def check_density(density) -> str:
+    """The density as plain text for the command line, or "" for none. A material name or a number in g/cm3; anything else is refused
+    (the command line would refuse it too, but this keeps the reason short and stops odd text reaching it)."""
+    if density is None or (isinstance(density, str) and not density.strip()):
+        return ""
+    if isinstance(density, bool) or not isinstance(density, (int, float, str)):
+        raise ToolError("density must be a number in g/cm3 or a material name")
+    text = str(density).strip()
+    if len(text) > 40 or not re.fullmatch(r"[A-Za-z0-9 ().,+-]+", text):
+        raise ToolError("density must be a number in g/cm3 or a material name such as PLA, Aluminium or Steel")
+    return text
+
+
+def info_args(model: Path, sections: tuple = ("textures", "mesh", "measure"), density=None) -> list:
     ok = {"textures", "mesh", "uv", "measure", "parts"}
     bad = [s for s in sections if s not in ok]
     if bad:
         raise ToolError("sections must be from: " + ", ".join(sorted(ok)))
-    return [str(model), "--json"] + ["--" + s for s in sections]
+    d = check_density(density)
+    return [str(model), "--json"] + ["--" + s for s in sections] + (["--density", d] if d else [])
 
 
 # ----- running

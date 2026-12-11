@@ -156,6 +156,37 @@ UNITS = [("mm", "Millimetres", 0.001), ("cm", "Centimetres", 0.01), ("m", "Metre
          ("in", "Inches", 0.0254), ("ft", "Feet", 0.3048)]
 
 
+# Typical densities in g/cm³ (a part's real density depends on the alloy, the print settings or the infill: these are a starting point).
+DENSITIES = [("PLA", 1.24), ("PETG", 1.27), ("ABS", 1.04), ("Nylon", 1.14), ("Resin", 1.10), ("Wood (oak)", 0.75),
+             ("Aluminium", 2.70), ("Steel", 7.85), ("Stainless steel", 8.00), ("Brass", 8.50), ("Copper", 8.96), ("Titanium", 4.51),
+             ("Water", 1.00)]
+DENSITY_MIN, DENSITY_MAX = 0.001, 30.0
+
+
+def density_from_text(text):
+    """g/cm³ for a preset name (any case) or a number, or None for nothing. Raises ValueError for anything else."""
+    if text is None or str(text).strip() == "":
+        return None
+    t = str(text).strip()
+    for name, d in DENSITIES:
+        if t.lower() == name.lower():
+            return d
+    try:
+        d = float(t)
+    except ValueError:
+        raise ValueError(f"density must be a number in g/cm3 or one of: {', '.join(n for n, _d in DENSITIES)} (not '{t}')") from None
+    if not DENSITY_MIN <= d <= DENSITY_MAX:                 # also refuses nan
+        raise ValueError(f"density must be between {DENSITY_MIN:g} and {DENSITY_MAX:g} g/cm3")
+    return d
+
+
+def mass_g(volume_litres, density):
+    """Grams for a volume in litres at a density in g/cm³ (a litre is 1000 cm³), or None when either is missing."""
+    if volume_litres is None or not density:
+        return None
+    return float(volume_litres) * 1000.0 * float(density)
+
+
 def unit_scale(src: str, dst: str) -> float:
     """Factor that turns a length in `src` units into `dst` units."""
     f = {k: v for k, _l, v in UNITS}
@@ -271,9 +302,11 @@ def measure_model(parts: list) -> dict:
     com_w = np.zeros(3)
     surf_w = np.zeros(3)
     closed_parts = open_parts = 0
+    volumes = []                                       # one per input part, in order: its volume if it is closed, else None
     for pts, tris in parts:
         T = np.asarray(tris, np.int64).reshape(-1, 3)
         if len(T) == 0:
+            volumes.append(None)
             continue
         P = np.asarray(pts, np.float64)[:, :3]
         m = mesh_measure(P, T)
@@ -287,8 +320,10 @@ def measure_model(parts: list) -> dict:
             vol += v
             com_w += m["com_vol"] * v
             closed_parts += 1
+            volumes.append(v)
         else:
             open_parts += 1
+            volumes.append(None)
     if not used:
         return {}
     allv = np.vstack(used)
@@ -300,7 +335,7 @@ def measure_model(parts: list) -> dict:
         com, kind = surf_w / max(area, 1e-300), "surface"
     return {"aabb_min": lo, "aabb_max": hi, "obb": ext, "obb_axes": axes, "area": area,
             "volume": vol if closed_parts else None, "com": com, "com_kind": kind,
-            "closed_parts": closed_parts, "open_parts": open_parts}
+            "closed_parts": closed_parts, "open_parts": open_parts, "volumes": volumes}
 
 
 FLAG_TESTS = UV_TESTS + MESH_TESTS                  # everything that can colour triangles in the 3D view

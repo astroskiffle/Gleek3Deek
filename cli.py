@@ -28,7 +28,7 @@ import sys
 import time
 
 from formats import ALL_EXTS, NO_MESH, UNSUPPORTED_PROPRIETARY, LoadError, asset_ext, human_size, load_scene
-from analysis import AUDIT_SECTIONS, LOD_LEVELS, MESH_TESTS, UNITS, UV_ISLAND_MAX_TRIS, UV_TESTS, audit_model, fmt_num
+from analysis import AUDIT_SECTIONS, DENSITIES, LOD_LEVELS, MESH_TESTS, UNITS, UV_ISLAND_MAX_TRIS, UV_TESTS, audit_model, density_from_text, fmt_num
 
 FAIL_ON = {
     "holes": "open (boundary) edges",
@@ -121,6 +121,10 @@ def _n(v) -> str:
     return f"{int(v):,}"
 
 
+def _mass_text(g: float) -> str:
+    return f"{g / 1000.0:,.3f} kg" if g >= 1000.0 else f"{g:,.2f} g"
+
+
 def format_text(res: dict, want: set) -> str:
     u = res["units"]["report"]
     info, mats = res["info"], res["materials"]
@@ -193,10 +197,17 @@ def format_text(res: dict, want: set) -> str:
                    else "not available (this CAD file holds only surfaces, no closed solid)" if ms.get("exact")
                    else "not available (no closed part)")
             c = ms["centre_of_mass"]
+            if ms.get("mass_g") is not None:
+                L.append(f"    mass {_mass_text(ms['mass_g'])} at {ms['density_g_cm3']:g} g/cm³ (a density you gave; the real part may differ)")
             L.append(f"    area {fmt_num(ms['surface_area'])} {u}² · volume {vol}" + (" (exact, from the CAD surfaces)" if ms.get("exact") else ""))
             L.append(f"    centre of mass {fmt_num(c[0])}, {fmt_num(c[1])}, {fmt_num(c[2])} {u}"
                      + ("" if ms["centre_of_mass_basis"] == "volume" else " (of the surface)")
                      + (f" · {ms['open_parts']} open part(s) not in the volume" if ms["open_parts"] else ""))
+            pv = sorted((r for r in ms.get("part_volumes", []) if r.get("volume") is not None), key=lambda r: -r["volume"])
+            if pv:
+                L.append(f"    per part: {len(pv)} closed of {len(ms['part_volumes'])} · largest " + " · ".join(
+                    f"#{r['part']} {fmt_num(r['volume'])} {u}³" + (f" ({_mass_text(r['mass_g'])})" if r.get("mass_g") is not None else "")
+                    for r in pv[:6]))
 
     lo = res.get("lod")
     if lo is not None:
@@ -457,7 +468,7 @@ def render(fmt: str, results: list, skipped: list, want: set, checking: bool, ct
 
 
 # ----- running ----------------------------------------------------------------------------------
-def audit_file(path: str, want: set, units: tuple) -> dict:
+def audit_file(path: str, want: set, units: tuple, density=None) -> dict:
     """Load one file and audit it. Never raises: problems come back as status 'error'."""
     t0 = time.time()
     try:
@@ -466,7 +477,7 @@ def audit_file(path: str, want: set, units: tuple) -> dict:
         size_bytes = None
     try:
         actors = load_scene(path)
-        res = audit_model(actors, path, want, units)
+        res = audit_model(actors, path, want, units, density)
         res["status"] = "ok"
     except LoadError as e:
         res = {"file": path, "status": "error", "error": str(e)}
@@ -536,6 +547,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--units", default="auto", metavar="SRC[:SHOWN]",
                    help="what one model unit means, and the unit to report in, e.g. m, mm or mm:cm (default auto: mm for CAD files, m for the rest). "
                         "Choices: " + ", ".join(k for k, _l, _f in UNITS))
+    p.add_argument("--density", default="", metavar="G/CM3|MATERIAL",
+                   help="a density in g/cm3, or a material (" + ", ".join(n for n, _d in DENSITIES) + "), to add the mass of a closed solid "
+                        "to the measurements. Only as good as the density you give: the real part depends on the alloy, the print settings or the infill.")
     p.add_argument("--json", action="store_true", help="print JSON instead of text (same as --format json)")
     p.add_argument("--format", choices=REPORT_FORMATS, metavar="FORMAT",
                    help="text, json, csv or html. csv is one row per file; html is a single-file report for --report "
@@ -615,6 +629,7 @@ def run(argv: list) -> int:
         want |= {"info", "textures", "mesh", "uv", "measure"}
     want.add("info")
     try:
+        density = density_from_text(args.density)
         units = parse_units(args.units)
     except ValueError as e:
         print("error: " + str(e), file=sys.stderr)
@@ -648,7 +663,7 @@ def run(argv: list) -> int:
     report_fmt = explicit or (EXT_FORMATS.get(os.path.splitext(args.report)[1].lower()) if args.report else None) or console_fmt
 
     if args.worker:                                   # child process: one file, one JSON line
-        res = audit_file(args.path, want, units)
+        res = audit_file(args.path, want, units, density)
         sys.stdout.write(json.dumps(res) + "\n")
         return 0
 
@@ -675,7 +690,7 @@ def run(argv: list) -> int:
               "folder mode: " + ("each file in its own process" if (batch and not args.no_isolate) else "in this process"))
     results = []
     # options handed to child processes: only the ones that change the audit itself
-    child = ["--units", args.units] + [f"--{s}" for s in sorted(want) if s != "info"]
+    child = ["--units", args.units] + (["--density", args.density] if args.density else []) + [f"--{s}" for s in sorted(want) if s != "info"]
     for i, f in enumerate(files):
         try:
             too_big = os.path.getsize(f) > args.max_size_mb * 1048576.0
@@ -686,7 +701,7 @@ def run(argv: list) -> int:
         elif batch and not args.no_isolate:
             res = audit_isolated(f, child, args.timeout)
         else:
-            res = audit_file(f, want, units)
+            res = audit_file(f, want, units, density)
         if res["status"] == "ok" and checking:
             res["failed_checks"] = run_checks(res, fail_on, lim)
         results.append(res)

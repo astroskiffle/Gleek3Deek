@@ -162,6 +162,10 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         self.unit_src = u if u in keys else "m"
         u = str(self.settings.value("measure_disp", self.unit_src))
         self.unit_disp = u if u in keys else self.unit_src
+        try:
+            self.density = max(0.0, float(self.settings.value("measure_density", 0.0) or 0.0))      # g/cm3 for the mass; 0 = not set
+        except (TypeError, ValueError):
+            self.density = 0.0
         self._measure_result = None                # last "Calculate" result, in model units
         self._lod_sets = None                      # {level %: [polydata or None per part]} once generated
         self._lod_orig_counts = (0, 0)
