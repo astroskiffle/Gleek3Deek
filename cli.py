@@ -190,6 +190,7 @@ def format_text(res: dict, want: set) -> str:
             row("Measure", f"box {fmt_num(b[0])} × {fmt_num(b[1])} × {fmt_num(b[2])} {u} · oriented "
                            f"{fmt_num(o[0])} × {fmt_num(o[1])} × {fmt_num(o[2])} {u}")
             vol = (f"{fmt_num(ms['volume'])} {u}³ (≈ {fmt_num(ms['volume_litres'])} litres)" if ms["volume"] is not None
+                   else "not available (this CAD file holds only surfaces, no closed solid)" if ms.get("exact")
                    else "not available (no closed part)")
             c = ms["centre_of_mass"]
             L.append(f"    area {fmt_num(ms['surface_area'])} {u}² · volume {vol}" + (" (exact, from the CAD surfaces)" if ms.get("exact") else ""))

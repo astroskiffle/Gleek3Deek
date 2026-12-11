@@ -488,6 +488,7 @@ def audit_model(actors: list, path: str, want, units=("m", "m")) -> dict:
             if facts is not None:            # the solid's own area and volume (OpenCASCADE), not the generated mesh's
                 f2 = f.get(src, 1.0)
                 res["measure"]["exact"] = True
+                res["measure"]["cad_solids"] = facts["solids"]
                 res["measure"]["surface_area"] = facts["area"] * k * k
                 res["measure"]["volume"] = None if facts["volume"] is None else facts["volume"] * k ** 3
                 res["measure"]["volume_litres"] = None if facts["volume"] is None else facts["volume"] * f2 ** 3 * 1000.0

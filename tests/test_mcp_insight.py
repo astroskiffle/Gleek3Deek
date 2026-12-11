@@ -251,3 +251,14 @@ def test_the_exact_cad_facts_pack_and_unpack_and_combine():
     assert C.combine_facts([one, two]) == {"area": 30.0, "volume": 12.0, "solids": 3, "faces": 18}
     assert C.combine_facts([one, None]) is None and C.combine_facts([]) is None
     assert C.combine_facts([one, C.unpack_facts(C.pack_facts(4, None, 0, 1))])["volume"] is None
+
+
+def test_a_cad_file_with_only_surfaces_says_so_instead_of_staying_silent_about_the_missing_volume():
+    a = audit()
+    a["cad"] = {"note": "x"}
+    a["measure"] = {"open_parts": 1, "closed_parts": 0, "exact": True, "volume": None, "cad_solids": 0}
+    out = I.issues_digest(a)
+    f = [x for x in out["issues"] if x["what"] == "CAD file holds only surfaces"]
+    assert len(f) == 1 and f[0]["severity"] == "low" and "closed solid" in f[0]["why"]
+    a["measure"] = {"open_parts": 0, "closed_parts": 1, "exact": True, "volume": 3677.9, "cad_solids": 1}
+    assert not any(x["what"] == "CAD file holds only surfaces" for x in I.issues_digest(a)["issues"])

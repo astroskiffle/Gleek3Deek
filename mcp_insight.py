@@ -255,6 +255,10 @@ def issues_digest(audit_file: dict, limit: int = 12) -> dict:
     meas = audit_file.get("measure") or {}
     if meas:
         checked.append("measure")
+        if cad and meas.get("exact") and meas.get("volume") is None:
+            found.append(_finding("low", "CAD file holds only surfaces", meas.get("open_parts") or 1, info.get("parts") or 1,
+                                  "it has no closed solid, so there is no volume or centre of mass of a solid (the area is exact)",
+                                  "sew the surfaces into a solid in the CAD program, or export STEP solids, if you need a volume", "parts"))
         if meas.get("open_parts") and not meas.get("exact"):
             found.append(_finding("low", "Open parts have no volume", meas["open_parts"], (meas.get("open_parts") or 0) + (meas.get("closed_parts") or 0),
                                   "volume and centre of mass are only exact for closed parts", "close the holes if you need a volume", "parts"))
