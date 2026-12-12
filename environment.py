@@ -568,6 +568,18 @@ def _uv_glsl(xf) -> str:
             f"{d:.6f} * tcoordVCVSOutput.x + {e:.6f} * tcoordVCVSOutput.y + {f:.6f})")
 
 
+_PBR_DEBUG = {"sunlit": "envSunLit * 3.0", "nl": "vec3(envNL)", "sundir": "envSun * 0.5 + 0.5", "up": "envUp * 0.5 + 0.5",
+              "refl": "envRefl", "specamb": "envSpecAmb * 3.0", "normal": "envN * 0.5 + 0.5", "axx": "envAxX * 0.5 + 0.5"}
+
+
+def _pbr_debug_code() -> str:
+    """Developer aid: with the environment variable GK_PBR_DEBUG set to one of _PBR_DEBUG's names the shaded PBR view paints that
+    one value instead of the lit colour (for finding out what the shader really computes). Empty when unset (the normal case)."""
+    name = os.environ.get("GK_PBR_DEBUG", "").strip().lower()
+    return f"  envCol = {_PBR_DEBUG[name]};\n" if name in _PBR_DEBUG else ""
+
+
+
 def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = False,
                     sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None, ao_map: float = 0.0, ao_xf=None, mr_xf=None) -> str:
     """Hemispheric ambient + one sun, as GLSL for the 'Light::Impl' slot (literals only).
@@ -708,7 +720,7 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
   float envDark = 1.0 - smoothstep({SUN_LINEAR_FROM:.4f}, {SUN_LINEAR_TO:.4f}, dot(envF0, vec3(0.3333)));
   envCol = mix(envCol + envSunLit, pow(pow(max(envCol, vec3(0.0)), vec3(2.2)) + envSunLit, vec3(0.454545)), envDark);
   envCol *= {expo:.4f};
-{tone}  fragOutput0 = vec4(clamp(envCol, 0.0, 1.0), opacity);
+{tone}{_pbr_debug_code()}  fragOutput0 = vec4(clamp(envCol, 0.0, 1.0), opacity);
 """
 
 
