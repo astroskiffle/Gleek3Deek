@@ -8,3 +8,5 @@
 
 - **Dark painted parts no longer look flat in the shaded "PBR materials" view.** VTK multiplies the finished colour of a part with a colour map by that map, after the lighting. The sky reflection and the sun highlight were multiplied too, so on black paint (colour about 0.1) they came out ten times too dim, and on a grey metal about half. The PBR shader now reads the colour map itself and uses it as the material's colour, and VTK's own multiply is dropped for those parts. Reflections and highlights on black parts are now as bright as the lighting says; light-coloured parts look as before.
 - **Developer aid:** a file `pbr_debug.txt` beside the program (or the variable `GK_PBR_DEBUG`) with a value such as `sunlit`, `refl` or `nl` makes the shaded PBR view paint that one internal value. Nothing happens without it.
+
+- **Depth, normal and similar control maps now keep cut-outs (leaves, fences, decals).** The code that skips see-through texture pixels named the colour map's sampler wrongly (`texture_0`; this VTK calls it `actortexture`), so the shader failed to compile and the maps quietly fell back to leaving cut-outs solid.

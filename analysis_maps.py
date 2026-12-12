@@ -136,7 +136,7 @@ def cutout_code(has_alpha: bool, threshold: float = 0.5) -> str:
     texture has an alpha channel, discards pixels below `threshold` so cut-outs (leaves, fences, decals) stay cut out."""
     if not has_alpha:
         return "\n"
-    return (f"\n  if (texture(texture_0, tcoordVCVSOutput).a < {threshold:.3f}) discard;\n")
+    return (f"\n  if (texture(actortexture, tcoordVCVSOutput).a < {threshold:.3f}) discard;\n")
 
 
 NORMAL_PASS_SHADER = """

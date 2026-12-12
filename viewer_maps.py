@@ -349,7 +349,7 @@ class MapsMixin:
                         sp.AddFragmentShaderReplacement("//VTK::TCoord::Impl", True,
                                                         cutout_code(use_cut[id(a)]), False)
                     arr, _s = self._grab_pass(bg, scale)
-                    # a texture VTK did not declare as texture_0 (PBR / property textures) -> retry without cut-outs
+                    # a texture VTK did not declare as actortexture (PBR / property textures) -> retry without cut-outs
                     if attempt == 0 and any(use_cut.values()) and _shader_error_since(pos):
                         use_cut.update({k: False for k in use_cut})
                         continue

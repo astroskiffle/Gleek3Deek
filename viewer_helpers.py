@@ -179,7 +179,7 @@ SEE_THROUGH_BELOW = 0.5                       # control maps leave out parts who
 
 
 def _tex_has_alpha(a) -> bool:
-    """True when the actor's base texture carries an alpha channel (the viewer shows it as texture_0)."""
+    """True when the actor's base texture carries an alpha channel (the viewer shows it as actortexture)."""
     try:
         tex = a.GetTexture()
         img = tex.GetInput() if tex is not None else None

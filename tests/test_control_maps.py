@@ -68,7 +68,7 @@ def test_control_scale():
 def test_cutout_code():
     assert "discard" not in cutout_code(False)          # no alpha channel: just drop VTK's colour multiply
     code = cutout_code(True, 0.5)
-    assert "discard" in code and "texture_0" in code and "0.500" in code
+    assert "discard" in code and "actortexture" in code and "0.500" in code
 
 
 def test_combine_lines_merges_feature_lines_and_outline():

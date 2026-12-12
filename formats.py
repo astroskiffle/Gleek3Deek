@@ -2015,7 +2015,7 @@ def pbr_factors(p):
 
 
 def has_base_texture(a) -> bool:
-    """True if VTK multiplies this actor's colour by a texture it names texture_0: the actor has a texture and the mesh has texture
+    """True if VTK multiplies this actor's colour by a texture it names actortexture: the actor has a texture and the mesh has texture
     coordinates (the same rule takes_reflection_map's comment describes)."""
     try:
         if a.GetTexture() is None:
