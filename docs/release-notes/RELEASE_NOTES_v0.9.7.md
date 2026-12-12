@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.7
 
-(In progress. Entries are added here as each change is made.)
+Library and asset-management tools for AI assistants through the MCP server (find, check, tag, relink, prune, batch audit, contact sheets, tidy-up), a briefing for other AI assistants, and fixes for FBX parts placed by their node (the DeLorean's wheels), FBX shaded brightness and `.glb` files with external textures.
 
 ## Added
 
