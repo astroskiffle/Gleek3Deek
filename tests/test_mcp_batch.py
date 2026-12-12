@@ -84,6 +84,33 @@ def test_contact_sheet_makes_one_picture_with_numbered_models(setup):
     assert any(getattr(c, "type", "") == "image" for c in out.content)
     made = [d for d in os.listdir(cfg.out) if os.path.isdir(os.path.join(cfg.out, d))]
     assert len(made) == 1 and made[0].startswith("contact_sheet")
+    assert os.listdir(os.path.join(cfg.out, made[0])) == ["contact_sheet.png"]
+
+
+def test_contact_sheet_removes_only_its_own_tile_folders(setup):
+    app, cfg, models = setup
+    out = call(app, "gleek_contact_sheet", {"folder": str(models), "size": 128})
+    s = json.loads(texts(out))
+    d = os.path.dirname(s["sheet"])
+    assert s["tiles_removed"] == 1 and sorted(os.listdir(d)) == ["contact_sheet.png"]
+    assert os.path.exists(os.path.join(cfg.out, "last_args.txt")) and (models / "a.glb").exists()        # nothing else was touched
+    kept = json.loads(texts(call(app, "gleek_contact_sheet", {"folder": str(models), "size": 128, "keep_tiles": True})))
+    d2 = os.path.dirname(kept["sheet"])
+    assert "tiles_removed" not in kept and sorted(os.listdir(d2)) == ["01", "contact_sheet.png"] and len(kept["files"]) == 2
+
+
+def test_tile_removal_ignores_anything_it_did_not_make(setup, tmp_path):
+    app, cfg, models = setup
+    out_dir = tmp_path / "out" / "x"
+    out_dir.mkdir(parents=True)
+    keep = out_dir / "notes"                                             # not a numbered folder
+    keep.mkdir()
+    (keep / "f.txt").write_text("x")
+    elsewhere = tmp_path / "elsewhere" / "01"                            # outside the output folder
+    elsewhere.mkdir(parents=True)
+    assert B._remove_tiles(cfg, out_dir, [keep, elsewhere]) == 0
+    assert (keep / "f.txt").exists() and elsewhere.exists()
+    assert B._remove_tiles(cfg, tmp_path / "elsewhere", [elsewhere]) == 0         # the folder is not inside the output folder
 
 
 def test_contact_sheet_refuses_bad_values_before_rendering(setup):

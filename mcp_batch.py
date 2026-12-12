@@ -9,6 +9,7 @@ VTK here.
 from __future__ import annotations
 
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -105,8 +106,12 @@ def inspect_many(cfg: Config, picked: dict, top_issues: int = 3) -> dict:
     return out
 
 
-def sheet(cfg: Config, picked: dict, view: str, size: int, columns: int | None, env=None) -> dict:
-    """Render each picked model once and lay the pictures out in one labelled sheet."""
+def sheet(cfg: Config, picked: dict, view: str, size: int, columns: int | None, env=None, keep_tiles: bool = False) -> dict:
+    """Render each picked model once and lay the pictures out in one labelled sheet. Unless keep_tiles is set, the single tile pictures
+    (rendered into numbered folders this call made) are removed once the sheet is written: only those folders, only when their
+    render worked, never anything else."""
+    if not isinstance(keep_tiles, bool):
+        raise ToolError("keep_tiles must be true or false")
     if view not in SHEET_VIEWS:
         raise ToolError("view must be one of: " + ", ".join(SHEET_VIEWS))
     if isinstance(size, bool) or not isinstance(size, int) or not 128 <= size <= 1024:
@@ -136,7 +141,7 @@ def sheet(cfg: Config, picked: dict, view: str, size: int, columns: int | None, 
         if res.code == 0 and pics:
             name = os.path.splitext(os.path.basename(m["path"]))[0]
             label = f"{n}. {name[:28]}" + (f"  {'*' * m['rating']}" if m.get("rating") else "")
-            tiles.append((label, pics[0], m["path"]))
+            tiles.append((label, pics[0], m["path"], sub))
         else:
             failed.append({"path": m["path"], "message": core.summarise(res, sub).get("message") or "no picture was made"})
     s = {"ok": bool(tiles), "seconds": round(time.time() - t0, 1), "output_dir": str(out_dir), "matched": picked["matched"]}
@@ -152,8 +157,28 @@ def sheet(cfg: Config, picked: dict, view: str, size: int, columns: int | None, 
         return s
     path = out_dir / "contact_sheet.png"
     cols = columns or min(4, len(tiles))
-    s.update(insight.contact_grid([(lab, pic) for lab, pic, _p in tiles], str(path), cols))
+    s.update(insight.contact_grid([(lab, pic) for lab, pic, _p, _d in tiles], str(path), cols))
     s["sheet"] = str(path)
-    s["models"] = [{"label": lab, "path": mp} for lab, _pic, mp in tiles]
-    s["files"] = [str(path)]
+    s["models"] = [{"label": lab, "path": mp} for lab, _pic, mp, _d in tiles]
+    if keep_tiles:
+        s["files"] = [str(path)] + [pic for _l, pic, _p, _d in tiles]
+    else:
+        s["tiles_removed"] = _remove_tiles(cfg, out_dir, [d for _l, _pic, _p, d in tiles])
+        s["files"] = [str(path)]
     return s
+
+
+def _remove_tiles(cfg: Config, out_dir: Path, dirs: list) -> int:
+    """Delete the numbered tile folders this call made inside its own new output folder, and nothing else. Each must be a real folder
+    (not a link) directly inside `out_dir`, which must itself be inside the output folder; anything unexpected is left alone."""
+    if cfg.out is None or not out_dir.is_dir() or out_dir.is_symlink() or os.path.dirname(os.path.realpath(out_dir)) != os.path.realpath(cfg.out):
+        return 0
+    n = 0
+    for d in dirs:
+        d = Path(d)
+        if (d.parent != out_dir or d.is_symlink() or not d.is_dir() or not d.name.isdigit()
+                or os.path.dirname(os.path.realpath(d)) != os.path.realpath(out_dir)):
+            continue
+        shutil.rmtree(d, ignore_errors=True)
+        n += 0 if d.exists() else 1
+    return n

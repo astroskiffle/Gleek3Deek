@@ -4,7 +4,7 @@
 
 It speaks MCP over stdio (no network). It needs the optional `mcp` package (pip install mcp). Each tool runs the app's own
 command-line render or audit in a separate process (see mcp_core.py for the rules): models are read only from the --allow folders,
-pictures are written only inside --out (a new sub-folder per call), nothing is ever replaced, moved or deleted, and one render
+pictures are written only inside --out (a new sub-folder per call), nothing is ever replaced or moved, nothing is deleted except the scratch tile renders a contact sheet makes for itself, and one render
 runs at a time. Pictures come back in the reply scaled to at most 1024 px; the full-size files stay on disk and their paths are returned.
 """
 from __future__ import annotations
@@ -264,12 +264,14 @@ def build_server(cfg: core.Config):
             limit: Annotated[int, "models on the sheet (1 to 24)"] = 12, offset: int = 0,
             view: Literal["front", "back", "left", "right", "top", "bottom", "iso"] = "iso",
             size: Annotated[int, "width of each tile's render in pixels (128 to 1024)"] = 384,
-            columns: int | None = None, env: Env | None = None) -> list:
+            columns: int | None = None, env: Env | None = None,
+            keep_tiles: Annotated[bool, "keep the single tile pictures (in numbered folders) beside the sheet; by default they are removed"] = False) -> list:
         """One picture with a small numbered render of each model, labelled with its name and star rating, to browse a folder or a search
         result at a glance. Pick the models by paths, or by the gleek_find_models search (next_offset continues it). Each tile is a
-        separate render, one after another. The list of models in the reply says which number is which file. Only a picture is written."""
+        separate render, one after another. The list of models in the reply says which number is which file. Only a picture is written: the
+        tile renders it makes along the way are removed again (only those, only in the new folder it made) unless keep_tiles is true."""
         picked = batch.pick_models(cfg, paths, folder, query, smart_folder, extensions, sort, descending, limit, offset, batch.MAX_SHEET)
-        s = batch.sheet(cfg, picked, view, size, columns, env)
+        s = batch.sheet(cfg, picked, view, size, columns, env, keep_tiles)
         return _reply(s, s.get("files", []))
 
     @app.tool()

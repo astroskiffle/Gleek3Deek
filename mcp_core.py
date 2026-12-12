@@ -4,7 +4,7 @@ parameters become command-line flags, the limits, and running the existing `rend
 The server never draws anything itself. Each tool call runs `main.py render ...` (or `cli.py --info`) in a process of its own, one
 at a time, so a render that crashes cannot take the server down and the app's saved settings are never touched (render mode uses
 isolated settings). Models are read only from the folders the user allowed; pictures are written only inside the output folder, in
-a new sub-folder per call, so nothing is ever replaced, moved or deleted.
+a new sub-folder per call, so nothing is ever replaced or moved (the one thing removed is a contact sheet's own scratch tiles).
 """
 from __future__ import annotations
 
