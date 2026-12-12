@@ -17,6 +17,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
+import scene_nodes
 from cad_materials import CAD_FACTS_NAME, SEW_MAX_FACES, pack_facts, sew_ladder, unpack_facts
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
@@ -1526,72 +1527,81 @@ def _assimp_py_meshes(path: str) -> list:
     mdir = os.path.dirname(path)
     out = []
     node_paths = _assimp_node_paths(scene)
+    instances = scene_nodes.assimp_instances(scene)
     for mesh_no, m in enumerate(scene.meshes):
-        v = np.asarray(m.vertices, dtype=np.float32).reshape(-1, 3)
-        n = len(v)
-        faces = _faces_array(m.indices) if n else np.empty((0, 3), np.int64)
-        if len(faces):
-            faces = faces[(faces >= 0).all(1) & (faces < n).all(1)]
-        if len(faces) == 0:
+        v0 = np.asarray(m.vertices, dtype=np.float32).reshape(-1, 3)
+        n = len(v0)
+        faces0 = _faces_array(m.indices) if n else np.empty((0, 3), np.int64)
+        if len(faces0):
+            faces0 = faces0[(faces0 >= 0).all(1) & (faces0 < n).all(1)]
+        if len(faces0) == 0:
             continue
-        pd = arrays_to_polydata(v, faces)
+        nr0 = None
         try:                                      # normals
-            nr = np.asarray(m.normals, dtype=np.float32)
-            if nr.size == n * 3:
-                pd.GetPointData().SetNormals(
-                    numpy_support.numpy_to_vtk(np.ascontiguousarray(nr.reshape(n, 3)), deep=True))
+            nr0 = np.asarray(m.normals, dtype=np.float32)
+            nr0 = nr0.reshape(n, 3) if nr0.size == n * 3 else None
         except Exception:
-            pass
-        try:                                      # vertex colours (ignore all-white defaults)
-            cols = getattr(m, "colors", None)
-            if cols is not None and len(cols):
-                c = np.asarray(cols, dtype=np.float32)
-                c = c[0] if c.ndim == 3 else c
-                if c.ndim == 2 and c.shape[0] == n and c.shape[1] in (3, 4) \
-                        and not (c[:, :3].min() > 0.99):
-                    arr = numpy_support.numpy_to_vtk(np.ascontiguousarray(
-                        (np.clip(c, 0, 1) * 255).astype(np.uint8)), deep=True)
-                    arr.SetName("Colors")
-                    pd.GetPointData().SetScalars(arr)
-        except Exception:
-            pass
-        has_uv = False
-        try:                                      # texture coordinates
-            tc = getattr(m, "texcoords", None)
-            if tc is not None and len(tc):
-                t = np.asarray(tc[0], dtype=np.float32)
-                if t.ndim == 1 and n and t.size % n == 0 and t.size >= 2 * n:
-                    t = t.reshape(n, -1)              # a flat list of u, v[, w] per vertex
-                if t.ndim == 2 and t.shape[0] == n and t.shape[1] >= 2:
-                    uv = numpy_support.numpy_to_vtk(np.ascontiguousarray(t[:, :2]), deep=True)
-                    uv.SetName("TCoords")
-                    pd.GetPointData().SetTCoords(uv)
-                    has_uv = True
-        except Exception:
-            pass
-        try:
-            pd = finalize(pd)
-        except LoadError:
-            continue
-        mi = getattr(m, "material_index", -1)
-        mat = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else None
-        out.append({"pd": pd, "path": node_paths.get(mesh_no),
-                    "color": _material_color(mat) if mat is not None else None,
-                    "opacity": _material_opacity(mat) if mat is not None else 1.0,
-                    "shininess": (mat.get("SHININESS") if mat is not None and hasattr(mat, "get") else None),
-                    "pbr_src": pbr_map_sources(mat, mdir) if mat is not None else None,
-                    "reflectivity": _material_reflectivity(mat) if mat is not None else None,
-                    "texture": _material_texture(mat, mdir) if (mat is not None and has_uv) else None,
-                    "emissive_color": _material_emissive_color(mat) if mat is not None else None,
-                    "ao": (_material_texture(mat, mdir, ASSIMP_AO_TYPES) if (mat is not None and has_uv) else None),
-                    "emissive": (_material_texture(mat, mdir, ASSIMP_EMISSIVE_TYPES)
-                                 if (mat is not None and has_uv) else None),
-                    "normal_map": (_material_texture(mat, mdir, ASSIMP_NORMAL_TYPES) if (mat is not None and has_uv) else None),
-                    "mat": mi if mat is not None else -1,
-                    "name": str(getattr(m, "name", "") or "")})
+            nr0 = None
+        for where, rel in (instances.get(mesh_no) or [(node_paths.get(mesh_no), None)]):
+            v, nr, faces = (v0, nr0, faces0) if rel is None else scene_nodes.place(v0, nr0, faces0, rel)
+            pd = arrays_to_polydata(v, faces)
+            if nr is not None:
+                pd.GetPointData().SetNormals(numpy_support.numpy_to_vtk(np.ascontiguousarray(nr), deep=True))
+            _assimp_mesh_info(out, pd, m, mesh_no, n, where, mats, mdir)
     if not out:
         raise LoadError("Assimp loaded the file but found no triangle meshes.")
     return out
+
+
+def _assimp_mesh_info(out: list, pd, m, mesh_no: int, n: int, where, mats: list, mdir: str) -> None:
+    """Colours, texture coordinates and the material of one placed mesh, added to `out`."""
+    try:                                      # vertex colours (ignore all-white defaults)
+        cols = getattr(m, "colors", None)
+        if cols is not None and len(cols):
+            c = np.asarray(cols, dtype=np.float32)
+            c = c[0] if c.ndim == 3 else c
+            if c.ndim == 2 and c.shape[0] == n and c.shape[1] in (3, 4) \
+                    and not (c[:, :3].min() > 0.99):
+                arr = numpy_support.numpy_to_vtk(np.ascontiguousarray(
+                    (np.clip(c, 0, 1) * 255).astype(np.uint8)), deep=True)
+                arr.SetName("Colors")
+                pd.GetPointData().SetScalars(arr)
+    except Exception:
+        pass
+    has_uv = False
+    try:                                      # texture coordinates
+        tc = getattr(m, "texcoords", None)
+        if tc is not None and len(tc):
+            t = np.asarray(tc[0], dtype=np.float32)
+            if t.ndim == 1 and n and t.size % n == 0 and t.size >= 2 * n:
+                t = t.reshape(n, -1)              # a flat list of u, v[, w] per vertex
+            if t.ndim == 2 and t.shape[0] == n and t.shape[1] >= 2:
+                uv = numpy_support.numpy_to_vtk(np.ascontiguousarray(t[:, :2]), deep=True)
+                uv.SetName("TCoords")
+                pd.GetPointData().SetTCoords(uv)
+                has_uv = True
+    except Exception:
+        pass
+    try:
+        pd = finalize(pd)
+    except LoadError:
+        return
+    mi = getattr(m, "material_index", -1)
+    mat = mats[mi] if isinstance(mi, int) and 0 <= mi < len(mats) else None
+    out.append({"pd": pd, "path": where,
+                "color": _material_color(mat) if mat is not None else None,
+                "opacity": _material_opacity(mat) if mat is not None else 1.0,
+                "shininess": (mat.get("SHININESS") if mat is not None and hasattr(mat, "get") else None),
+                "pbr_src": pbr_map_sources(mat, mdir) if mat is not None else None,
+                "reflectivity": _material_reflectivity(mat) if mat is not None else None,
+                "texture": _material_texture(mat, mdir) if (mat is not None and has_uv) else None,
+                "emissive_color": _material_emissive_color(mat) if mat is not None else None,
+                "ao": (_material_texture(mat, mdir, ASSIMP_AO_TYPES) if (mat is not None and has_uv) else None),
+                "emissive": (_material_texture(mat, mdir, ASSIMP_EMISSIVE_TYPES)
+                             if (mat is not None and has_uv) else None),
+                "normal_map": (_material_texture(mat, mdir, ASSIMP_NORMAL_TYPES) if (mat is not None and has_uv) else None),
+                "mat": mi if mat is not None else -1,
+                "name": str(getattr(m, "name", "") or "")})
 
 
 def _make_texture(p: str):
