@@ -1857,6 +1857,30 @@ def _color_array(ds):
     return None, None
 
 
+def colours_all_black(values) -> bool:
+    """True when per-vertex colours are all black in red, green and blue (whatever the alpha): a stray colour set, such as the
+    one Blender writes for an unpainted colour attribute. glTF would multiply it into the colour map and turn the part black."""
+    try:
+        v = np.asarray(values)
+        return v.size > 0 and v.ndim == 2 and v.shape[1] >= 3 and int(v[:, :3].max()) == 0
+    except Exception:
+        return False
+
+
+def _drop_black_colours(mapper, ds) -> bool:
+    """Remove an all-black vertex colour set from a textured part (and stop the mapper using it). Returns True when removed."""
+    try:
+        arr, mode = _color_array(ds)
+        if arr is None or not colours_all_black(numpy_support.vtk_to_numpy(arr)):
+            return False
+        data = ds.GetPointData() if mode == "point" else ds.GetCellData()
+        data.RemoveArray(arr.GetName())
+        mapper.ScalarVisibilityOff()
+        return True
+    except Exception:
+        return False
+
+
 def _apply_color_mode(mapper, ds) -> bool:
     arr, mode = _color_array(ds)
     if arr is None:
@@ -2992,6 +3016,8 @@ def _import_actors(path: str, ext: str) -> list:
                       id(tex) if tex is not None else 0)
             if a.GetTexture() is None:
                 _apply_color_mode(m, ds)
+            elif m.GetScalarVisibility() and _color_array(ds)[0] is not None and _drop_black_colours(m, ds):
+                pass                              # an all-black COLOR_0 on a textured part: stray, gone (see _drop_black_colours)
             elif m.GetScalarVisibility() and _color_array(ds)[0] is not None:
                 a._vcol = True                    # glTF multiplies COLOR_0 into the colour map; often stray or baked shading
                 m.ScalarVisibilityOff()           # off by default (the viewer's Look menu can turn it on)
