@@ -226,6 +226,24 @@ class Library:
                 smart[str(n).strip()[:60]] = qtext
         return files, smart, favs[:MAX_FAVOURITES]
 
+    @classmethod
+    def open_existing(cls, path: str):
+        """The library at `path` for a program that is not the app (the MCP server): an existing, readable file only. Unlike the
+        constructor it never sets a damaged file aside and never creates one. Returns None when the file cannot be read."""
+        self = cls.__new__(cls)
+        self.path = path
+        self.root = os.path.dirname(os.path.abspath(path))
+        self._fav_dirty = False
+        self.error = ""
+        self.notice = ""
+        self._dirty, self._dirty_smart = set(), set()
+        try:
+            self.files, self.smart, self.favourites = cls._read(path)
+            self._mtime = os.path.getmtime(path)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return None
+        return self
+
     def load(self):
         self.files, self.smart, self.favourites, self.error = {}, {}, [], ""
         self._dirty, self._dirty_smart, self._fav_dirty = set(), set(), False
@@ -333,7 +351,7 @@ class Library:
         return sorted(((v[0], v[1]) for v in n.values()), key=lambda x: (-x[1], x[0].lower()))
 
     # ----- changing metadata (every change is saved at once)
-    def _edit(self, paths, fn) -> bool:
+    def _edit(self, paths, fn, save: bool = True) -> bool:
         changed = False
         for path in paths:
             nk = _nk(self.key(path))
@@ -352,9 +370,32 @@ class Library:
                 self.files[nk] = e
             else:
                 self.files.pop(nk, None)
-        if changed:
+        if changed and save:
             self.save()
         return changed
+
+    def set_labels(self, path: str, rating=None, color=None, tags=None) -> bool:
+        """Set any of rating, colour and tags (None = leave) on one file. Not saved: call save() once after a batch."""
+        def fn(e):
+            if rating is not None:
+                e["rating"] = rating
+            if color is not None:
+                e["color"] = color
+            if tags is not None:
+                e["tags"] = list(tags)
+        return self._edit([path], fn, save=False)
+
+    def reattach(self, old: str, new: str) -> bool:
+        """The labels of the file that used to be at `old` now belong to the file at `new` (it was moved or renamed outside the
+        app). Not saved: call save() once after a batch. False when there is nothing at `old` or `new` already has an entry."""
+        ok, nk = _nk(self.key(old)), _nk(self.key(new))
+        if ok not in self.files or nk in self.files:
+            return False
+        e = self.files.pop(ok)
+        e["p"] = self.key(new)
+        self.files[nk] = e
+        self._dirty.update((ok, nk))
+        return True
 
     def set_rating(self, paths, rating: int):
         return self._edit(paths, lambda e: e.__setitem__("rating", rating))

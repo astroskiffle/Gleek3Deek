@@ -73,6 +73,7 @@ class Config:
     max_size: int = 4096
     library: str = ""                              # the library file (tags, colours, ratings) the asset tools may read; "" = the one beside the program
     allow_notes: bool = False                      # may the assistant add a review note beside a model? (off: the server writes only pictures)
+    allow_library_write: bool = False              # may the assistant change tags, colours, ratings and re-attach moved files in the library?
     timeout: int = 1800                            # seconds for one call
     python: str = ""                               # the interpreter; default is this one
     main: str = ""                                 # main.py; default is the one beside this file
