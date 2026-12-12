@@ -733,6 +733,8 @@ python main.py render --help
 
 `python main.py mcp --allow "D:\Models" --out "D:\Models\renders"` starts a small server that lets an AI assistant (Claude, or any MCP client) look at your models: find files, read their audit, and make pictures and animations, then see the result. Nothing is sent anywhere and nothing opens a network port: it talks to the assistant over standard input and output, on this computer only. It needs the optional `mcp` package (`pip install mcp`, listed in `requirements-optional.txt`) and runs from source or your `.venv`, or from the packaged program (see below).
 
+**Using an assistant other than Claude?** Most MCP clients pass the tool descriptions and the server's instructions on by themselves. If yours does not, or the model loses track of the tools, give it [MCP_AI_GUIDE.md](MCP_AI_GUIDE.md): a one-page description of the app, the tools and the safety rules, to paste into its system prompt or project notes.
+
 To connect an assistant that reads a config file (Claude's desktop app, for example), add an entry like this, with your own paths:
 
 ```
