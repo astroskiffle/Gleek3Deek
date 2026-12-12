@@ -27,6 +27,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".tif", ".tiff", ".dds", 
 _HEAD = 64 * 1024                                  # where "mtllib" is looked for in an OBJ
 _MTL_MAX = 4 * 1024 * 1024
 _GLTF_MAX = 64 * 1024 * 1024
+_GLB_JSON_MAX = 16 * 1024 * 1024
 _DAE_MAX = 16 * 1024 * 1024
 MAX_SIBLINGS = 2000                                # beyond this, every companion counts as shared
 _MTL_OPTION_ARGS = {"-blendu": 1, "-blendv": 1, "-cc": 1, "-clamp": 1, "-texres": 1, "-imfchan": 1,
@@ -174,6 +175,19 @@ def _obj_refs(path: str) -> list:
     return refs
 
 
+def _gltf_dict_refs(data, folder: str) -> list:
+    """The files a glTF's JSON names (buffers and images with a plain relative uri), as normal paths under folder."""
+    if not isinstance(data, dict):
+        return []
+    refs = []
+    for group in ("buffers", "images"):
+        for item in data.get(group) or []:
+            uri = item.get("uri") if isinstance(item, dict) else None
+            if isinstance(uri, str) and uri and not uri.startswith("data:") and "://" not in uri:
+                refs.append(os.path.normpath(os.path.join(folder, _clean_rel(uri))))
+    return refs
+
+
 def _gltf_refs(path: str) -> list:
     try:
         if os.path.getsize(path) > _GLTF_MAX:
@@ -182,16 +196,25 @@ def _gltf_refs(path: str) -> list:
             data = json.load(f)
     except (OSError, ValueError):
         return []
-    if not isinstance(data, dict):
+    return _gltf_dict_refs(data, os.path.dirname(path))
+
+
+def _glb_refs(path: str) -> list:
+    """The files a .glb refers to outside itself (some exporters leave the textures in a folder beside it). Reads only the
+    JSON chunk at the start of the file; a damaged or oversized one gives no references."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+            if len(head) < 20 or head[:4] != b"glTF" or head[16:20] != b"JSON":
+                return []
+            n = int.from_bytes(head[12:16], "little")
+            if n <= 0 or n > _GLB_JSON_MAX:
+                return []
+            raw = f.read(n)
+        data = json.loads(raw.decode("utf-8").rstrip(" \x00"))
+    except (OSError, ValueError):
         return []
-    folder = os.path.dirname(path)
-    refs = []
-    for group in ("buffers", "images"):
-        for item in data.get(group) or []:
-            uri = item.get("uri") if isinstance(item, dict) else None
-            if isinstance(uri, str) and uri and not uri.startswith("data:") and "://" not in uri:
-                refs.append(os.path.normpath(os.path.join(folder, _clean_rel(uri))))
-    return refs
+    return _gltf_dict_refs(data, os.path.dirname(path))
 
 
 def _dae_refs(path: str) -> list:

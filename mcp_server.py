@@ -181,7 +181,7 @@ def build_server(cfg: core.Config):
     def gleek_model_files(path: AbsPath) -> dict:
         """The files one model needs and where it stands: for OBJ (its .mtl and textures), glTF (its .bin and images) and COLLADA, each
         referenced file with found, missing or outside the folder; the total size with companions; the files in its folder that name it;
-        its library labels and open-note count. A .glb holds its textures inside, and for other formats the references cannot be read
+        its library labels and open-note count. A .glb usually holds its textures inside, but when it refers to files beside it they are listed too; for other formats the references cannot be read
         as text (use gleek_inspect for their textures). Read-only."""
         return assets.model_files(cfg, path)
 

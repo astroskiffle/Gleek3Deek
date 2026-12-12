@@ -222,3 +222,50 @@ def test_nothing_is_written_anywhere(world):
     before = sorted(str(p) for p in tmp.rglob("*"))
     A.find_models(cfg); A.library_info(cfg); A.model_files(cfg, str(root / "sub" / "lamp.obj")); A.check_folder(cfg, str(root))
     assert sorted(str(p) for p in tmp.rglob("*")) == before
+
+
+def _glb(path, gltf: dict, padding: int = 0):
+    """A minimal .glb: header, one JSON chunk (padded with spaces to 4 bytes) and no binary chunk."""
+    import struct
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(gltf).encode("utf-8")
+    raw += b" " * ((-len(raw)) % 4 + padding)
+    path.write_bytes(b"glTF" + struct.pack("<II", 2, 20 + len(raw)) + struct.pack("<I", len(raw)) + b"JSON" + raw)
+
+
+def test_model_files_lists_the_textures_a_glb_keeps_outside_itself(world):
+    cfg, root, _ = world
+    put(root / "gun" / "textures" / "body.png", b"png")
+    put(root / "gun" / "textures" / "n.png", b"png")
+    _glb(root / "gun" / "gun.glb", {"asset": {"version": "2.0"}, "images": [
+        {"uri": "textures/body.png"}, {"uri": "textures/n.png"}, {"uri": "textures/gone.png"}, {"uri": "data:image/png;base64,AAAA"},
+        {"uri": "https://example.com/x.png"}]})
+    r = A.model_files(cfg, str(root / "gun" / "gun.glb"))
+    assert r["counts"] == {"found": 2, "missing": 1, "outside": 0}
+    assert {u["file"]: u["status"] for u in r["uses"]} == {"textures/body.png": "found", "textures/n.png": "found", "textures/gone.png": "missing"}
+    assert "keep them beside it" in r["note"] and r["problem"].startswith("1 file")
+
+
+def test_a_glb_with_everything_inside_says_so_and_a_damaged_one_is_quiet(world):
+    cfg, root, _ = world
+    _glb(root / "gun" / "inside.glb", {"asset": {"version": "2.0"}, "images": [{"bufferView": 0}]})
+    r = A.model_files(cfg, str(root / "gun" / "inside.glb"))
+    assert r["uses"] == [] and "holds its textures inside" in r["note"]
+    r = A.model_files(cfg, str(root / "chair.glb"))                       # not a real glb at all
+    assert r["uses"] == [] and "problem" not in r
+
+
+def test_check_folder_reports_a_glb_whose_textures_are_missing(world):
+    cfg, root, _ = world
+    _glb(root / "gun" / "gun.glb", {"asset": {"version": "2.0"}, "images": [{"uri": "textures/gone.png"}]})
+    r = A.check_folder(cfg, str(root / "gun"))
+    assert r["missing_files"]["count"] == 1
+    assert r["missing_files"]["models"][0]["missing"] == ["textures/gone.png"]
+
+
+def test_a_glb_reference_that_escapes_its_folder_is_not_followed(world):
+    cfg, root, tmp = world
+    put(tmp / "secret.png", b"png")
+    _glb(root / "gun" / "gun.glb", {"asset": {"version": "2.0"}, "images": [{"uri": "../../secret.png"}]})
+    r = A.model_files(cfg, str(root / "gun" / "gun.glb"))
+    assert r["counts"]["outside"] == 1 and r["counts"]["found"] == 0

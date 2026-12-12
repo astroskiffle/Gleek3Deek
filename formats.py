@@ -1695,6 +1695,8 @@ def _assimp_actors(path: str) -> list:
     tint = asset_ext(path) == ".fbx"             # an FBX diffuse colour multiplies its colour map (a dark glass over a white mask)
     for info in _assimp_py_meshes(path):
         a = make_actor(info["pd"])
+        pr = a.GetProperty()
+        pr.SetAmbient(max(pr.GetAmbient(), 0.15))       # as a glTF part gets (_phongify): without it the shaded side of an FBX is darker than the same model as a GLB
         if info.get("mat", -1) >= 0:
             a._mat = ("assimp", info["mat"])
         a._name = info.get("name", "")

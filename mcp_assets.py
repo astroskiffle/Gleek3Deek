@@ -294,7 +294,8 @@ def library_info(cfg: Config, top_tags: int = 100) -> dict:
 
 def _refs_of(path: str) -> list:
     ext = os.path.splitext(path)[1].lower()
-    reader = {".obj": fileops._obj_refs, ".gltf": fileops._gltf_refs, ".dae": fileops._dae_refs}.get(ext)
+    reader = {".obj": fileops._obj_refs, ".gltf": fileops._gltf_refs, ".dae": fileops._dae_refs,
+              ".glb": fileops._glb_refs}.get(ext)
     if reader is None:
         return []
     out, seen = [], set()
@@ -364,7 +365,8 @@ def model_files(cfg: Config, path: str) -> dict:
     if ext in READABLE_REFS:
         res["note"] = "listed from the file's own text; a name that does not match the file's case can show as missing on a case-sensitive disk"
     elif ext == ".glb":
-        res["note"] = "a .glb holds its textures inside the file: there are no companion files to list (gleek_inspect lists the textures)"
+        res["note"] = ("this .glb refers to files outside itself (listed above): keep them beside it when moving or copying it" if refs else
+                       "this .glb holds its textures inside the file: there are no companion files to list (gleek_inspect lists the textures)")
     else:
         res["note"] = ("this format's texture references cannot be read as text here, so no companion files are listed; "
                        "gleek_inspect lists the textures the model uses")
@@ -405,7 +407,7 @@ def check_folder(cfg: Config, folder: str, recursive: bool = True, duplicates: b
     broken, used, unreadable_folders = [], set(), set()
     for path, size, _m in models:
         ext = os.path.splitext(path)[1].lower()
-        if ext in READABLE_REFS:
+        if ext in READABLE_REFS or ext == ".glb":
             missing = []
             for ref in _refs_of(path):
                 if fileops._inside(ref, os.path.dirname(path)):
