@@ -365,14 +365,18 @@ class ScenePanel(QWidget):
         self.shot_long.setToolTip("The longer side of the finished picture. 0 keeps the size the Size setting gives.")
         self.shot_long.valueChanged.connect(self._shot_changed)
         sh.addWidget(self.shot_long, 2, 1)
-        sh.addWidget(QLabel("Samples"), 3, 0)
+        self.shot_pt_cb = QCheckBox("Path-traced view  (F9)")
+        self.shot_pt_cb.setToolTip("The same switch as F9 and the View menu: screenshots are path-traced while it is on.")
+        self.shot_pt_cb.toggled.connect(self._shot_pt_toggled)
+        sh.addWidget(self.shot_pt_cb, 3, 1)
+        sh.addWidget(QLabel("Samples"), 4, 0)
         self.shot_spp_box = QComboBox()
         for n in T.SHOT_SAMPLES:
             self.shot_spp_box.addItem("Automatic (256, 512 with glass)" if n == 0 else f"{n} samples", n)
         self.shot_spp_box.setToolTip("How many path-traced samples per pixel a screenshot is rendered with. More is smoother and slower. "
                                      "It does not change the live view's quality setting.")
         self.shot_spp_box.currentIndexChanged.connect(self._shot_changed)
-        sh.addWidget(self.shot_spp_box, 3, 1)
+        sh.addWidget(self.shot_spp_box, 4, 1)
         root.addLayout(sh)
         row = QHBoxLayout()
         for text, fn in (("Save screenshot…  (F12)", viewer.save_screenshot),
@@ -390,6 +394,10 @@ class ScenePanel(QWidget):
             act.toggled.connect(self.sync)             # keep in step when a key is used instead
         self.sync()
         viewer._shot_listeners.append(self._shot_sync)
+        act_pt = getattr(viewer, "act_pt", None)
+        if act_pt is not None:
+            from PySide6.QtCore import QTimer
+            act_pt.toggled.connect(lambda *_: QTimer.singleShot(0, self._shot_sync))       # after the view has finished switching
         self._shot_sync()
 
     def _shot_sync(self):
@@ -404,6 +412,19 @@ class ScenePanel(QWidget):
         self.shot_long.blockSignals(True)
         self.shot_long.setValue(int(v.shot_long))
         self.shot_long.blockSignals(False)
+        on = bool(getattr(v, "pt_on", False))
+        self.shot_pt_cb.blockSignals(True)
+        self.shot_pt_cb.setChecked(on)
+        self.shot_pt_cb.blockSignals(False)
+        self.shot_spp_box.setEnabled(on)                       # samples only matter for a path-traced picture
+        self.shot_spp_box.setToolTip("How many path-traced samples per pixel a screenshot is rendered with. More is smoother and slower. "
+                                     "It does not change the live view's quality setting."
+                                     + ("" if on else "\nTurn on the path-traced view (F9) to use this."))
+
+    def _shot_pt_toggled(self, on: bool):
+        act = getattr(self.viewer, "act_pt", None)
+        if act is not None:
+            act.setChecked(bool(on))                           # the view's own switch: it says why if it cannot turn on
 
     def _shot_changed(self, *_):
         self.viewer.set_shot_options(aspect=self.shot_shape.currentData(), dim=self.shot_dim_cb.isChecked(),

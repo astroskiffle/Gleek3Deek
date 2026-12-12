@@ -413,6 +413,11 @@ class PathTraceMixin:
             act.blockSignals(True)
             act.setChecked(on)
             act.blockSignals(False)
+            for fn in list(getattr(self, "_shot_listeners", [])):          # the Scene panel's checkbox follows
+                try:
+                    fn()
+                except Exception:
+                    pass
 
     def _pt_free(self):
         if self._pt is not None:
