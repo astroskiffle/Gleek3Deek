@@ -7,13 +7,13 @@ import math
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
-from environment import (blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN_PRESETS, ENV_DEFAULTS,
+from environment import (takes_albedo_here, blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN_PRESETS, ENV_DEFAULTS,
     env_shader_code, EnvironmentPanel, floor_texture_array, frame_to_world, numpy_to_vtk_image, pano_available,
     pano_frame_matrix, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama, SKY_TEX_W,
     sun_dir_frame)
 import ground_material
 from viewer_helpers import BLOB_DROP, FLOOR_DROP
-from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, takes_reflection_map
+from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, has_base_texture, takes_reflection_map
 from pathlib import Path
 from procedural_pano import PROC_PREFIX
 from vtkmodules.vtkFiltersSources import vtkPlaneSource
@@ -63,7 +63,12 @@ class EnvironmentMixin:
         mr = self._mr_of(a) if pbr is not None else None
         return env_shader_code(self.env, self._sun_frame_dir(), self._env_view_locked, self._ao_wanted(),
                                sh, self.up_axis, pbr, tex, mr, self._ao_map_of(a),
-                               getattr(a, "_ao_xf", None), getattr(a, "_mr_xf", None))
+                               getattr(a, "_ao_xf", None), getattr(a, "_mr_xf", None), self._albedo_here(a, pbr))
+
+    def _albedo_here(self, a, pbr) -> bool:
+        """The shader reads this actor's colour texture itself (so reflections are not tinted and darkened by it)."""
+        return bool(a is not None and pbr is not None and not self._env_view_locked and not getattr(self, "_albedo_broken", False)
+                    and has_base_texture(a))
 
     def _ao_map_of(self, a) -> float:
         """Strength of this actor's ambient occlusion map when the shader may use it (0 = not): the map is a property texture
@@ -160,6 +165,8 @@ class EnvironmentMixin:
             own = self._current_env_code(a)
             if own:                               # never install an empty replacement: it would delete the lighting
                 sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, own, False)
+                if self._pbr_wanted() and takes_albedo_here(self.env, self._pbr_values(a), self._albedo_here(a, self._pbr_values(a))):
+                    sp.AddFragmentShaderReplacement("//VTK::TCoord::Impl", True, "\n", False)     # the shader applied the colour map itself
             cutout_attach(a)
             if ao:
                 self._ao_attach(a)
@@ -468,6 +475,18 @@ class EnvironmentMixin:
                 pass
             if not _shader_error_since(after):
                 self.message.emit("This GPU rejected the ambient occlusion map, so it is not used")
+                return
+        if self._pbr_wanted() and not getattr(self, "_albedo_broken", False) and any(
+                self._albedo_here(a, self._pbr_values(a)) for a in self.actors):
+            self._albedo_broken = True
+            after = _log_size()
+            try:
+                self._install_env()
+                self.rw.Render()
+            except Exception:
+                pass
+            if not _shader_error_since(after):
+                self.message.emit("This GPU rejected reading the colour map in the PBR shader, so reflections are tinted by it")
                 return
         if self._pbr_wanted() and not self._mr_broken and any(self._mr_of(a) for a in self.actors):
             self._mr_broken = True

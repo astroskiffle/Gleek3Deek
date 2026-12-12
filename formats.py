@@ -2014,6 +2014,18 @@ def pbr_factors(p):
     return (min(max(metal, 0.0), 1.0), min(max(rough, 0.0), 1.0))
 
 
+def has_base_texture(a) -> bool:
+    """True if VTK multiplies this actor's colour by a texture it names texture_0: the actor has a texture and the mesh has texture
+    coordinates (the same rule takes_reflection_map's comment describes)."""
+    try:
+        if a.GetTexture() is None:
+            return False
+        pd = _mapper_data(a.GetMapper())
+        return pd is not None and pd.GetPointData().GetTCoords() is not None
+    except Exception:
+        return False
+
+
 def takes_reflection_map(a) -> bool:
     """True if the viewer may attach its panorama reflection map to this actor as a named texture.
     VTK multiplies the colour by an actor's first texture when the mesh has texture coordinates; with no colour texture

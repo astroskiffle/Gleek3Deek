@@ -589,7 +589,7 @@ def _pbr_debug_code() -> str:
 
 
 def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = False,
-                    sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None, ao_map: float = 0.0, ao_xf=None, mr_xf=None) -> str:
+                    sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None, ao_map: float = 0.0, ao_xf=None, mr_xf=None, tex_albedo: bool = False) -> str:
     """Hemispheric ambient + one sun, as GLSL for the 'Light::Impl' slot (literals only).
     World-up and the sun come from two VTK scene lights (lightDirectionVC0 / 1), so they stay
     fixed in the world as the camera orbits. view_locked=True is the fallback that keeps them
@@ -603,7 +603,10 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     mr = (metallic factor, roughness factor) of a material whose metallic-roughness map ('materialTex', green =
     roughness, blue = metallic) is read per pixel instead of using the map's average (needs texture coordinates).
     ao_map = strength (0..1) of an ambient occlusion map carried as a texture named 'aoTex' (red channel): it darkens the
-    AMBIENT light (and the ambient reflection) only, never the sun, the glow or the sun highlight (needs texture coordinates)."""
+    AMBIENT light (and the ambient reflection) only, never the sun, the glow or the sun highlight (needs texture coordinates).
+    tex_albedo = the actor's colour texture is read here (as 'texture_0') and the caller drops VTK's own multiply of the finished colour
+    by that texture (see takes_albedo_here): otherwise VTK would multiply the reflections and the sun highlight by the colour too, which
+    crushes them on dark paint, rubber and the like. Only used with the PBR look."""
     amb = env["ambient"]
 
     def col(key):
@@ -695,11 +698,13 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     else:
         rough_metal = f"  float envRough = {rough:.4f};\n  float envMetal = {metal:.4f};"
     spec_map = "  envSpecAO *= envAOmap;\n" if ao_map > 0.0 else ""
+    alb_code = ("  vec4 envTc = texture(texture_0, tcoordVCVSOutput);\n  vec3 envAlb = diffuseColor * envTc.rgb;\n" if tex_albedo
+                else "  vec4 envTc = vec4(1.0);\n  vec3 envAlb = diffuseColor;\n")
     return head + f"""  float envSpecAO = 1.0;
 {spec_ao}{spec_map}  float envNL = max(dot(envN, envSun), 0.0);
 {rough_metal}
-  vec3 envF0 = mix(vec3(0.04), diffuseColor, envMetal);
-  vec3 envDiff = diffuseColor * (1.0 - envMetal);
+{alb_code}  vec3 envF0 = mix(vec3(0.04), envAlb, envMetal);
+  vec3 envDiff = envAlb * (1.0 - envMetal);
   vec3 envV = vec3(0.0, 0.0, 1.0);
   float envNV = max(dot(envN, envV), 0.001);
   vec3 envRefV = reflect(-envV, envN);
@@ -728,8 +733,14 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
   float envDark = 1.0 - smoothstep({SUN_LINEAR_FROM:.4f}, {SUN_LINEAR_TO:.4f}, dot(envF0, vec3(0.3333)));
   envCol = mix(envCol + envSunLit, pow(pow(max(envCol, vec3(0.0)), vec3(2.2)) + envSunLit, vec3(0.454545)), envDark);
   envCol *= {expo:.4f};
-{tone}{_pbr_debug_code()}  fragOutput0 = vec4(clamp(envCol, 0.0, 1.0), opacity);
+{tone}{_pbr_debug_code()}  fragOutput0 = vec4(clamp(envCol, 0.0, 1.0), opacity * envTc.a);
 """
+
+
+def takes_albedo_here(env: dict, pbr, tex_albedo: bool) -> bool:
+    """True when env_shader_code(...) with these arguments reads the colour texture itself, so VTK's own multiply by it (the shader
+    slot //VTK::TCoord::Impl) must be dropped."""
+    return bool(tex_albedo and pbr is not None and env.get("pbr", False))
 
 
 class EnvironmentPanel(QWidget):

@@ -3,7 +3,7 @@ import pytest
 
 import environment
 import formats
-from environment import (ENV_DEFAULTS, clean_env, env_shader_code, sh_eval, sh_gloss, sh_irradiance, sh_radiance)
+from environment import (ENV_DEFAULTS, clean_env, takes_albedo_here, env_shader_code, sh_eval, sh_gloss, sh_irradiance, sh_radiance)
 
 
 def sky(h=32, w=64, top=(0.9, 0.9, 1.0), bottom=(0.2, 0.15, 0.1)):
@@ -330,3 +330,13 @@ def test_the_sun_highlight_of_dark_low_reflectivity_surfaces_is_added_in_linear_
     assert c.index("+ envSunLit, vec3(0.454545)") < c.index("envCol *=")                    # before exposure and tone mapping
     plain = env_shader_code(clean_env({}), (0, 0, 1), pbr=(0.0, 0.33))     # PBR off: the classic look is untouched
     assert "envSunLit" not in plain
+
+
+def test_a_colour_texture_is_read_in_the_shader_so_reflections_are_not_darkened_by_it():
+    env = clean_env({"pbr": True})
+    plain = env_shader_code(env, (0.0, 1.0, 0.0), pbr=(0.0, 0.3))
+    textured = env_shader_code(env, (0.0, 1.0, 0.0), pbr=(0.0, 0.3), tex_albedo=True)
+    assert "texture_0" not in plain and "texture_0" in textured
+    assert "mix(vec3(0.04), envAlb, envMetal)" in textured and "opacity * envTc.a" in textured
+    assert takes_albedo_here(env, (0.0, 0.3), True) and not takes_albedo_here(env, (0.0, 0.3), False)
+    assert not takes_albedo_here(clean_env({"pbr": False}), (0.0, 0.3), True) and not takes_albedo_here(env, None, True)

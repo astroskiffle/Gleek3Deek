@@ -5,3 +5,6 @@
 ## Fixed
 
 - **Black paint and dark steel get a visible sun highlight in the shaded "PBR materials" view.** The shader added the sun's highlight to display values, so the 4% a black surface reflects showed as barely anything, where the path tracer and F3D show a clear soft highlight. For a surface that reflects little (its reflectivity below about 0.15, fading out by 0.45) the highlight is now added in linear light, as a real display shows it. Bright metals keep the plain sum and look as before.
+
+- **Dark painted parts no longer look flat in the shaded "PBR materials" view.** VTK multiplies the finished colour of a part with a colour map by that map, after the lighting. The sky reflection and the sun highlight were multiplied too, so on black paint (colour about 0.1) they came out ten times too dim, and on a grey metal about half. The PBR shader now reads the colour map itself and uses it as the material's colour, and VTK's own multiply is dropped for those parts. Reflections and highlights on black parts are now as bright as the lighting says; light-coloured parts look as before.
+- **Developer aid:** a file `pbr_debug.txt` beside the program (or the variable `GK_PBR_DEBUG`) with a value such as `sunlit`, `refl` or `nl` makes the shaded PBR view paint that one internal value. Nothing happens without it.

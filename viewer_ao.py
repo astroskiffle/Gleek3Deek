@@ -116,6 +116,7 @@ class AoMixin:
         self._ao_on = False
         self._ao_broken = False
         self._pbr_broken = False
+        self._albedo_broken = False
 
     def _ao_failed(self, token: int, msg: str):
         if token == self._ao_token:
