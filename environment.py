@@ -604,7 +604,7 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     roughness, blue = metallic) is read per pixel instead of using the map's average (needs texture coordinates).
     ao_map = strength (0..1) of an ambient occlusion map carried as a texture named 'aoTex' (red channel): it darkens the
     AMBIENT light (and the ambient reflection) only, never the sun, the glow or the sun highlight (needs texture coordinates).
-    tex_albedo = the actor's colour texture is read here (as 'texture_0') and the caller drops VTK's own multiply of the finished colour
+    tex_albedo = the actor's colour texture is read here (the sampler VTK names 'actortexture') and the caller drops VTK's own multiply of the finished colour
     by that texture (see takes_albedo_here): otherwise VTK would multiply the reflections and the sun highlight by the colour too, which
     crushes them on dark paint, rubber and the like. Only used with the PBR look."""
     amb = env["ambient"]
@@ -698,7 +698,7 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     else:
         rough_metal = f"  float envRough = {rough:.4f};\n  float envMetal = {metal:.4f};"
     spec_map = "  envSpecAO *= envAOmap;\n" if ao_map > 0.0 else ""
-    alb_code = ("  vec4 envTc = texture(texture_0, tcoordVCVSOutput);\n  vec3 envAlb = diffuseColor * envTc.rgb;\n" if tex_albedo
+    alb_code = ("  vec4 envTc = texture(actortexture, tcoordVCVSOutput);\n  vec3 envAlb = diffuseColor * envTc.rgb;\n" if tex_albedo
                 else "  vec4 envTc = vec4(1.0);\n  vec3 envAlb = diffuseColor;\n")
     return head + f"""  float envSpecAO = 1.0;
 {spec_ao}{spec_map}  float envNL = max(dot(envN, envSun), 0.0);

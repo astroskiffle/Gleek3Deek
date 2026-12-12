@@ -336,7 +336,7 @@ def test_a_colour_texture_is_read_in_the_shader_so_reflections_are_not_darkened_
     env = clean_env({"pbr": True})
     plain = env_shader_code(env, (0.0, 1.0, 0.0), pbr=(0.0, 0.3))
     textured = env_shader_code(env, (0.0, 1.0, 0.0), pbr=(0.0, 0.3), tex_albedo=True)
-    assert "texture_0" not in plain and "texture_0" in textured
+    assert "actortexture" not in plain and "actortexture" in textured
     assert "mix(vec3(0.04), envAlb, envMetal)" in textured and "opacity * envTc.a" in textured
     assert takes_albedo_here(env, (0.0, 0.3), True) and not takes_albedo_here(env, (0.0, 0.3), False)
     assert not takes_albedo_here(clean_env({"pbr": False}), (0.0, 0.3), True) and not takes_albedo_here(env, None, True)
