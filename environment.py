@@ -391,6 +391,9 @@ def pano_frame_matrix(up: str, yaw_deg: float) -> np.ndarray:
 
 
 REFL_TEX_W = 512                 # the reflection map: 512 x 256, mipmapped (about 0.5 MB on the GPU)
+HDR_REFL_MAX = 0.996             # the reflection map holds (x / (1 + x)) ^ (1 / 2.2) for an HDR panorama (x = exposed radiance), which the
+                                 # shader undoes for the colourless reflection; 8 bits reach x of about 115 below this value
+HDR_REFL_GAIN = 1.0              # brightness of that reflection: 1.0 is the physical value (it is added in linear light)
 REFL_MAX_LOD = 5.0               # the blurriest mip used for rough surfaces: 16 x 8 texels
 REFL_SH_FROM = 0.55              # from this roughness the nine-number reflection is blended in ...
 REFL_SH_TO = 0.95                # ... and fully used from here (a plain mip chain is too blocky that blurry)
@@ -406,7 +409,8 @@ def prepare_panorama(lin: np.ndarray) -> dict:
     k = tonemap_exposure(lin)
     disp = tonemap(lin, k).astype(np.float32)
     return {"disp": disp, "info": analyze_panorama(lin, k), "sh": sh_irradiance(disp),
-            "sh_rad": sh_radiance(disp), "refl": reflection_map(disp)}
+            "sh_rad": sh_radiance(disp), "refl": reflection_map(disp),
+            "refl_hdr": k is not None}          # True: the reflection map keeps the brightness range (see HDR_REFL_MAX)
 
 
 def reproject_panorama(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = SKY_TEX_W) -> np.ndarray:
@@ -567,7 +571,8 @@ def _uv_glsl(xf) -> str:
 
 
 def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = False,
-                    sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None, ao_map: float = 0.0, ao_xf=None, mr_xf=None) -> str:
+                    sh=None, up_axis: str = "Y", pbr=None, tex_refl: bool = False, mr=None, ao_map: float = 0.0, ao_xf=None, mr_xf=None,
+                    hdr_refl: bool = False) -> str:
     """Hemispheric ambient + one sun, as GLSL for the 'Light::Impl' slot (literals only).
     World-up and the sun come from two VTK scene lights (lightDirectionVC0 / 1), so they stay
     fixed in the world as the camera orbits. view_locked=True is the fallback that keeps them
@@ -580,6 +585,9 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     smooth surfaces then reflect the real panorama, and rough ones fade to the nine-number blur.
     mr = (metallic factor, roughness factor) of a material whose metallic-roughness map ('materialTex', green =
     roughness, blue = metallic) is read per pixel instead of using the map's average (needs texture coordinates).
+    hdr_refl = the reflection map was made from an HDR panorama and keeps its brightness range: a surface that reflects little
+    (black paint, rubber, plastic) then shows the real brightness of a softbox or the sun in the map instead of a 0..1 copy
+    of it (which at 4 % reflectivity can never be brighter than dark grey). Applies only where the map is used.
     ao_map = strength (0..1) of an ambient occlusion map carried as a texture named 'aoTex' (red channel): it darkens the
     AMBIENT light (and the ambient reflection) only, never the sun, the glow or the sun highlight (needs texture coordinates)."""
     amb = env["ambient"]
@@ -665,6 +673,8 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
                 f"{col('ground')}, max(-envRh, 0.0));\n"
                 + (f"  envRefl = mix(envRefl, {col('equator')}, 0.6 * envRough * envRough);\n" if pix else
                    f"  envRefl = mix(envRefl, {col('equator')}, {0.6 * rough * rough:.4f});\n"))
+    tex_used = bool(sh_refl and tex_refl and (pix or t_blend < 0.999))
+    use_hdr = bool(hdr_refl and tex_used)
     spec_ao = "  envSpecAO = envAO;\n" if ao else ""
     if pix:
         rough_metal = (f"  vec3 envMR = texture(materialTex, {_uv_glsl(mr_xf)}).rgb;\n"
@@ -673,6 +683,21 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
     else:
         rough_metal = f"  float envRough = {rough:.4f};\n  float envMetal = {metal:.4f};"
     spec_map = "  envSpecAO *= envAOmap;\n" if ao_map > 0.0 else ""
+    amb_s = max(float(amb), 1e-4)
+    if use_hdr:
+        # the map holds (x / (1 + x)) ^ (1 / 2.2): undo that to get the radiance x, then add its 4 % (more at grazing angles)
+        # in linear light and convert the sum back, so black paint shows a real softbox as a glint
+        white_code = (f"  vec3 envReflQ = pow(clamp(envRefl / {amb_s:.4f}, 0.0, {HDR_REFL_MAX}), vec3(2.2));\n"
+                      f"  vec3 envReflX = envReflQ / (1.0 - envReflQ) * {amb_s:.4f};\n"
+                      "  float envFres = 0.04 * envAB.x + envAB.y;\n"
+                      f"  vec3 envWhiteLin = envReflX * (envFres * envSpecAO * {HDR_REFL_GAIN:.4f});\n")
+        spec_amb_code = f"  vec3 envSpecAmb = envTintRefl * (envSpecAO * {PBR_METAL_TINT_GAIN:.4f});"
+        hdr_out = "  envCol = pow(pow(max(envCol, vec3(0.0)), vec3(2.2)) + envWhiteLin, vec3(0.454545));\n"
+    else:
+        white_code = "  vec3 envWhiteRefl = envRefl * (vec3(0.04) * envAB.x + vec3(envAB.y));\n"
+        spec_amb_code = (f"  vec3 envSpecAmb = envWhiteRefl * (envSpecAO * {PBR_REFLECTION_GAIN:.4f})\n"
+                         f"                  + envTintRefl * (envSpecAO * {PBR_METAL_TINT_GAIN:.4f});")
+        hdr_out = ""
     return head + f"""  float envSpecAO = 1.0;
 {spec_ao}{spec_map}  float envNL = max(dot(envN, envSun), 0.0);
 {rough_metal}
@@ -686,10 +711,8 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
   vec4 envRr = envRough * envC0 + envC1;
   float envA004 = min(envRr.x * envRr.x, exp2(-9.28 * envNV)) * envRr.x + envRr.y;
   vec2 envAB = vec2(-1.04, 1.04) * envA004 + envRr.zw;
-  vec3 envWhiteRefl = envRefl * (vec3(0.04) * envAB.x + vec3(envAB.y));
-  vec3 envTintRefl = envRefl * (max(envF0 - vec3(0.04), vec3(0.0)) * envAB.x);
-  vec3 envSpecAmb = envWhiteRefl * (envSpecAO * {PBR_REFLECTION_GAIN:.4f})
-                  + envTintRefl * (envSpecAO * {PBR_METAL_TINT_GAIN:.4f});
+{white_code}  vec3 envTintRefl = envRefl * (max(envF0 - vec3(0.04), vec3(0.0)) * envAB.x);
+{spec_amb_code}
   vec3 envHv = normalize(envSun + envV);
   float envNH = max(dot(envN, envHv), 0.0);
   float envVH = max(dot(envV, envHv), 0.0);
@@ -703,7 +726,7 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
   vec3 envSunSpec = min(envFs * (envD * envG / max(4.0 * envNL * envNV, 0.001)), vec3(8.0));
   vec3 envCol = envDiff * (envAmb + {_vec3(sun)} * envNL) + envSpecAmb
               + {_vec3(env['sun_color'])} * (envSunSpec * {env['sun_int'] * 4.0 * env['highlight']:.4f} * envNL);
-  envCol *= {expo:.4f};
+{hdr_out}  envCol *= {expo:.4f};
 {tone}  fragOutput0 = vec4(clamp(envCol, 0.0, 1.0), opacity);
 """
 
