@@ -5,6 +5,7 @@ import copy
 import json
 import math
 import os
+import sys
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, Signal
@@ -576,6 +577,13 @@ def _pbr_debug_code() -> str:
     """Developer aid: with the environment variable GK_PBR_DEBUG set to one of _PBR_DEBUG's names the shaded PBR view paints that
     one value instead of the lit colour (for finding out what the shader really computes). Empty when unset (the normal case)."""
     name = os.environ.get("GK_PBR_DEBUG", "").strip().lower()
+    if not name:                                  # or a file pbr_debug.txt beside the program (the renders of the AI tools cannot see variables)
+        for folder in (Path(sys.executable).parent, Path(__file__).resolve().parent):
+            try:
+                name = (folder / "pbr_debug.txt").read_text(encoding="utf-8").strip().lower()
+            except OSError:
+                continue
+            break
     return f"  envCol = {_PBR_DEBUG[name]};\n" if name in _PBR_DEBUG else ""
 
 
