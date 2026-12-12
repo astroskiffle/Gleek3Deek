@@ -63,8 +63,7 @@ class EnvironmentMixin:
         mr = self._mr_of(a) if pbr is not None else None
         return env_shader_code(self.env, self._sun_frame_dir(), self._env_view_locked, self._ao_wanted(),
                                sh, self.up_axis, pbr, tex, mr, self._ao_map_of(a),
-                               getattr(a, "_ao_xf", None), getattr(a, "_mr_xf", None),
-                               bool(p is not None and p.get("refl_hdr")))
+                               getattr(a, "_ao_xf", None), getattr(a, "_mr_xf", None))
 
     def _ao_map_of(self, a) -> float:
         """Strength of this actor's ambient occlusion map when the shader may use it (0 = not): the map is a property texture
