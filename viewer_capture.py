@@ -5,13 +5,14 @@ from __future__ import annotations
 import math
 import numpy as np
 import os
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QFileDialog
 from pathlib import Path
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
 from viewer_helpers import matte_rgba, turntable_rel
+import turntable as T
 
 
 class CaptureMixin:
@@ -41,6 +42,52 @@ class CaptureMixin:
                 self.rw.Render()
             except Exception:
                 pass
+
+    # ----- the screenshot shape, size and samples (shared by the Scene and Animation panels) -----------------------
+    def apply_shot_guide(self):
+        """Show the outline (and dimming) of the screenshot shape, or hide it for the whole viewport."""
+        try:
+            ratio = T.aspect_ratio(self.shot_aspect)
+            self.set_frame_guide(ratio, self.shot_aspect if ratio else "", dim=bool(self.shot_dim))
+        except Exception as e:
+            self.message.emit(f"The shape outline could not be drawn: {type(e).__name__}: {str(e)[:120]}")
+
+    def set_shot_options(self, aspect=None, dim=None, long_side=None, spp=None):
+        """Change the shared screenshot settings, remember them, and tell the panels that show them."""
+        if aspect is not None and aspect in [k for k, _l, _r in T.ASPECTS]:
+            self.shot_aspect = aspect
+            self.settings.setValue("shot_aspect", aspect)
+        if dim is not None:
+            self.shot_dim = bool(dim)
+            self.settings.setValue("shot_dim", "true" if dim else "false")
+        if long_side is not None:
+            self.shot_long = max(0, int(long_side))
+            self.settings.setValue("shot_long", self.shot_long)
+        if spp is not None:
+            self.shot_spp = int(spp) if int(spp) in T.SHOT_SAMPLES else 0
+            self.settings.setValue("shot_spp", self.shot_spp)
+        if aspect is not None or dim is not None:
+            self.apply_shot_guide()
+        for fn in list(self._shot_listeners):
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def _shape_screenshot(self, img):
+        """Cut a screenshot to the chosen shape and scale it to the chosen long side."""
+        if img is None:
+            return None
+        ratio = T.aspect_ratio(self.shot_aspect)
+        if ratio:
+            x, y, cw, ch = T.crop_rect(img.width(), img.height(), ratio)
+            if (cw, ch) != (img.width(), img.height()):
+                img = img.copy(x, y, cw, ch)
+        if self.shot_long and max(img.width(), img.height()) != self.shot_long:
+            k = float(self.shot_long) / max(img.width(), img.height())
+            img = img.scaled(max(1, int(round(img.width() * k))), max(1, int(round(img.height() * k))),
+                             Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        return img
 
     def guide_dim_ratio(self):
         """The shape whose outside is dimmed over the path-traced picture, or None."""
@@ -137,10 +184,12 @@ class CaptureMixin:
     def _screenshot_image(self):
         """What the screenshot buttons capture: the path-traced picture while that view is on, else the 3D view."""
         if getattr(self, "pt_on", False):
-            img = self.grab_pathtraced()
+            ratio = T.aspect_ratio(self.shot_aspect)
+            long_side = T.shot_render_long(self.vtk_widget.width(), self.vtk_widget.height(), ratio, self.shot_long)
+            img = self.grab_pathtraced(long_side, self.shot_spp or None)
             if img is not None:
-                return self.pt_annotate(img)
-        return self.grab_image()
+                return self._shape_screenshot(self.pt_annotate(img))
+        return self._shape_screenshot(self.grab_image())
 
     def save_screenshot(self):
         img = self._screenshot_image()

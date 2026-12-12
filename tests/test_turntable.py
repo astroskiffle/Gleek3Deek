@@ -390,3 +390,12 @@ def test_staggered_parts_arrive_gently_when_the_ease_is_not_linear():
     assert late(ez[:, 2]) < late(lin[:, 2])                                                 # and sets off gently
     same = [T.stagger_unit_factors(x, 0.0, 1.0, ranks, 0.0, "smooth") for x in f]          # no stagger: nothing changes
     assert all(np.allclose(r, x) for r, x in zip(same, f))
+
+
+def test_shot_render_long_sizes_the_whole_viewport_so_the_cut_picture_gets_the_long_side():
+    import turntable as T
+    assert T.shot_render_long(1600, 900, None, 0) == 0
+    assert T.shot_render_long(1600, 900, None, 1200) == 1200                      # the whole viewport: as asked
+    assert T.shot_render_long(1600, 900, (1, 1), 1000) == 1778                    # a square of 900 px is cut from 1600: draw 1.78x as big
+    assert T.shot_render_long(900, 1600, (16, 9), 1920) == 3413                 # a tall window cut to 16:9 keeps only 900 of its 1600
+    assert 1 in T.SHOT_SAMPLES or T.SHOT_SAMPLES[0] == 0

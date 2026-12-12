@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QSlider, QTabWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QSlider, QSpinBox, QTabWidget
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget
 from PySide6.QtCore import Signal
@@ -342,6 +342,38 @@ class ScenePanel(QWidget):
         self.trans_cb.toggled.connect(self._trans_changed)
         row.addWidget(self.trans_cb)
         root.addLayout(row)
+        import turntable as T
+        sh = QGridLayout()
+        sh.addWidget(QLabel("Shape"), 0, 0)
+        self.shot_shape = QComboBox()
+        for key, label, _r in T.ASPECTS:
+            self.shot_shape.addItem("Whole viewport" if key == "view" else label, key)
+        self.shot_shape.setToolTip("The shape a screenshot is cut to (the middle of the viewport). An outline over the viewport shows what is kept. "
+                                   "The Animation tab uses the same shape.")
+        self.shot_shape.currentIndexChanged.connect(self._shot_changed)
+        sh.addWidget(self.shot_shape, 0, 1)
+        self.shot_dim_cb = QCheckBox("Dim outside the outline")
+        self.shot_dim_cb.setToolTip("Darken the part of the viewport a screenshot leaves out. It is only a guide: it never appears in a picture.")
+        self.shot_dim_cb.toggled.connect(self._shot_changed)
+        sh.addWidget(self.shot_dim_cb, 1, 1)
+        sh.addWidget(QLabel("Long side"), 2, 0)
+        self.shot_long = QSpinBox()
+        self.shot_long.setRange(0, 8192)
+        self.shot_long.setSingleStep(120)
+        self.shot_long.setSuffix(" px")
+        self.shot_long.setSpecialValueText("as drawn (uses Size above)")
+        self.shot_long.setToolTip("The longer side of the finished picture. 0 keeps the size the Size setting gives.")
+        self.shot_long.valueChanged.connect(self._shot_changed)
+        sh.addWidget(self.shot_long, 2, 1)
+        sh.addWidget(QLabel("Samples"), 3, 0)
+        self.shot_spp_box = QComboBox()
+        for n in T.SHOT_SAMPLES:
+            self.shot_spp_box.addItem("Automatic (256, 512 with glass)" if n == 0 else f"{n} samples", n)
+        self.shot_spp_box.setToolTip("How many path-traced samples per pixel a screenshot is rendered with. More is smoother and slower. "
+                                     "It does not change the live view's quality setting.")
+        self.shot_spp_box.currentIndexChanged.connect(self._shot_changed)
+        sh.addWidget(self.shot_spp_box, 3, 1)
+        root.addLayout(sh)
         row = QHBoxLayout()
         for text, fn in (("Save screenshot…  (F12)", viewer.save_screenshot),
                          ("Copy to clipboard  (Ctrl+C)", viewer.copy_screenshot)):
@@ -357,6 +389,25 @@ class ScenePanel(QWidget):
         for act in (viewer.act_grid, viewer.act_edges, viewer.act_sharp, viewer.act_ortho, viewer.act_turntable):
             act.toggled.connect(self.sync)             # keep in step when a key is used instead
         self.sync()
+        viewer._shot_listeners.append(self._shot_sync)
+        self._shot_sync()
+
+    def _shot_sync(self):
+        v = self.viewer
+        for w, val in ((self.shot_shape, v.shot_aspect), (self.shot_spp_box, v.shot_spp)):
+            w.blockSignals(True)
+            w.setCurrentIndex(max(0, w.findData(val)))
+            w.blockSignals(False)
+        self.shot_dim_cb.blockSignals(True)
+        self.shot_dim_cb.setChecked(bool(v.shot_dim))
+        self.shot_dim_cb.blockSignals(False)
+        self.shot_long.blockSignals(True)
+        self.shot_long.setValue(int(v.shot_long))
+        self.shot_long.blockSignals(False)
+
+    def _shot_changed(self, *_):
+        self.viewer.set_shot_options(aspect=self.shot_shape.currentData(), dim=self.shot_dim_cb.isChecked(),
+                                     long_side=self.shot_long.value(), spp=self.shot_spp_box.currentData())
 
     def show_animation(self):
         self.tabs.setCurrentWidget(self.anim)

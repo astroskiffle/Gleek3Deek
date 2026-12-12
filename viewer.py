@@ -137,6 +137,11 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         self.edges_on = setting_bool(self.settings, "edges_on", False)
         self.shot_scale = _setting_int(self.settings, "shot_scale", 2)
         self.shot_transparent = setting_bool(self.settings, "shot_transparent", False)
+        self.shot_aspect = str(self.settings.value("shot_aspect", "view") or "view")      # the shape a screenshot is cut to ("view" = the whole viewport)
+        self.shot_dim = setting_bool(self.settings, "shot_dim", True)                      # dim what the outline leaves out (a guide only)
+        self.shot_long = _setting_int(self.settings, "shot_long", 0)                       # long side in pixels; 0 = as drawn
+        self.shot_spp = _setting_int(self.settings, "shot_spp", 0)                         # path-traced samples; 0 = automatic
+        self._shot_listeners = []
         self._grid = self._grid_src = None
         self._grid_added = False
         self._bookmarks = {}
@@ -302,6 +307,7 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
 
         self._aa_init()
         self._bloom_init()
+        QTimer.singleShot(600, self.apply_shot_guide)      # a screenshot shape chosen in an earlier session shows its outline again
         QTimer.singleShot(3000, self._log_gpu_once)       # which graphics card this session uses, in the VTK log
         self._orbit_timer = QTimer(self)
         self._orbit_timer.timeout.connect(self._orbit_tick)

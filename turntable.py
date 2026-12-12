@@ -224,6 +224,18 @@ def frame_size(vw: int, vh: int, ratio, long_side: int) -> tuple:
     return fit_long_side(cw, ch, int(long_side), make_even=True)
 
 
+SHOT_SAMPLES = (0, 64, 128, 256, 512, 1024)       # screenshot samples per pixel for a path-traced picture; 0 = automatic (256, 512 with glass)
+
+
+def shot_render_long(vw: int, vh: int, ratio, long_side: int) -> int:
+    """The long side to draw a whole viewport at so that, once it is cut to `ratio`, the picture's long side is `long_side`
+    (0 stays 0: as drawn)."""
+    if not long_side:
+        return 0
+    _x, _y, cw, ch = crop_rect(vw, vh, ratio)
+    return max(16, int(round(float(long_side) * max(vw, vh) / max(cw, ch))))
+
+
 GIF_WARN_MB = 60            # a GIF keeps every frame in full: past this much raw picture data it can get very large
 
 

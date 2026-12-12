@@ -225,12 +225,19 @@ class AnimationPanel(QWidget):
                          self.ex_zoom, self.ex_stagger, self.ex_order, self.ex_ground]
 
         self._load()
+        self._pull_shape()
+        try:
+            viewer._shot_listeners.append(self._pull_shape)
+        except Exception:
+            pass
         self._set_length(self.frames.value() / float(self.fps.value()))
         self._rebuild_preset()
         self._sync_pt_defaults(force=True)
         self._loading = False
         self._preset_enable()
         self._wire()
+        self.aspect.currentIndexChanged.connect(self._push_shape)
+        self.dim.toggled.connect(self._push_shape)
         self._update()
         for sig in (getattr(viewer, "animation_context_changed", None),):
             if sig is not None:
@@ -262,9 +269,9 @@ class AnimationPanel(QWidget):
             self._pt_touched = True
 
     # ----- remembered settings ------------------------------------------------------------------------------------
-    _CHECKS = ("ex_back", "ex_fit", "ex_zoom", "ex_ground", "follow", "transparent", "dim")
+    _CHECKS = ("ex_back", "ex_fit", "ex_zoom", "ex_ground", "follow", "transparent")      # shape and dimming are the viewer's (shared with screenshots)
     _SPINS = ("ex_from", "ex_to", "ex_hold", "ex_stagger", "turn", "frames", "fps", "size")
-    _COMBOS = ("ex_style", "ex_ease", "ex_order", "direction", "fmt", "aspect")
+    _COMBOS = ("ex_style", "ex_ease", "ex_order", "direction", "fmt")
 
     def _state(self) -> dict:
         d = {"preset": self._pref_preset, "duration": self.duration.value()}
@@ -400,21 +407,22 @@ class AnimationPanel(QWidget):
         super().hideEvent(e)
 
     # ----- the shape guide and the saved views --------------------------------------------------------------------
+    def _pull_shape(self):
+        """Show the shape and dimming the viewer holds (the Scene panel's screenshot settings are the same ones)."""
+        v = self.viewer
+        for w, setter in ((self.aspect, lambda: self.aspect.setCurrentIndex(max(0, self.aspect.findData(getattr(v, "shot_aspect", "view"))))),
+                          (self.dim, lambda: self.dim.setChecked(bool(getattr(v, "shot_dim", True))))):
+            w.blockSignals(True)
+            setter()
+            w.blockSignals(False)
+
+    def _push_shape(self, *_):
+        if not self._loading:
+            self.viewer.set_shot_options(aspect=self.aspect.currentData(), dim=self.dim.isChecked())
+
     def _sync_guide(self, visible=None):
-        """The outline of the picture shape, over the viewport while this tab is showing."""
-        try:
-            on = self.isVisible() if visible is None else visible
-            key = self.aspect.currentData()
-            ratio = T.aspect_ratio(key) if on else None
-            self.viewer.set_frame_guide(ratio, key if ratio else "", dim=self.dim.isChecked())
-        except Exception as e:                                 # say so: a silent failure here once hid the whole outline in the packaged program
-            msg = f"The shape outline could not be drawn: {type(e).__name__}: {str(e)[:120]}"
-            if msg != getattr(self, "_guide_err", ""):
-                self._guide_err = msg
-                try:
-                    self.viewer.message.emit(msg)
-                except Exception:
-                    pass
+        """The outline of the picture shape over the viewport: the viewer keeps it for as long as a shape is chosen."""
+        self.viewer.apply_shot_guide()
 
     def _hook_dock(self):
         """Switching to another panel's tab inside the same dock area hides this panel's dock without any hide event reaching this
