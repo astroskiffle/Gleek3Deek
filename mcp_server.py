@@ -128,7 +128,11 @@ def build_server(cfg: core.Config):
         """The Gleek3Deek version and the file types it can read."""
         r = core.run(cfg, core.command(cfg, "version", []), 60)
         f = core.run(cfg, core.command(cfg, "formats", []), 60)
-        return (r.stdout.strip() or "unknown version") + "\n\n" + f.stdout.strip()
+        lib = assets.find_library(cfg)
+        where = (f"Server settings: allowed folders {', '.join(str(x) for x in cfg.roots)}; output folder {cfg.out}; "
+                 f"library {lib or 'none found'}" + (" (set with --library)" if cfg.library else " (the default place)") +
+                 f"; adding notes {'on' if cfg.allow_notes else 'off'}; started by {cfg.python} {cfg.main}")
+        return (r.stdout.strip() or "unknown version") + "\n\n" + where + "\n\n" + f.stdout.strip()
 
     @app.tool()
     @_safe
