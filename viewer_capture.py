@@ -5,13 +5,15 @@ from __future__ import annotations
 import math
 import numpy as np
 import os
+import time
 from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QProgressDialog
 from pathlib import Path
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
 from viewer_helpers import matte_rgba, turntable_rel
+import pt_core
 import turntable as T
 
 
@@ -182,19 +184,51 @@ class CaptureMixin:
             self.rw.Render()
 
     def _screenshot_image(self):
-        """What the screenshot buttons capture: the path-traced picture while that view is on, else the 3D view."""
+        """What the screenshot buttons capture: the path-traced picture while that view is on, else the 3D view.
+        None if there is nothing to capture, or if the person cancelled the path-traced render (self._shot_cancelled is then True)."""
+        self._shot_cancelled = False
         if getattr(self, "pt_on", False):
             ratio = T.aspect_ratio(self.shot_aspect)
             long_side = T.shot_render_long(self.vtk_widget.width(), self.vtk_widget.height(), ratio, self.shot_long)
-            img = self.grab_pathtraced(long_side, self.shot_spp or None)
+            img = self._grab_pathtraced_cancellable(long_side, self.shot_spp or None)
+            if self._shot_cancelled:
+                return None
             if img is not None:
                 return self._shape_screenshot(self.pt_annotate(img))
         return self._shape_screenshot(self.grab_image())
 
+    def _grab_pathtraced_cancellable(self, long_side: int, spp):
+        """The path-traced screenshot with a progress window that has a Cancel button (Escape works too). A render that takes a
+        while can be dropped between passes; nothing is kept or saved then."""
+        bar = QProgressDialog("Rendering the path-traced screenshot…", "Cancel", 0, 100, self)
+        bar.setWindowTitle("Screenshot")
+        bar.setWindowModality(Qt.WindowModal)
+        bar.setMinimumDuration(700)                      # a quick one never shows the window
+        bar.setAutoClose(False)
+        bar.setAutoReset(False)
+        t0 = time.perf_counter()
+
+        def progress(done, total):
+            bar.setMaximum(max(1, int(total)))
+            bar.setValue(min(int(done), int(total)))
+            left = (time.perf_counter() - t0) / max(1, done) * (total - done)
+            bar.setLabelText(f"Rendering the path-traced screenshot: {done} of {total} samples"
+                             + (f"\nabout {T.format_duration(left)} left. Press Cancel or Escape to stop." if done >= 2 and left >= 5 else ""))
+
+        try:
+            return self.grab_pathtraced(long_side, spp, should_stop=bar.wasCanceled, on_progress=progress)
+        except pt_core.Stopped:
+            self._shot_cancelled = True
+            self.message.emit("Screenshot cancelled")
+            return None
+        finally:
+            bar.close()
+
     def save_screenshot(self):
         img = self._screenshot_image()
         if img is None:
-            self.message.emit("Nothing to capture yet")
+            if not self._shot_cancelled:
+                self.message.emit("Nothing to capture yet")
             return
         pics = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation) or str(Path.home())
         stem = Path(self.path).stem if self.path else "screenshot"
@@ -209,7 +243,8 @@ class CaptureMixin:
     def copy_screenshot(self):
         img = self._screenshot_image()
         if img is None:
-            self.message.emit("Nothing to capture yet")
+            if not self._shot_cancelled:
+                self.message.emit("Nothing to capture yet")
             return
         QApplication.clipboard().setImage(img)
         self.message.emit("Screenshot copied to clipboard")

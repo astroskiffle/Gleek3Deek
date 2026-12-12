@@ -892,13 +892,14 @@ class PathTraceMixin:
             self._pt_sig, self._pt_pending = None, None
 
     # ----- screenshots
-    def grab_pathtraced(self, long_side: int = 0, spp: int | None = None, denoise: str | None = None, should_stop=None):
+    def grab_pathtraced(self, long_side: int = 0, spp: int | None = None, denoise: str | None = None, should_stop=None, on_progress=None):
         """A screenshot of the path-traced view: the same camera, rendered at the screenshot scale to PT_SHOT_SPP samples per
         pixel (the denoiser is mixed in only where the picture is grainy), finished like the live picture. Transparent background if that is set.
         `denoise`: "off", "light" (the denoiser mixed in only where the picture is grainy: crisp texture stays) or "full" (the whole
         picture denoised, for few samples); None follows the viewport's Denoise switch (light, or off).
         `should_stop`: asked between passes; when it turns true the picture is dropped and pt_core.Stopped is raised. While it is given the window
-        also handles clicks between passes (the export's Cancel button), which a plain screenshot does not."""
+        also handles clicks between passes (the export's Cancel button), which a plain screenshot does not.
+        `on_progress(done, total)`: told after each pass (the screenshot's progress window)."""
         if not (self.pt_on and self._pt is not None):
             return None
         cam = self.renderer.GetActiveCamera()
@@ -917,6 +918,8 @@ class PathTraceMixin:
         try:
             def between(done):
                 self.message.emit(f"Rendering the screenshot… {done} of {total} samples")
+                if on_progress is not None:
+                    on_progress(done, total)
                 if should_stop is None:
                     QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
                 else:

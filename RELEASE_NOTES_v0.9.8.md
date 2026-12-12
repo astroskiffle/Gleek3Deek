@@ -10,3 +10,5 @@
 - **Developer aid:** a file `pbr_debug.txt` beside the program (or the variable `GK_PBR_DEBUG`) with a value such as `sunlit`, `refl` or `nl` makes the shaded PBR view paint that one internal value. Nothing happens without it.
 
 - **Depth, normal and similar control maps now keep cut-outs (leaves, fences, decals).** The code that skips see-through texture pixels named the colour map's sampler wrongly (`texture_0`; this VTK calls it `actortexture`), so the shader failed to compile and the maps quietly fell back to leaving cut-outs solid.
+
+- **A path-traced screenshot can be cancelled.** A screenshot or copy of the path-traced view at a high sample count now shows a progress window (after the first 0.7 seconds) with the samples done, the time left and a Cancel button; Escape works too. Cancelling stops the render at the end of the current pass, saves nothing, and shows no save dialog. A single pass cannot be interrupted, so with a very heavy scene the stop can take a moment.
