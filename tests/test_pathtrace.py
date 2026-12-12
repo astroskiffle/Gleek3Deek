@@ -2237,3 +2237,35 @@ def test_vertex_colours_are_read_whatever_number_type_the_file_carried():
     assert pt_core.colours_to_u8(big).tolist() == [[255, 128, 0]]
     assert pt_core.colours_to_u8(np.zeros((3, 2), np.float32)) is None
     assert pt_core.colours_to_u8(np.zeros((0, 3), np.float32)) is None
+
+
+def test_bake_emission_keeps_a_plain_map_as_it_is():
+    tex = np.full((2, 2, 3), 200, np.uint8)
+    assert pt_core.bake_emission(tex, (1.0, 1.0, 1.0), None, 1.0) is tex
+    assert pt_core.bake_emission(tex, None, None, 1.0) is tex
+    assert pt_core.bake_emission(None, (0.5,) * 3, None, 1.0) is None
+
+
+def test_bake_emission_applies_the_emissive_factor_in_linear_light():
+    tex = np.full((2, 2, 3), 255, np.uint8)
+    out = pt_core.bake_emission(tex, (0.06, 0.06, 0.06))
+    lin = pt_core.srgb_decode(out[0, 0] / 255.0)
+    assert np.allclose(lin, 0.06, atol=0.01)                      # a faint glow, not a lamp
+    assert out.dtype == np.uint8 and out.shape == tex.shape
+
+
+def test_bake_emission_blacks_out_where_the_cut_out_mask_is_clear():
+    tex = np.full((2, 2, 3), 255, np.uint8)
+    alpha = np.array([[0, 255], [255, 0]], np.uint8)
+    out = pt_core.bake_emission(tex, (1.0, 1.0, 1.0), alpha)
+    assert out[0, 0].max() == 0 and out[1, 1].max() == 0         # the see-through texels do not glow
+    assert out[0, 1].min() == 255 and out[1, 0].min() == 255
+
+
+def test_bake_emission_samples_a_mask_of_another_size_and_scales_by_opacity():
+    tex = np.full((4, 4, 3), 255, np.uint8)
+    alpha = np.array([[0, 255]], np.uint8)                        # 1 x 2: left half clear, right half solid
+    out = pt_core.bake_emission(tex, None, alpha)
+    assert out[:, :2].max() == 0 and out[:, 2:].min() == 255
+    half = pt_core.bake_emission(tex, None, None, 0.5)
+    assert np.allclose(pt_core.srgb_decode(half[0, 0] / 255.0), 0.5, atol=0.01)

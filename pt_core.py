@@ -228,6 +228,39 @@ def tint_texture(arr, rgb):
     return out
 
 
+def bake_emission(tex, factor=None, alpha=None, opacity: float = 1.0):
+    """An emissive picture as the shaded view shows it: the map times the material's emissive factor (glTF: a factor of
+    0.06 on a map is a faint glow, not a lamp), and only where the part is see-through-free. The renderer's area light
+    ignores a surface's cut-out mask and its factor, so both are folded into the picture here. Both maps are in picture
+    order; a mask of another size is sampled to match. Returns the picture unchanged when nothing needs folding in."""
+    if tex is None:
+        return None
+    f = None if factor is None else np.clip(np.asarray(factor, np.float32).reshape(-1)[:3], 0.0, None)
+    if f is not None and f.size == 1:
+        f = np.repeat(f, 3)
+    need_f = f is not None and f.size == 3 and bool(np.any(np.abs(f - 1.0) > 1e-3))
+    need_a = alpha is not None
+    need_o = float(opacity) < 0.999
+    if not (need_f or need_a or need_o):
+        return tex
+    arr = np.asarray(tex)
+    lin = srgb_decode(arr[..., :3].astype(np.float32) / 255.0)
+    if need_f:
+        lin = lin * f
+    k = np.ones(lin.shape[:2], np.float32)
+    if need_a:
+        a = np.asarray(alpha)
+        if a.shape[:2] != lin.shape[:2]:
+            iy = np.minimum((np.arange(lin.shape[0]) * a.shape[0]) // lin.shape[0], a.shape[0] - 1)
+            ix = np.minimum((np.arange(lin.shape[1]) * a.shape[1]) // lin.shape[1], a.shape[1] - 1)
+            a = a[iy][:, ix]
+        k = k * (a.astype(np.float32) / 255.0)
+    if need_o:
+        k = k * min(max(float(opacity), 0.0), 1.0)
+    lin = np.clip(lin * k[..., None], 0.0, 1.0)
+    return np.ascontiguousarray(srgb_encode(lin))
+
+
 def glow_both_sides(m: PtMesh) -> PtMesh:
     """A glowing sheet that is lit from either side (a flame card: double-sided, alpha-blended) shines on both faces. The
     renderer's area light shines only the way its surface faces, so the sheet gets a second copy facing the other way (same

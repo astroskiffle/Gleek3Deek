@@ -145,6 +145,10 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         pbr = (0.0, pbr[1])
     flat = getattr(a, "_emis_flat", None)
     em = p.GetTexture("emissiveTex")
+    try:
+        efac = tuple(float(x) for x in p.GetEmissiveFactor())          # glTF emissiveFactor: the map's strength
+    except Exception:
+        efac = None
     # see-through parts: the material's own transparency (the app starts a part solid when 'Respect transparency' is off)
     t = getattr(a, "_tr", None)
     see = bool(respect_transparency and t is not None and getattr(t, "has_effect", False))
@@ -182,7 +186,7 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         rough=float(pbr[1]), metal=float(pbr[0]),
         orm_k=(tuple(float(x) for x in getattr(a, "_pbr_map", None)) if getattr(a, "_pbr_map", None) else None),
         orm_tex=texture_array(p.GetTexture("materialTex"), cache), normal_tex=texture_array(p.GetTexture("normalTex"), cache),
-        emissive_tex=texture_array(em, cache) if em is not None else None,
+        emissive_tex=pt_core.bake_emission(texture_array(em, cache), efac, alpha, op) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
         opacity=op, alpha_tex=alpha, glass=glass,
         two_sided=bool(getattr(a, "_plain", False)),         # a mesh from a file with no materials (CAD, STL, PLY): its faces may point either way, and a back face must not go black
