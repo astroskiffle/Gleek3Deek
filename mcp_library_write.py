@@ -151,22 +151,16 @@ def set_metadata(cfg: Config, changes, dry_run: bool = True) -> dict:
     return out
 
 
-def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None, limit: int = 100) -> dict:
-    _need_on(cfg)
-    if not isinstance(dry_run, bool):
-        raise ToolError("dry_run must be true or false")
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= assets.MAX_PAGE:
-        raise ToolError(f"limit must be a whole number from 1 to {assets.MAX_PAGE}")
-    lib = _open(cfg)
-    roots = [str(check_readable(cfg, folder, "dir"))] if folder else [str(r) for r in cfg.roots]
+def _analyse(cfg: Config, lib, roots: list) -> dict:
+    """Labelled files inside the allowed folders whose file is gone: those whose content is now found elsewhere in `roots` (moves),
+    several candidates (ambiguous), and none (unmatched, with a reason)."""
     missing = []
     for nk, e in lib.files.items():
         ap = lib.abspath(e["p"])
         if not any(assets._inside(str(r), ap) for r in cfg.roots) or os.path.exists(ap):
             continue
         missing.append((ap, e))
-    deadline = time.time() + assets.TIME_BUDGET
-    files, incomplete = assets.scan(roots, True, assets._is_model, deadline)
+    files, incomplete = assets.scan(roots, True, assets._is_model, time.time() + assets.TIME_BUDGET)
     by_size: dict = {}
     for p, s, _m in files:
         by_size.setdefault(s, []).append(p)
@@ -179,7 +173,7 @@ def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None,
         except ValueError:
             size = -1
         if size < 0:
-            unmatched.append({"was": ap, **label, "why": "the library has no fingerprint for it"})
+            unmatched.append({"was": ap, **label, "why": "the library has no fingerprint for it", "fingerprint": False})
             continue
         cands = [c for c in by_size.get(size, []) if lib_mod.fingerprint(c) == fp
                  and lib_mod._nk(lib.key(c)) not in lib.files and os.path.normcase(c) not in taken]
@@ -189,10 +183,24 @@ def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None,
         elif cands:
             ambiguous.append({"was": ap, "candidates": cands[:10], **label})
         else:
-            unmatched.append({"was": ap, **label, "why": "no file with the same content was found in the searched folders"})
+            unmatched.append({"was": ap, **label, "why": "no file with the same content was found in the searched folders",
+                              "fingerprint": True})
+    return {"moves": moves, "ambiguous": ambiguous, "unmatched": unmatched, "incomplete": incomplete}
+
+
+def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None, limit: int = 100) -> dict:
+    _need_on(cfg)
+    if not isinstance(dry_run, bool):
+        raise ToolError("dry_run must be true or false")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= assets.MAX_PAGE:
+        raise ToolError(f"limit must be a whole number from 1 to {assets.MAX_PAGE}")
+    lib = _open(cfg)
+    roots = [str(check_readable(cfg, folder, "dir"))] if folder else [str(r) for r in cfg.roots]
+    a = _analyse(cfg, lib, roots)
+    moves = a["moves"]
     out = {"ok": True, "dry_run": dry_run, "library": lib.path, "searched": roots, "moved_files_found": len(moves),
-           "moves": moves[:limit], "ambiguous": ambiguous[:limit], "not_found": unmatched[:limit], "truncated": len(moves) > limit,
-           "scan_incomplete": incomplete}
+           "moves": moves[:limit], "ambiguous": a["ambiguous"][:limit], "not_found": a["unmatched"][:limit], "truncated": len(moves) > limit,
+           "scan_incomplete": a["incomplete"]}
     if dry_run:
         out["note"] = ("preview only: nothing was changed. Each 'move' re-attaches the labels of a file that is gone to the file with "
                        "the same content now found elsewhere. Repeat with dry_run=false to apply all of them. 'ambiguous' ones need "
@@ -209,4 +217,38 @@ def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None,
     _save(lib)
     out["applied"] = done
     out["note"] = "the library was updated; a copy of the old one is in the backup folder. No model file was touched."
+    return out
+
+
+def prune_library(cfg: Config, dry_run: bool = True, folder: str | None = None, limit: int = 100) -> dict:
+    """Forget the labels of files that are gone for good: no file of the same content anywhere in the allowed folders. Entries that
+    can be re-attached, that are ambiguous, or that have no fingerprint to check are always kept. Only the library file changes."""
+    _need_on(cfg)
+    if not isinstance(dry_run, bool):
+        raise ToolError("dry_run must be true or false")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= assets.MAX_PAGE:
+        raise ToolError(f"limit must be a whole number from 1 to {assets.MAX_PAGE}")
+    lib = _open(cfg)
+    only = str(check_readable(cfg, folder, "dir")) if folder else None
+    a = _analyse(cfg, lib, [str(r) for r in cfg.roots])          # always look everywhere for the content, whatever `folder` is
+    drop = [u for u in a["unmatched"] if u["fingerprint"] and (only is None or assets._inside(only, u["was"]))]
+    keep = ([{"was": m["was"], "why": "its file was found elsewhere: use gleek_relink_library"} for m in a["moves"]]
+            + [{"was": m["was"], "why": "several files have the same content: needs a person's choice"} for m in a["ambiguous"]]
+            + [{"was": u["was"], "why": u["why"]} for u in a["unmatched"] if not u["fingerprint"]])
+    out = {"ok": True, "dry_run": dry_run, "library": lib.path, "forgotten_entries": len(drop), "entries": drop[:limit],
+           "kept": keep[:limit], "scan_incomplete": a["incomplete"], "truncated": len(drop) > limit}
+    if dry_run:
+        out["note"] = ("preview only: nothing was changed. These are labels for files that no longer exist anywhere in the allowed "
+                       "folders. Repeat with dry_run=false to forget them. No model file is touched or deleted.")
+        return out
+    if a["incomplete"]:
+        raise ToolError("the search of the allowed folders did not finish (too many files or too slow), so a file might still exist: nothing was changed")
+    if not drop:
+        out["note"] = "nothing to forget."
+        return out
+    out.update(_backup_and_log(cfg, lib, "gleek_prune_library", drop))
+    done = sum(1 for u in drop if lib.drop(u["was"]))
+    _save(lib)
+    out["applied"] = done
+    out["note"] = "those labels were removed from the library; a copy of the old one is in the backup folder. No model file was touched."
     return out

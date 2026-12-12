@@ -53,7 +53,7 @@ INSTRUCTIONS = (
     "by name, the person's tags, colours and ratings, size, date and open notes; gleek_library_info lists the tags and saved searches they use "
     "(read it before searching by tag); gleek_model_files shows the textures and other files a model needs and which are missing; "
     "gleek_check_folder reports missing files, possibly unused files, duplicates and labels whose file has gone. Those only read. "
-    "gleek_set_metadata and gleek_relink_library change the library (tags, colours, ratings, and which file a label belongs to) and work only "
+    "gleek_set_metadata, gleek_relink_library and gleek_prune_library change the library (tags, colours, ratings, and which file a label belongs to) and work only "
     "if the person started the server with --allow-library-write; they preview first (dry_run), and unless the person asked you to apply "
     "tags, suggest them with gleek_add_note (\"Suggested tags: ...\") instead. They never touch a model file. Paths must be absolute and inside the folders the user allowed. "
     "Renders need an unlocked desktop session and run one at a time; path tracing (raytrace) needs an NVIDIA RTX card and is slower. "
@@ -211,6 +211,16 @@ def build_server(cfg: core.Config):
         tags, colour and rating to the file's new place. Only available with --allow-library-write. Previews by default; ambiguous matches
         are listed and never changed. Same backup and audit log as gleek_set_metadata; no model file is touched."""
         return libwrite.relink_library(cfg, dry_run, folder, limit)
+
+    @app.tool()
+    @_safe
+    def gleek_prune_library(dry_run: bool = True, folder: AbsPath | None = None, limit: int = 100) -> dict:
+        """Forget the labels (tags, colour, rating) of files that are gone for good: their file no longer exists and no file with the same
+        content is anywhere in the allowed folders. Only available with --allow-library-write. Previews by default. Labels whose file
+        was merely moved (use gleek_relink_library first), ambiguous ones and ones with no fingerprint are always kept. `folder` limits
+        which labels are forgotten. Same backup and audit log as gleek_set_metadata; only the library file changes and no model file is
+        touched or deleted."""
+        return libwrite.prune_library(cfg, dry_run, folder, limit)
 
     @app.tool()
     @_safe

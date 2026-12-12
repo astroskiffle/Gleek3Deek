@@ -419,6 +419,15 @@ class Library:
             self._dirty.add(nk)
             self.save()
 
+    def drop(self, path: str) -> bool:
+        """Forget the labels of one file without saving (call save() once after a batch). False when there were none."""
+        nk = _nk(self.key(path))
+        if nk not in self.files:
+            return False
+        del self.files[nk]
+        self._dirty.add(nk)
+        return True
+
     def rename(self, old: str, new: str):
         """A file was renamed or moved inside the app: its data follows it."""
         ok = _nk(self.key(old))

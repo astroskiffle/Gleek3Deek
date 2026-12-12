@@ -176,3 +176,46 @@ def test_relink_will_not_overwrite_a_labelled_file(world):
     shutil.move(str(root / "chair.glb"), str(root / "chair2.glb"))
     W.set_metadata(cfg, [{"path": str(root / "chair2.glb"), "rating": 1}], dry_run=False)   # the new place already has labels
     assert W.relink_library(cfg)["moved_files_found"] == 0
+
+
+def test_prune_forgets_only_labels_whose_file_is_gone_for_good(world):
+    cfg, root, libp, _ = world
+    put(root / "gone.glb", b"g" * 300)
+    W.set_metadata(cfg, [{"path": str(root / "gone.glb"), "rating": 3, "color": "green"}], dry_run=False)
+    os.remove(root / "gone.glb")                                                       # deleted outside the app, no copy anywhere
+    (root / "new").mkdir()
+    shutil.move(str(root / "chair.glb"), str(root / "new" / "chair.glb"))                # moved: must be kept for relink
+    before = libp.read_bytes()
+    r = W.prune_library(cfg)
+    assert r["dry_run"] and r["forgotten_entries"] == 1 and r["entries"][0]["was"].endswith("gone.glb")
+    assert any("relink" in k["why"] for k in r["kept"]) and libp.read_bytes() == before
+    r = W.prune_library(cfg, dry_run=False)
+    assert r["applied"] == 1 and os.path.exists(r["backup"]) and "prune" in open(r["audit_log"]).read()
+    d = read_lib(libp)["files"]
+    assert "models/gone.glb" not in d and "models/chair.glb" in d                      # the moved one is still there to relink
+    assert W.relink_library(cfg, dry_run=False)["applied"] == 1
+
+
+def test_prune_keeps_entries_it_cannot_check_and_refuses_off(world):
+    cfg, root, libp, _ = world
+    d = read_lib(libp)
+    d["files"]["models/nofp.glb"] = {"rating": 2}                                      # no fingerprint: cannot be told from a moved file
+    libp.write_text(json.dumps(d), encoding="utf-8")
+    A.LIB_CACHE.clear()
+    r = W.prune_library(cfg, dry_run=False)
+    assert r["forgotten_entries"] == 0 and any(k["was"].endswith("nofp.glb") for k in r["kept"])
+    assert "models/nofp.glb" in read_lib(libp)["files"]
+    cfg.allow_library_write = False
+    with pytest.raises(ToolError, match="allow-library-write"):
+        W.prune_library(cfg)
+
+
+def test_prune_does_nothing_when_the_search_did_not_finish(world, monkeypatch):
+    cfg, root, libp, _ = world
+    os.remove(root / "chair.glb")
+    real = A.scan
+    monkeypatch.setattr(A, "scan", lambda *a, **k: (real(*a, **k)[0], True))
+    before = libp.read_bytes()
+    with pytest.raises(ToolError, match="did not finish"):
+        W.prune_library(cfg, dry_run=False)
+    assert libp.read_bytes() == before
