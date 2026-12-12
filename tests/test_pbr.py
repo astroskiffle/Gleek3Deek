@@ -315,3 +315,18 @@ def test_panorama_thumbnail_is_a_small_smooth_rgb_preview():
     assert tuple(t[2, 10]) == (255, 128, 0) and tuple(t[30, 10]) == (0, 0, 0)
     odd = panorama_thumbnail(np.ones((37, 101, 3), np.float32), 64)         # sizes that do not divide evenly
     assert odd.shape == (32, 64, 3) and (odd == 255).all()
+
+
+def test_the_sun_highlight_of_dark_low_reflectivity_surfaces_is_added_in_linear_light():
+    """A black paint reflects 4 % of the sun's light in linear terms; added to display values that shows as barely
+    anything. For a low F0 the highlight is summed with the rest in linear light and the total converted back; bright
+    metals (high F0), which look right as they are, keep the plain sum."""
+    from environment import SUN_LINEAR_FROM, SUN_LINEAR_TO
+    assert 0.0 < SUN_LINEAR_FROM < SUN_LINEAR_TO < 0.6
+    c = code(pbr=(0.0, 0.33))
+    assert "vec3 envSunLit =" in c
+    assert f"float envDark = 1.0 - smoothstep({SUN_LINEAR_FROM:.4f}, {SUN_LINEAR_TO:.4f}, dot(envF0, vec3(0.3333)));" in c
+    assert "envCol = mix(envCol + envSunLit, pow(pow(max(envCol, vec3(0.0)), vec3(2.2)) + envSunLit, vec3(0.454545)), envDark);" in c
+    assert c.index("+ envSunLit, vec3(0.454545)") < c.index("envCol *=")                    # before exposure and tone mapping
+    plain = env_shader_code(clean_env({}), (0, 0, 1), pbr=(0.0, 0.33))     # PBR off: the classic look is untouched
+    assert "envSunLit" not in plain

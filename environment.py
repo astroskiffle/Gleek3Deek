@@ -553,6 +553,8 @@ def _to_pano_frame(rot, src: str, dst: str) -> str:
 
 
 PBR_MIN_ROUGHNESS = 0.06
+SUN_LINEAR_FROM = 0.15           # the sun highlight of a surface that reflects little is added in linear light (as a real display
+SUN_LINEAR_TO = 0.45             # shows it), fully below the first value of its reflectivity F0 and not at all above the second
 PBR_REFLECTION_GAIN = 1.8        # brightness of the colourless reflection and highlights (texture brightness unaffected)
 PBR_METAL_TINT_GAIN = 1.2        # brightness of the part of the reflection tinted by the material (metals)
 
@@ -701,8 +703,10 @@ def env_shader_code(env: dict, sun_frame, view_locked: bool = False, ao: bool = 
   float envG = (envNL / (envNL * (1.0 - envK) + envK)) * (envNV / (envNV * (1.0 - envK) + envK));
   vec3 envFs = envF0 + (1.0 - envF0) * pow(1.0 - envVH, 5.0);
   vec3 envSunSpec = min(envFs * (envD * envG / max(4.0 * envNL * envNV, 0.001)), vec3(8.0));
-  vec3 envCol = envDiff * (envAmb + {_vec3(sun)} * envNL) + envSpecAmb
-              + {_vec3(env['sun_color'])} * (envSunSpec * {env['sun_int'] * 4.0 * env['highlight']:.4f} * envNL);
+  vec3 envCol = envDiff * (envAmb + {_vec3(sun)} * envNL) + envSpecAmb;
+  vec3 envSunLit = {_vec3(env['sun_color'])} * (envSunSpec * {env['sun_int'] * 4.0 * env['highlight']:.4f} * envNL);
+  float envDark = 1.0 - smoothstep({SUN_LINEAR_FROM:.4f}, {SUN_LINEAR_TO:.4f}, dot(envF0, vec3(0.3333)));
+  envCol = mix(envCol + envSunLit, pow(pow(max(envCol, vec3(0.0)), vec3(2.2)) + envSunLit, vec3(0.454545)), envDark);
   envCol *= {expo:.4f};
 {tone}  fragOutput0 = vec4(clamp(envCol, 0.0, 1.0), opacity);
 """
