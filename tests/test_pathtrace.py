@@ -2269,3 +2269,13 @@ def test_bake_emission_samples_a_mask_of_another_size_and_scales_by_opacity():
     assert out[:, :2].max() == 0 and out[:, 2:].min() == 255
     half = pt_core.bake_emission(tex, None, None, 0.5)
     assert np.allclose(pt_core.srgb_decode(half[0, 0] / 255.0), 0.5, atol=0.01)
+
+
+def test_null_layers_counts_masked_parts_so_rays_can_pass_through_stacked_cutouts():
+    import pt_backend
+    plain = {"bsdf": {"type": "diffuse"}}
+    cut = {"bsdf": {"type": "twosided", "bsdf": {"type": "diffuse"}}}
+    masked = {"bsdf": {"type": "mask", "opacity": 0.5, "material": {"type": "twosided", "bsdf": {"type": "diffuse"}}}}
+    assert pt_backend.null_layers([plain, cut]) == 0
+    assert pt_backend.null_layers([plain, masked, masked, masked]) == 6
+    assert pt_backend.null_layers([masked] * 100) == 40

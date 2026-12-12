@@ -82,6 +82,22 @@ def _copy_dict(x):
     return {k: _copy_dict(v) for k, v in x.items()} if isinstance(x, dict) else x
 
 
+def null_layers(shapes) -> int:
+    """Extra bounces a scene needs so a ray can pass through its cut-out sheets. A see-through texel is a bounce that
+    goes straight on, and it counts against the integrator's depth: with a few doubled glow cards stacked in front of a
+    model the ray ran out of bounces before it reached the polygons behind, and the sky showed through instead. Two per
+    masked part (a glow card is doubled), at most 40."""
+    n = 0
+    for v in shapes:
+        b = v.get("bsdf") if isinstance(v, dict) else None
+        while isinstance(b, dict):
+            if b.get("type") == "mask":
+                n += 1
+                break
+            b = b.get("bsdf") or b.get("material")
+    return min(2 * n, 40)
+
+
 def _needs_twin(shape: dict, mesh) -> bool:
     """True for a part the coverage pass would miss: one that glows (a hidden emitter) or is glass."""
     return "emitter" in shape or bool(getattr(mesh, "glass", False))
@@ -115,6 +131,7 @@ class PathTracer:
         from pt_core import tlog
         t = tlog(f"tracer: {len(meshes)} mesh(es), {sum(len(m.verts) for m in meshes)} vertices")
         self._shapes = {f"part{i}": self._shape(i, m) for i, m in enumerate(meshes)}     # files are written once
+        self._null_extra = null_layers(self._shapes.values())
         t = tlog("tracer: part files and textures written", t)
         self.scene = None
         self.relight(env_image, env_rgb, sun)
@@ -128,11 +145,11 @@ class PathTracer:
         # then ended inside the fringe and the pixel read as part sky even with a solid surface behind it, so the background
         # colour bled into the fringe edge. A few more bounces let it reach whatever lies behind (a bounce past a real hit
         # does not change the coverage).
-        self._mask_int = mi.load_dict({"type": "path", "max_depth": 6, "hide_emitters": True})
+        self._mask_int = mi.load_dict({"type": "path", "max_depth": 6 + self._null_extra, "hide_emitters": True})
         self._twin = None
         glow = {k: _twin_shape(v) for (k, v), m in zip(self._shapes.items(), meshes) if _needs_twin(v, m)}
         if glow:
-            d = {"type": "scene", "integrator": {"type": "path", "max_depth": 6, "hide_emitters": True},
+            d = {"type": "scene", "integrator": {"type": "path", "max_depth": 6 + self._null_extra, "hide_emitters": True},
                  "env": {"type": "constant", "radiance": {"type": "rgb", "value": [0.0, 0.0, 0.0]}}}
             d.update(glow)
             self._twin = mi.load_dict(d)
@@ -141,7 +158,7 @@ class PathTracer:
     def relight(self, env_image=None, env_rgb=(0.8, 0.8, 0.8), sun=None):
         """Load the scene again with new light (sky picture and sun), reusing the part files already written. A turntable
         whose lighting turns with the camera does this once per frame."""
-        d = {"type": "scene", "integrator": {"type": "path", "max_depth": 12}}
+        d = {"type": "scene", "integrator": {"type": "path", "max_depth": 12 + self._null_extra}}
         d["env"] = self._env(env_image, env_rgb)
         if sun is not None:
             d["sun"] = {"type": "directional", "direction": [float(x) for x in sun["direction"]],
@@ -285,7 +302,7 @@ class PathTracer:
 
     def _depth_integrator(self, depth):
         """A path integrator limited to `depth` bounces (cached); None for the scene's own (12 bounces)."""
-        if not depth or int(depth) >= 12:
+        if not depth or int(depth) >= 12 + getattr(self, "_null_extra", 0):
             return None
         d = int(depth)
         cache = self.__dict__.setdefault("_depth_ints", {})
