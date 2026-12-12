@@ -2045,6 +2045,7 @@ def _phongify(a: vtkActor):
     The metallic and roughness values are kept on the actor (a._pbr) for the viewer's PBR option."""
     p = a.GetProperty()
     if p.GetInterpolation() == 3:                 # VTK_PBR
+        a._double_sided = not getattr(p, "GetBackfaceCulling", lambda: 1)()      # glTF 'doubleSided' (VTK's importer turns culling off for it): the path tracer lights the back too
         a._pbr = pbr_factors(p)
         if p.GetTexture("materialTex") is not None:           # the viewer can read this map per pixel
             try:

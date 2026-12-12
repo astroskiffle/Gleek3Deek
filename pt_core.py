@@ -807,13 +807,13 @@ def merge_same_material(meshes: list) -> list:
     memo, groups, order = {}, {}, []
     for i, m in enumerate(meshes):
         plain = (not m.glass and m.emissive_tex is None and not m.emissive_rgb and m.alpha_tex is None and m.vcol is None
-                 and not m.two_sided and m.opacity >= 0.999)
+                 and m.opacity >= 0.999)
         if not plain:
             order.append(("one", i))
             continue
         key = (_array_key(m.base_tex, memo), _array_key(m.orm_tex, memo), _array_key(m.normal_tex, memo),
                tuple(round(float(x), 6) for x in m.base_rgb), round(float(m.rough), 6), round(float(m.metal), 6),
-               round(float(m.coat), 4), round(float(m.coat_rough), 4), repr(m.orm_k), m.normals is not None, m.uv is not None, repr(m.uv_xf), repr(m.uv_wrap), round(float(m.specular), 4))
+               round(float(m.coat), 4), round(float(m.coat_rough), 4), repr(m.orm_k), m.normals is not None, m.uv is not None, repr(m.uv_xf), repr(m.uv_wrap), round(float(m.specular), 4), bool(m.two_sided))
         if key not in groups:
             groups[key] = []
             order.append(("grp", key))

@@ -2279,3 +2279,10 @@ def test_null_layers_counts_masked_parts_so_rays_can_pass_through_stacked_cutout
     assert pt_backend.null_layers([plain, cut]) == 0
     assert pt_backend.null_layers([plain, masked, masked, masked]) == 6
     assert pt_backend.null_layers([masked] * 100) == 40
+
+
+def test_two_sided_parts_with_the_same_material_are_merged_but_not_with_one_sided_ones():
+    def mesh(two):
+        return pt_core.PtMesh(name="m", verts=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32), faces=np.array([[0, 1, 2]]), two_sided=two)
+    out = pt_core.merge_same_material([mesh(True), mesh(True), mesh(False), mesh(False)])
+    assert len(out) == 2 and {m.two_sided for m in out} == {True, False}

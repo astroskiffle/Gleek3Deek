@@ -189,7 +189,7 @@ def mesh_from_actor(a, respect_transparency: bool = True, cache=None) -> PtMesh 
         emissive_tex=pt_core.bake_emission(texture_array(em, cache), efac, alpha, op) if em is not None else None,
         emissive_rgb=tuple(flat) if (em is None and flat) else None,
         opacity=op, alpha_tex=alpha, glass=glass,
-        two_sided=bool(getattr(a, "_plain", False)),         # a mesh from a file with no materials (CAD, STL, PLY): its faces may point either way, and a back face must not go black
+        two_sided=bool(getattr(a, "_plain", False) or getattr(a, "_double_sided", False)),   # no materials (CAD, STL, PLY): faces may point either way; glTF doubleSided: an open end shows the inside. Either way a back face must not go black
         coat=float((getattr(a, "_coat", None) or (0.0, 0.1))[0]), coat_rough=float((getattr(a, "_coat", None) or (0.0, 0.1))[1]),
         glass_closed=bool(glass and pt_core.is_closed(verts, faces))))
 
