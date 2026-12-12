@@ -1,5 +1,6 @@
 """The MCP server end to end, against a stand-in for main.py (no Qt, no window): tools are listed, a render comes back with its
 picture, and anything outside the allowed folders is refused. Skipped when the optional 'mcp' package is not installed."""
+import json
 import asyncio
 import os
 import sys
@@ -55,11 +56,12 @@ def texts(result):
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def test_the_ten_tools_are_listed_with_a_required_path(setup):
+def test_the_fourteen_tools_are_listed_with_a_required_path(setup):
     app, _cfg, _ = setup
     tools = {t.name: t for t in asyncio.run(app.list_tools())}
     assert set(tools) == {"gleek_version", "gleek_list_models", "gleek_inspect", "gleek_render", "gleek_animate",
-                          "gleek_render_views", "gleek_compare_images", "gleek_issues", "gleek_list_notes", "gleek_add_note"}
+                          "gleek_render_views", "gleek_compare_images", "gleek_issues", "gleek_list_notes", "gleek_add_note",
+                          "gleek_find_models", "gleek_library_info", "gleek_model_files", "gleek_check_folder"}
     assert tools["gleek_render"].input_schema["required"] == ["path"]
     assert "raytrace" in tools["gleek_render"].input_schema["properties"]
     assert "explode_to" in tools["gleek_animate"].input_schema["properties"]
@@ -327,3 +329,17 @@ def test_a_notes_file_that_is_a_symbolic_link_is_not_followed(setup, tmp_path):
     assert '"ok": false' in texts(call(app, "gleek_add_note", {"path": p, "text": "x"}))
     assert '"ok": false' in texts(call(app, "gleek_list_notes", {"path": p}))
     assert target.read_text() == "{}"
+
+
+def test_the_asset_tools_answer_through_the_server_and_refuse_outside_paths(setup, tmp_path):
+    app, cfg, models = setup
+    cfg.library = str(tmp_path / "none.json")
+    found = json.loads(texts(call(app, "gleek_find_models", {"limit": 5})))
+    assert found["ok"] and found["total"] >= 1 and "path" in found["models"][0]
+    assert json.loads(texts(call(app, "gleek_library_info", {})))["found"] is False
+    info = json.loads(texts(call(app, "gleek_model_files", {"path": str(models / "a.glb")})))
+    assert info["ok"] and info["ext"] == "glb"
+    chk = json.loads(texts(call(app, "gleek_check_folder", {"folder": str(models)})))
+    assert chk["ok"] and "summary" in chk
+    outside = json.loads(texts(call(app, "gleek_check_folder", {"folder": str(tmp_path)})))
+    assert outside["ok"] is False and "outside" in outside["message"]
