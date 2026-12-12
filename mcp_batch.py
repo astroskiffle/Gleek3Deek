@@ -124,6 +124,14 @@ def sheet(cfg: Config, picked: dict, view: str, size: int, columns: int | None, 
     for m in picked["models"]:                                       # refuse bad values before any folder is made
         core.render_args(cfg, Path(m["path"]), cfg.out or Path(m["path"]), p)
     out_dir = core.new_out_dir(cfg, "contact_sheet")
+    try:
+        return _sheet_into(cfg, picked, out_dir, p, columns, keep_tiles)
+    except BaseException:
+        core.drop_if_empty(cfg, out_dir)                                 # refused or crashed: leave no empty folder
+        raise
+
+
+def _sheet_into(cfg: Config, picked: dict, out_dir: Path, p: dict, columns, keep_tiles: bool) -> dict:
     t0 = time.time()
     tiles, failed, skipped = [], [], []
     for n, m in enumerate(picked["models"], 1):
@@ -154,6 +162,8 @@ def sheet(cfg: Config, picked: dict, view: str, size: int, columns: int | None, 
         s["next_offset"] = picked["next_offset"]
     if not tiles:
         s["message"] = "no model could be rendered"
+        if core.drop_if_empty(cfg, out_dir):
+            s["output_dir"] = None
         return s
     path = out_dir / "contact_sheet.png"
     cols = columns or min(4, len(tiles))

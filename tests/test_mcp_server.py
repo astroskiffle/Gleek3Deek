@@ -56,14 +56,15 @@ def texts(result):
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def test_the_twenty_tools_are_listed_with_a_required_path(setup):
+def test_the_twenty_one_tools_are_listed_with_a_required_path(setup):
     app, _cfg, _ = setup
     tools = {t.name: t for t in asyncio.run(app.list_tools())}
     assert set(tools) == {"gleek_version", "gleek_list_models", "gleek_inspect", "gleek_render", "gleek_animate",
                           "gleek_render_views", "gleek_compare_images", "gleek_issues", "gleek_list_notes", "gleek_add_note",
                           "gleek_find_models", "gleek_library_info", "gleek_model_files", "gleek_check_folder",
                           "gleek_set_metadata", "gleek_relink_library", "gleek_prune_library",
-                          "gleek_search_notes", "gleek_batch_inspect", "gleek_contact_sheet"}
+                          "gleek_search_notes", "gleek_batch_inspect", "gleek_contact_sheet",
+                          "gleek_tidy_renders"}
     assert tools["gleek_render"].input_schema["required"] == ["path"]
     assert "raytrace" in tools["gleek_render"].input_schema["properties"]
     assert "explode_to" in tools["gleek_animate"].input_schema["properties"]
@@ -345,3 +346,16 @@ def test_the_asset_tools_answer_through_the_server_and_refuse_outside_paths(setu
     assert chk["ok"] and "summary" in chk
     outside = json.loads(texts(call(app, "gleek_check_folder", {"folder": str(tmp_path)})))
     assert outside["ok"] is False and "outside" in outside["message"]
+
+
+def test_a_refused_render_leaves_no_empty_folder(setup):
+    app, cfg, models = setup
+    assert core._run_lock.acquire(blocking=False)                       # another render is "running"
+    try:
+        r = texts(call(app, "gleek_render", {"path": str(models / "a.glb")}))
+        v = texts(call(app, "gleek_render_views", {"path": str(models / "a.glb")}))
+        s = texts(call(app, "gleek_contact_sheet", {"folder": str(models), "size": 128}))
+    finally:
+        core._run_lock.release()
+    assert '"ok": false' in r and '"ok": false' in v and '"ok": false' in s
+    assert not [d for d in os.listdir(cfg.out) if os.path.isdir(os.path.join(cfg.out, d))] if os.path.exists(cfg.out) else True

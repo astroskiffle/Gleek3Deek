@@ -73,6 +73,7 @@ class Config:
     max_size: int = 4096
     library: str = ""                              # the library file (tags, colours, ratings) the asset tools may read; "" = the one beside the program
     allow_notes: bool = False                      # may the assistant add a review note beside a model? (off: the server writes only pictures)
+    allow_tidy_out: bool = False                   # may the assistant remove empty folders from the output folder?
     allow_library_write: bool = False              # may the assistant change tags, colours, ratings and re-attach moved files in the library?
     timeout: int = 1800                            # seconds for one call
     python: str = ""                               # the interpreter; default is this one
@@ -205,6 +206,25 @@ def list_models(cfg: Config, folder: str, recursive: bool = False, limit: int = 
 
 
 # ----- parameters to flags
+
+def drop_if_empty(cfg: Config, d) -> bool:
+    """Remove the folder a call just made when it ended up with nothing in it (a failed or refused call), with any empty sub-folders.
+    Only folders directly inside the output folder, never a link, and only ever with rmdir, which refuses a folder that holds
+    anything: a file can never be removed this way. True if the folder is gone."""
+    try:
+        d = Path(d)
+        if cfg.out is None or d.is_symlink() or not d.is_dir() or os.path.dirname(os.path.realpath(d)) != os.path.realpath(cfg.out):
+            return False
+        for root, dirs, _files in os.walk(d, topdown=False, followlinks=False):
+            if not os.path.islink(root):
+                try:
+                    os.rmdir(root)
+                except OSError:
+                    pass
+        return not d.exists()
+    except OSError:
+        return False
+
 
 def _num(name, v, lo, hi, kind=float):
     try:
