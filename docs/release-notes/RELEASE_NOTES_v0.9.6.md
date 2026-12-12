@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.6
 
-(In progress. Entries are added here as each change is made.)
+Better path-traced glow and see-through cards, CAD files audited as solids with mass, screenshot shape, size and samples in the Scene panel, and fixes for exporting, BREP loading and black vertex colours.
 
 ## Fixed
 
