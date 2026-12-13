@@ -334,6 +334,73 @@ def window_args(p: dict, cfg: Config) -> list:
     return ["--window", f"{w}x{h}"]
 
 
+CAMERA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+PT_DEBUG = {"no_normal_maps": "GLEEK_PT_NO_NORMALMAPS", "no_orm": "GLEEK_PT_NO_ORM", "no_glow_doubling": "GLEEK_PT_NO_GLOWBOTH",
+            "hard_alpha": "GLEEK_PT_HARD_ALPHA", "no_normal_tiling": "GLEEK_PT_NO_NORMAL_TILING", "no_tint": "GLEEK_PT_NO_TINT"}
+PBR_DEBUG = ("normal", "up", "sundir", "nl", "sunlit", "refl", "specamb", "axx")
+
+
+def camera_path(cfg: Config, name) -> Path:
+    """Where a saved camera named `name` lives: <output folder>/cameras/<name>.json. Needs an output folder."""
+    if cfg.out is None:
+        raise ToolError("saved cameras need an output folder (start the server with --out)")
+    if not isinstance(name, str) or not CAMERA_NAME_RE.match(name):
+        raise ToolError("a camera name is 1 to 40 letters, digits, - or _, starting with a letter or digit")
+    return cfg.out / "cameras" / f"{name}.json"
+
+
+def saved_cameras(cfg: Config) -> list:
+    """Names of the cameras saved in the output folder."""
+    d = None if cfg.out is None else cfg.out / "cameras"
+    if d is None or not d.is_dir():
+        return []
+    return sorted(p.stem for p in d.glob("*.json") if CAMERA_NAME_RE.match(p.stem))
+
+
+def camera_args(cfg: Config, p: dict) -> list:
+    """--camera / --save-camera / --focus for a still."""
+    a = []
+    g = p.get
+    if g("focus") is not None:
+        try:
+            a += ["--focus", part_select.spec_from(g("focus"), "focus")]
+        except ValueError as e:
+            raise ToolError(str(e))
+    if g("camera") is not None:
+        clash = [k for k in ("azimuth", "elevation", "zoom", "focus") if g(k) is not None] + (["frame=tight"] if g("frame") == "tight" else [])
+        if clash:
+            raise ToolError("camera (a saved camera) replaces " + ", ".join(clash) + ": leave those out")
+        f = camera_path(cfg, g("camera"))
+        if not f.is_file():
+            have = saved_cameras(cfg)
+            raise ToolError(f"no saved camera named '{g('camera')}'" + (f"; saved cameras: {', '.join(have)}" if have else
+                                                                         "; save one first with save_camera"))
+        a += ["--camera", str(f)]
+    if g("save_camera") is not None:
+        f = camera_path(cfg, g("save_camera"))
+        if f.exists() and not g("replace_camera"):
+            raise ToolError(f"a camera named '{g('save_camera')}' is already saved; pick another name or set replace_camera")
+        a += ["--save-camera", str(f)] + (["--force"] if f.exists() else [])
+    elif g("replace_camera"):
+        raise ToolError("replace_camera only applies with save_camera")
+    return a
+
+
+def debug_env(p: dict) -> dict:
+    """Environment settings for one render's diagnostic switches (they change only that render): the path tracer's test
+    switches and the shaded PBR view's single-value view. Empty when none are asked for."""
+    env = {}
+    for k in p.get("debug") or []:
+        env[PT_DEBUG[_choice("debug", k, tuple(PT_DEBUG))]] = "1"
+    if p.get("pbr_debug") is not None:
+        env["GK_PBR_DEBUG"] = _choice("pbr_debug", p["pbr_debug"], PBR_DEBUG)
+    if (p.get("debug") and not p.get("raytrace")):
+        raise ToolError("debug switches act on the path tracer: set raytrace too (pbr_debug is the shaded view's)")
+    if p.get("pbr_debug") is not None and p.get("raytrace"):
+        raise ToolError("pbr_debug shows the shaded view: leave raytrace off")
+    return env
+
+
 def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
     """Arguments after `main.py render` for a still."""
     if p.get("preview"):                                    # a quick small look: no path tracing, a small picture
@@ -358,7 +425,7 @@ def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
             # --size only sizes maps and path-traced pictures; an ordinary screenshot is the window, so the window gets the size too
             w = max(256, min(int(p["size"]), 2048))
             p = dict(p, width=w, height=max(256, round(w * 0.75)))
-    return a + window_args(p, cfg) + look_args(cfg, p)
+    return a + window_args(p, cfg) + look_args(cfg, p) + camera_args(cfg, p)
 
 
 def animate_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
@@ -460,7 +527,7 @@ class Result:
     timed_out: bool = False
 
 
-def run(cfg: Config, cmd: list, timeout: int | None = None) -> Result:
+def run(cfg: Config, cmd: list, timeout: int | None = None, env: dict | None = None) -> Result:
     """Run one command, waiting for the lock first: only one render at a time. A busy server refuses at once rather than queueing."""
     if not _run_lock.acquire(blocking=False):
         raise ToolError("another render is already running; wait for it to finish")
@@ -469,7 +536,8 @@ def run(cfg: Config, cmd: list, timeout: int | None = None) -> Result:
         flags = 0x08000000 if os.name == "nt" else 0           # CREATE_NO_WINDOW: no console flashes up
         try:
             cp = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                timeout=timeout or cfg.timeout, creationflags=flags, stdin=subprocess.DEVNULL)
+                                timeout=timeout or cfg.timeout, creationflags=flags, stdin=subprocess.DEVNULL,
+                                env=({**os.environ, **env} if env else None))
         except subprocess.TimeoutExpired as e:
             return Result(None, _text(e.stdout), _text(e.stderr), time.time() - t0, True)
         return Result(cp.returncode, cp.stdout or "", cp.stderr or "", time.time() - t0)

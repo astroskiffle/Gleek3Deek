@@ -138,7 +138,8 @@ def build_server(cfg: core.Config):
         lib = assets.find_library(cfg)
         where = (f"Server settings: allowed folders {', '.join(str(x) for x in cfg.roots)}; output folder {cfg.out}; "
                  f"library {lib or 'none found'}" + (" (set with --library)" if cfg.library else " (the default place)") +
-                 f"; adding notes {'on' if cfg.allow_notes else 'off'}; library changes {'on' if cfg.allow_library_write else 'off'}; tidying empty output folders {'on' if cfg.allow_tidy_out else 'off'}; started by {cfg.python} {cfg.main}")
+                 f"; adding notes {'on' if cfg.allow_notes else 'off'}; library changes {'on' if cfg.allow_library_write else 'off'}; tidying empty output folders {'on' if cfg.allow_tidy_out else 'off'}; started by {cfg.python} {cfg.main}"
+                 f"; saved cameras: {', '.join(core.saved_cameras(cfg)) or 'none'}")
         return (r.stdout.strip() or "unknown version") + "\n\n" + where + "\n\n" + f.stdout.strip()
 
     @app.tool()
@@ -324,22 +325,41 @@ def build_server(cfg: core.Config):
         default_material_colour: Annotated[str | None, "#RRGGBB for abs, powder or enamel"] = None,
         raytrace: bool = False, samples: int | None = None, denoise: bool = True,
         preview: Annotated[bool, "a quick small look: a window of at most 512 px, never path-traced (raytrace is ignored)"] = False,
+        focus: Annotated[PartSel, "frame these parts (numbers, ranges or names) as large as the picture allows, from the chosen view; zoom still applies"] = None,
+        camera: Annotated[str | None, "use a camera saved earlier with save_camera (by name); replaces view, azimuth, elevation, zoom, focus and frame"] = None,
+        save_camera: Annotated[str | None, "save this render's camera under a name (letters, digits, - and _) to reuse it later, also with another model"] = None,
+        replace_camera: bool = False,
+        debug: Annotated[list[Literal["no_normal_maps", "no_orm", "no_glow_doubling", "hard_alpha", "no_normal_tiling", "no_tint"]] | None,
+                         "path tracer diagnostics for this render only (needs raytrace): leave out normal maps, the roughness/metal map, the back copy of glowing double-sided parts, soft cut-out edges, normal-map tiling, or glass tint"] = None,
+        pbr_debug: Annotated[Literal["normal", "up", "sundir", "nl", "sunlit", "refl", "specamb", "axx"] | None,
+                             "shaded PBR view diagnostics for this render only (no raytrace): paint one value of the shader instead of the lit colour"] = None,
     ) -> list:
         """Render a still of a model. kind: screenshot, maps (depth/normal/canny/lines/parts) or a reference sheet. Options mirror the
         render command: camera (view, fov, azimuth, elevation, zoom), look (env, background, floor..., white_backdrop for a plain white background with no sky or floor; ground_material matte, satin, glossy-white, polished-black or mirror, with ground_roughness, ground_reflectivity and ground_colour: the floor's reflections show with raytrace), cut and explode, the default
-        material for parts with none, which parts to show (show_parts / hide_parts: numbers from gleek_inspect, ranges or names; explode_visible_only works an explode out from the shown parts), and path tracing (raytrace, samples). Returns the output file paths and the pictures."""
+        material for parts with none, which parts to show (show_parts / hide_parts: numbers from gleek_inspect, ranges or names; explode_visible_only works an explode out from the shown parts), and path tracing (raytrace, samples). Close-ups: focus frames chosen parts from the chosen view. Cameras: save_camera keeps
+        this render's camera by name (in the output folder's cameras folder, with a Blender version for glTF models) and camera reuses
+        it, so before/after or original/optimised pictures match exactly; gleek_version lists saved cameras. Diagnostics: debug
+        (path tracer) and pbr_debug (shaded view) change only this render, and the reply says they were on. Returns the output file
+        paths and the pictures."""
         p = _params(dict(locals()))
         model = core.check_readable(cfg, path)
         core.render_args(cfg, model, cfg.out or model, p)               # refuse bad values before any folder is made
+        env = core.debug_env(p)
         out_dir = core.new_out_dir(cfg, model.stem)
         try:
-            res = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, out_dir, p)), cfg.timeout)
+            res = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, out_dir, p)), cfg.timeout, env=env)
         except BaseException:
             core.drop_if_empty(cfg, out_dir)                            # refused (another render running) or crashed: leave no empty folder
             raise
         s = core.summarise(res, out_dir)
         if not s["files"] and core.drop_if_empty(cfg, out_dir):
             s["output_dir"] = None
+        if env:
+            s["diagnostics"] = "ON for this render (not a normal picture): " + ", ".join(
+                [k for k in (p.get("debug") or [])] + ([f"pbr_debug={p['pbr_debug']}"] if p.get("pbr_debug") else []))
+        if p.get("save_camera") and res.code == 0:
+            f = core.camera_path(cfg, p["save_camera"])
+            s["camera_saved"] = str(f) if f.is_file() else None
         return _reply(s, s["files"])
 
     @app.tool()

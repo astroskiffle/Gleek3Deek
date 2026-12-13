@@ -331,6 +331,9 @@ def run(argv: list) -> int:
     except ValueError as e:
         print("error: " + str(e), file=sys.stderr)
         return 2
+    if "camera_file" in look and "--window" not in argv:
+        win = look["camera_file"]["window"]                       # the saved camera's own window: the same picture again
+    look["_window"] = win
     if look.get("raytrace"):
         import pt_backend
         ok, why = pt_backend.probe()

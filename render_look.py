@@ -49,6 +49,12 @@ def add_look_arguments(p: argparse.ArgumentParser):
                    help="fit = the model's bounding sphere (as in the viewer); tight = as large as the picture allows, with a small margin")
     c.add_argument("--camera-position", metavar="X,Y,Z", help="put the camera here (model units), looking at --target; replaces --view")
     c.add_argument("--target", metavar="X,Y,Z", help="the point the camera looks at (default: the centre of the model); needs --camera-position")
+    c.add_argument("--focus", metavar="LIST", help="frame these parts (numbers, ranges or names, as --show-parts) as large as the picture "
+                   "allows, keeping the view direction; the rest of the model stays in the picture. --zoom still applies after it")
+    c.add_argument("--camera", metavar="FILE", help="use the camera saved in FILE by --save-camera (replaces --view, --azimuth, "
+                   "--elevation, --frame, --zoom, --focus and --camera-position); its window size is used unless --window is given")
+    c.add_argument("--save-camera", metavar="FILE", help="write the camera of this render to FILE (JSON) for --camera, and for a "
+                   "glTF model also as a Blender camera (location, target, up); an existing file is replaced only with --force")
     r = p.add_argument_group("Path tracing (NVIDIA RTX; needs the Mitsuba package)")
     r.add_argument("--raytrace", action="store_true", help="make screenshots, turntables and contact sheets with the path tracer")
     r.add_argument("--samples", type=int, metavar="N", help="samples per pixel (1-4096; default 256 for pictures, 128 for turntables)")
@@ -210,6 +216,23 @@ def parse_look(args) -> dict:
             raise ValueError("--camera-position replaces --view, --azimuth, --elevation and --frame")
     elif args.target:
         raise ValueError("--target needs --camera-position")
+    if getattr(args, "focus", None) is not None:
+        from part_select import parse_spec
+        try:
+            parse_spec(args.focus)
+        except ValueError as e:
+            raise ValueError(f"--focus: {e}")
+        if "camera_position" in look:
+            raise ValueError("--focus and --camera-position cannot be used together")
+        look["focus"] = args.focus
+    if getattr(args, "camera", None):
+        if any(k in look for k in ("azimuth", "elevation", "frame", "zoom", "focus", "camera_position")):
+            raise ValueError("--camera replaces --azimuth, --elevation, --frame, --zoom, --focus and --camera-position")
+        look["camera_file"] = read_camera(args.camera)
+    if getattr(args, "save_camera", None):
+        if os.path.exists(args.save_camera) and not getattr(args, "force", False):
+            raise ValueError(f"--save-camera: {args.save_camera} already exists (add --force to replace it)")
+        look["save_camera"] = args.save_camera
     if args.raytrace:
         look["raytrace"] = True
         if args.samples is not None and not (SAMPLE_RANGE[0] <= args.samples <= SAMPLE_RANGE[1]):
@@ -333,12 +356,12 @@ def shot(v, look: dict, size: int = 0):
 
 
 # ----- camera
-def _model_points(v, cap: int = 20000):
-    """World-space points of the visible parts (a sample of them on a big model), for fitting the view."""
+def _model_points(v, cap: int = 20000, actors=None):
+    """World-space points of the visible parts (or of `actors`), a sample of them on a big model, for fitting the view."""
     import numpy as np
     from vtkmodules.util import numpy_support
     from formats import _mapper_data
-    vis = [a for a in v.actors if a.GetVisibility()] or v.actors
+    vis = list(actors) if actors else ([a for a in v.actors if a.GetVisibility()] or v.actors)
     per = max(200, cap // max(1, len(vis)))
     out = []
     for a in vis:
@@ -371,11 +394,11 @@ def _max_ndc(cam, pts, aspect: float) -> float:
     return float(np.abs(ndc).max())
 
 
-def frame_tight(v, margin: float = 0.06):
-    """Fill the picture with the model: keep the viewing direction, centre the model and move in (or scale) until its farthest
-    point is `margin` from the edge. Better than the bounding sphere for a long, low model seen end-on."""
+def frame_tight(v, margin: float = 0.06, actors=None):
+    """Fill the picture with the model (or with `actors`): keep the viewing direction, centre it and move in (or scale) until
+    its farthest point is `margin` from the edge. Better than the bounding sphere for a long, low model seen end-on."""
     import numpy as np
-    pts = _model_points(v)
+    pts = _model_points(v, actors=actors)
     lo, hi = pts.min(0), pts.max(0)
     centre = (lo + hi) / 2.0
     cam = v.renderer.GetActiveCamera()
@@ -417,6 +440,11 @@ def apply_camera(v, look: dict):
     import numpy as np
     from viewer_helpers import turntable_rel
     cam = v.renderer.GetActiveCamera()
+    if "camera_file" in look:
+        set_camera(v, look["camera_file"])
+        if look.get("save_camera"):
+            write_camera(v, look["save_camera"], look.get("_window"))
+        return
     if "camera_position" in look:
         lo, hi = v._model_bounds()
         tgt = np.array(look.get("target", (np.asarray(lo, float) + np.asarray(hi, float)) / 2.0), float)
@@ -432,7 +460,15 @@ def apply_camera(v, look: dict):
                             math.radians(look.get("azimuth", 0.0)), math.radians(look.get("elevation", 0.0)))
         cam.SetPosition(*(fp + rel))
         v._level_horizon()
-    if look.get("frame") == "tight":
+    if look.get("focus"):
+        from part_select import parse_spec, resolve
+        parts = [(getattr(a, "_name", "") or "", getattr(a, "_path", None)) for a in v.actors]
+        try:
+            idx = resolve(parse_spec(look["focus"]), parts)
+        except ValueError as e:
+            raise ValueError(f"--focus: {e}")
+        frame_tight(v, actors=[v.actors[i] for i in idx])
+    elif look.get("frame") == "tight":
         frame_tight(v)
     z = look.get("zoom")
     if z:
@@ -443,3 +479,87 @@ def apply_camera(v, look: dict):
             cam.SetPosition(*(fp + (np.array(cam.GetPosition(), float) - fp) / z))
     v.renderer.ResetCameraClippingRange()
     v.rw.Render()
+    if look.get("save_camera"):
+        write_camera(v, look["save_camera"], look.get("_window"))
+
+
+CAMERA_KIND = "gleek3deek-camera"
+
+
+def camera_dict(cam_values: dict, window, up_axis: str, model_path: str | None, image=None) -> dict:
+    """The saved form of a camera: position, target, view up, vertical field of view, projection and window, in the scene's
+    coordinates (the file's own: Gleek3Deek does not move a model when it loads it). For a glTF model it also says where the
+    camera goes in Blender, whose glTF importer turns Y-up into Z-up: (x, y, z) -> (x, -z, y)."""
+    d = {"kind": CAMERA_KIND, "version": 1, "position": [float(x) for x in cam_values["position"]],
+         "target": [float(x) for x in cam_values["target"]], "view_up": [float(x) for x in cam_values["view_up"]],
+         "fov_y": float(cam_values["fov_y"]), "parallel": bool(cam_values["parallel"]),
+         "parallel_scale": float(cam_values["parallel_scale"]), "window": [int(window[0]), int(window[1])],
+         "image": [int(x) for x in (image or window)],
+         "up_axis": up_axis, "model": os.path.basename(model_path) if model_path else None}
+    if model_path and os.path.splitext(model_path)[1].lower() in (".gltf", ".glb"):
+        b = lambda p: [round(float(p[0]), 6), round(-float(p[2]), 6), round(float(p[1]), 6)]
+        d["blender"] = {"location": b(d["position"]), "target": b(d["target"]), "up": b(d["view_up"]),
+                        "fov_y_degrees": d["fov_y"], "orthographic": d["parallel"],
+                        "ortho_scale": 2.0 * d["parallel_scale"] * max(d["image"][0] / max(1, d["image"][1]), 1.0),
+                        "resolution": d["image"],
+                        "how": "point the camera from location at target with up as its up direction; sensor fit vertical "
+                               "with this field of view (or orthographic with ortho_scale), at this resolution"}
+    return d
+
+
+def read_camera(path: str) -> dict:
+    """A camera saved by --save-camera, checked. Raises ValueError in words a user can act on."""
+    import json
+    import math
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+    except OSError as e:
+        raise ValueError(f"--camera: cannot read {path}: {e.strerror or e}")
+    except ValueError:
+        raise ValueError(f"--camera: {path} is not a saved camera (not JSON)")
+    if not isinstance(d, dict) or d.get("kind") != CAMERA_KIND:
+        raise ValueError(f"--camera: {path} is not a camera saved by Gleek3Deek")
+    try:
+        out = {k: [float(x) for x in d[k]] for k in ("position", "target", "view_up")}
+        if any(len(out[k]) != 3 or not all(math.isfinite(x) for x in out[k]) for k in out):
+            raise ValueError
+        out["fov_y"] = min(max(float(d.get("fov_y", 30.0)), 1.0), 120.0)
+        out["parallel"] = bool(d.get("parallel", False))
+        out["parallel_scale"] = max(float(d.get("parallel_scale", 1.0)), 1e-9)
+        w, h = (int(x) for x in d.get("window", (1024, 768)))
+        out["window"] = (min(max(w, 64), 8192), min(max(h, 64), 8192))
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"--camera: {path} is damaged (position, target or view_up missing or not numbers)")
+    if out["position"] == out["target"]:
+        raise ValueError(f"--camera: {path} has the camera at the point it looks at")
+    return out
+
+
+def set_camera(v, c: dict):
+    """Put the viewer's camera exactly where a saved camera was."""
+    cam = v.renderer.GetActiveCamera()
+    cam.SetParallelProjection(bool(c["parallel"]))
+    cam.SetFocalPoint(*c["target"])
+    cam.SetPosition(*c["position"])
+    cam.SetViewUp(*c["view_up"])
+    cam.SetViewAngle(float(c["fov_y"]))
+    if c["parallel"]:
+        cam.SetParallelScale(float(c["parallel_scale"]))
+    cam.OrthogonalizeViewUp()
+    v.renderer.ResetCameraClippingRange()
+    v.rw.Render()
+
+
+def write_camera(v, path: str, window=None):
+    """Save the viewer's current camera (see camera_dict). `window` is the window size asked for (--window); the picture's
+    own size is saved as well."""
+    import json
+    cam = v.renderer.GetActiveCamera()
+    vals = {"position": cam.GetPosition(), "target": cam.GetFocalPoint(), "view_up": cam.GetViewUp(),
+            "fov_y": cam.GetViewAngle(), "parallel": cam.GetParallelProjection(), "parallel_scale": cam.GetParallelScale()}
+    d = camera_dict(vals, window or v.rw.GetSize(), getattr(v, "up_axis", "Y"), getattr(v, "path", None) or None, v.rw.GetSize())
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=2)

@@ -305,3 +305,30 @@ def test_white_backdrop_is_passed_on(tmp_path):
     assert "--white-backdrop" in core.look_args(cfg, {"white_backdrop": True})
     assert "--white-backdrop" not in core.look_args(cfg, {"white_backdrop": False})
     assert "--white-backdrop" not in core.look_args(cfg, {})
+
+
+def test_focus_saved_cameras_and_diagnostics(cfg):
+    m, out = model(cfg), cfg.out
+    a = core.render_args(cfg, m, out, {"kind": "screenshot", "focus": ["sign", 3], "save_camera": "ref-iso"})
+    assert a[a.index("--focus") + 1] == '"sign",3'
+    assert a[a.index("--save-camera") + 1] == str(cfg.out / "cameras" / "ref-iso.json") and "--force" not in a
+    with pytest.raises(ToolError):
+        core.render_args(cfg, m, out, {"kind": "screenshot", "save_camera": "../evil"})       # names only, no paths
+    with pytest.raises(ToolError):
+        core.render_args(cfg, m, out, {"kind": "screenshot", "camera": "missing"})
+    (cfg.out / "cameras").mkdir(parents=True)
+    (cfg.out / "cameras" / "ref-iso.json").write_text("{}")
+    assert core.saved_cameras(cfg) == ["ref-iso"]
+    assert "--camera" in core.render_args(cfg, m, out, {"kind": "screenshot", "camera": "ref-iso"})
+    with pytest.raises(ToolError):
+        core.render_args(cfg, m, out, {"kind": "screenshot", "camera": "ref-iso", "zoom": 2})
+    with pytest.raises(ToolError):
+        core.render_args(cfg, m, out, {"kind": "screenshot", "save_camera": "ref-iso"})      # exists: needs replace_camera
+    assert "--force" in core.render_args(cfg, m, out, {"kind": "screenshot", "save_camera": "ref-iso", "replace_camera": True})
+    assert core.debug_env({"raytrace": True, "debug": ["no_normal_maps", "no_glow_doubling"]}) == {
+        "GLEEK_PT_NO_NORMALMAPS": "1", "GLEEK_PT_NO_GLOWBOTH": "1"}
+    assert core.debug_env({"pbr_debug": "normal"}) == {"GK_PBR_DEBUG": "normal"}
+    assert core.debug_env({}) == {}
+    for bad in ({"debug": ["no_orm"]}, {"raytrace": True, "debug": ["rm -rf"]}, {"raytrace": True, "pbr_debug": "normal"}):
+        with pytest.raises(ToolError):
+            core.debug_env(bad)

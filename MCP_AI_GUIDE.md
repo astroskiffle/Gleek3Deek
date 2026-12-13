@@ -28,7 +28,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_list_models` | Lists model files in a folder. |
 | `gleek_inspect` | Parts, materials, textures, mesh and UV statistics, and measurements for one model. Part numbers start at 1; other tools use them. |
 | `gleek_issues` | Turns the audit into a short ranked list of what to fix. |
-| `gleek_render` | One still: screenshot, depth or normal maps, or a reference sheet. `preview=true` for a quick one. |
+| `gleek_render` | One still: screenshot, depth or normal maps, or a reference sheet. `preview=true` for a quick one. `focus` frames chosen parts for a close-up; `save_camera` / `camera` keep and reuse an exact camera by name (for matching before/after pictures); `debug` (path tracer) and `pbr_debug` (shaded view) are diagnostic switches for that one render. |
 | `gleek_render_views` | Several camera views of one model laid out in one picture. |
 | `gleek_animate` | A turntable or an explode animation. |
 | `gleek_compare_images` | Shows exactly how two pictures differ. Use it to check a change instead of judging by eye. |

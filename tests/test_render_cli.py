@@ -267,3 +267,31 @@ def test_ground_material_options_are_checked_and_turn_the_floor_on():
                 ("--ground-colour", "red")):
         with pytest.raises(ValueError):
             _look(*bad)
+
+
+def test_focus_and_saved_cameras_are_checked(tmp_path):
+    import json
+    import render_look as rl
+    assert _look("--focus", "sign,3")["focus"] == "sign,3"
+    with pytest.raises(ValueError):
+        _look("--focus", "")
+    with pytest.raises(ValueError):
+        _look("--focus", "sign", "--camera-position", "1,2,3")
+    cam = rl.camera_dict({"position": (1, 2, 3), "target": (0, 0, 0), "view_up": (0, 1, 0), "fov_y": 30, "parallel": False,
+                          "parallel_scale": 1}, (1200, 800), "Y", "D:/m/scene.glb", (1200, 800))
+    assert cam["blender"]["location"] == [1.0, -3.0, 2.0] and cam["blender"]["up"] == [0.0, -0.0, 1.0]   # Y-up glTF -> Z-up Blender
+    assert "blender" not in rl.camera_dict({**{"position": (1, 2, 3), "target": (0, 0, 0), "view_up": (0, 1, 0), "fov_y": 30,
+                                               "parallel": False, "parallel_scale": 1}}, (64, 64), "Y", "D:/m/part.step")
+    f = tmp_path / "c.json"
+    f.write_text(json.dumps(cam))
+    look = _look("--camera", str(f))
+    assert look["camera_file"]["position"] == [1.0, 2.0, 3.0] and look["camera_file"]["window"] == (1200, 800)
+    with pytest.raises(ValueError):
+        _look("--camera", str(f), "--azimuth", "30")                # a saved camera replaces the other camera settings
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"kind": "something else"}')
+    with pytest.raises(ValueError):
+        _look("--camera", str(bad))
+    with pytest.raises(ValueError):
+        _look("--save-camera", str(f))                              # exists: only with --force
+    assert _look("--save-camera", str(f), "--force")["save_camera"] == str(f)
