@@ -2902,6 +2902,14 @@ def match_primitive(color, prims: list, index: int, faces=None):
     def what(p):
         return (p["emissive"], p.get("occlusion"), p.get("alpha_mode"), repr(p.get("uv_xf")), repr(p.get("uv_wrap")))
     same = [p for p in prims if tuple(round(c, 3) for c in p["color"]) == sig]
+    if faces is not None and len({p.get("path") for p in same}) > 1:
+        # parts that share one material but sit in different nodes (a model split into named parts): the material alone
+        # would give every part the first one's name and folder, so the triangle count decides
+        hit = [p for p in same if p.get("faces") == faces]
+        if len(hit) == 1:
+            return hit[0]
+        if hit and all(what(p) == what(hit[0]) for p in hit):
+            return prims[index] if 0 <= index < len(prims) and prims[index] in hit else hit[0]
     if same and all(what(p) == what(same[0]) for p in same):
         return same[0]
     if faces is not None:

@@ -176,3 +176,14 @@ def test_the_shader_uses_the_corrected_coordinates_only_when_given_them():
     fixed = env_shader_code(clean_env({"enabled": True}), None, ao_map=1.0, ao_xf=(0.2, 0, 0, 0, 0.5, 0))
     assert "texture(aoTex, tcoordVCVSOutput)" in plain
     assert "texture(aoTex, vec2(0.200000 * tcoordVCVSOutput.x" in fixed
+
+
+def test_parts_that_share_one_material_keep_their_own_names_by_triangle_count():
+    white = (1.0, 1.0, 1.0)
+    base = {"color": white, "emissive": None, "occlusion": None, "alpha_mode": "OPAQUE", "uv_xf": None, "uv_wrap": None}
+    prims = [dict(base, faces=19458, path=("Alley", "back_wall")), dict(base, faces=3981, path=("Street", "payphone")),
+             dict(base, faces=2415, path=("Street", "manhole"))]
+    assert formats.match_primitive(white, prims, 0, 3981)["path"] == ("Street", "payphone")
+    assert formats.match_primitive(white, prims, 2, 19458)["path"] == ("Alley", "back_wall")
+    assert formats.match_primitive(white, prims, 1, 2415)["path"] == ("Street", "manhole")
+    assert formats.match_primitive(white, prims, 1, 7)["path"] == ("Alley", "back_wall")       # no count matches: the material as before
