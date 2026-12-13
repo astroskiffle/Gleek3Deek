@@ -225,6 +225,14 @@ def format_text(res: dict, want: set) -> str:
             L.append(f"    {r['part']:>4}  {r['name'][:40]:<40}  {sz:<28}  {r['faces']:>9,} faces  {r['colour']}"
                      + (f"  maps: {', '.join(r['maps'])}" if r["maps"] else "") + ("" if r["shown"] else "  (hidden)"))
 
+    li = res.get("lint")
+    if li is not None:
+        if li.get("skipped"):
+            row("Lint", "skipped: " + li["skipped"])
+        else:
+            row("Lint", f"{len(li['findings'])} finding{'s' if len(li['findings']) != 1 else ''}" if li["findings"] else "nothing found")
+            L.extend(f"    - [{f['level']}] {f['message']}" for f in li["findings"])
+
     fails = res.get("failed_checks")
     if fails is not None:
         if fails:
@@ -542,7 +550,9 @@ def build_parser() -> argparse.ArgumentParser:
                  ("mesh", "mesh integrity: holes, bad edges, flipped faces, pieces"),
                  ("uv", "UV tests, texel density and stretch"), ("measure", "size, area, volume, centre of mass"),
                  ("lod", "triangle counts after simplifying to 50%%, 25%% and 10%% (slow)"),
-                 ("parts", "a list of every part: number, name, size, faces, colour, maps (not part of --all)")):
+                 ("parts", "a list of every part: number, name, size, faces, colour, maps (not part of --all)"),
+                 ("lint", "delivery checks for glTF/GLB: half-resolution colour JPEGs, UV islands without padding, unused "
+                          "emission, odd node scales, collapsed UVs (not part of --all)")):
         p.add_argument("--" + s, action="store_true", help=h)
     p.add_argument("--all", action="store_true", help="info, textures, mesh, uv and measure")
     p.add_argument("--units", default="auto", metavar="SRC[:SHOWN]",

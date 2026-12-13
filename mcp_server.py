@@ -288,10 +288,10 @@ def build_server(cfg: core.Config):
 
     @app.tool()
     @_safe
-    def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure", "parts"]] | None = None,
+    def gleek_inspect(path: AbsPath, sections: list[Literal["textures", "mesh", "uv", "measure", "parts", "lint"]] | None = None,
                       parts_limit: int = 100, parts_sort: Literal["order", "faces", "size"] = "order",
                       density: Annotated[str | None, "g/cm3, or a material: PLA, PETG, ABS, Nylon, Resin, Aluminium, Steel, Stainless steel, Brass, Copper, Titanium, Wood (oak), Water"] = None) -> dict:
-        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `parts`: one line per part with its number, name, size, faces, colour and maps; parts_limit (default 100, up to 500) and parts_sort (order, faces or size, biggest first) keep a big model short). With `density` (g/cm3 or a material name) the measurements also give the mass of a closed solid and of each closed part; it is only as good as the density given, since real parts vary with alloy, print settings and infill."""
+        """Read-only audit of one model: counts and size, plus the chosen sections (textures, mesh integrity, UV tests, measurements, or `lint`: delivery checks for glTF/GLB files: colour JPEGs at half colour resolution, UV islands without padding, parts that only sample black in an emissive map, odd node scales, collapsed UVs; or `parts`: one line per part with its number, name, size, faces, colour and maps; parts_limit (default 100, up to 500) and parts_sort (order, faces or size, biggest first) keep a big model short). With `density` (g/cm3 or a material name) the measurements also give the mass of a closed solid and of each closed part; it is only as good as the density given, since real parts vary with alloy, print settings and infill."""
         model = core.check_readable(cfg, path)
         core.check_parts_args(parts_limit, parts_sort)                  # refuse bad values before the audit runs
         secs = tuple(sections) if sections else ("textures", "mesh", "measure")
@@ -507,7 +507,7 @@ def build_server(cfg: core.Config):
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
             raise ToolError("limit must be a whole number from 1 to 50")
         model = core.check_readable(cfg, path)
-        res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("textures", "mesh", "uv", "measure"))), cfg.timeout)
+        res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("textures", "mesh", "uv", "measure", "lint"))), cfg.timeout)
         data = core.parse_info(res)
         files = (data or {}).get("files") or []
         if not files:

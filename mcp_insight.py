@@ -198,6 +198,11 @@ def _finding(sev, what, count, of, why, fix, unit):
     return f
 
 
+_LINT = {"jpeg_chroma": "Colour JPEG at half colour resolution", "uv_padding": "UV islands without padding",
+         "emissive_unused": "Parts that never glow use an emissive map", "node_scale": "Positions stored at an odd scale",
+         "uv_degenerate": "Triangles with collapsed UVs"}
+
+
 def issues_digest(audit_file: dict, limit: int = 12) -> dict:
     """A ranked list of what is wrong with a model, from one file's entry in the audit (the sections textures, mesh, uv and
     measure are used when present). The ranking is a rule of thumb, not a verdict: high means it breaks shading, baking or
@@ -268,6 +273,14 @@ def issues_digest(audit_file: dict, limit: int = 12) -> dict:
         if meas.get("open_parts") and not meas.get("exact"):
             found.append(_finding("low", "Open parts have no volume", meas["open_parts"], (meas.get("open_parts") or 0) + (meas.get("closed_parts") or 0),
                                   "volume and centre of mass are only exact for closed parts", "close the holes if you need a volume", "parts"))
+    lint = audit_file.get("lint") or {}
+    if lint and not lint.get("skipped"):
+        checked.append("delivery checks")
+        for f in lint.get("findings") or []:
+            # one finding per problem (not a triangle count): a warning shows on screen, information is tidying up
+            row = {"severity": "medium" if f.get("level") == "warn" else "low", "what": _LINT.get(f.get("check"), f.get("check")),
+                   "count": 1, "why": f.get("message", ""), "fix": "see why"}
+            found.append(row)
     found.sort(key=lambda f: (SEVERITY[f["severity"]], -(f.get("share_pct") or 0.0), -f["count"]))
     counts = {s: sum(1 for f in found if f["severity"] == s) for s in SEVERITY}
     out = {"checked": checked or ["nothing: ask for the textures, mesh, uv or measure sections"],

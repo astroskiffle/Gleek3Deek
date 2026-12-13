@@ -491,7 +491,7 @@ def check_density(density) -> str:
 
 
 def info_args(model: Path, sections: tuple = ("textures", "mesh", "measure"), density=None) -> list:
-    ok = {"textures", "mesh", "uv", "measure", "parts"}
+    ok = {"textures", "mesh", "uv", "measure", "parts", "lint"}
     bad = [s for s in sections if s not in ok]
     if bad:
         raise ToolError("sections must be from: " + ", ".join(sorted(ok)))

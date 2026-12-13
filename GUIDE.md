@@ -672,6 +672,7 @@ python cli.py ./assets -r --all --report audit.html     # one self-contained web
 | `--uv` | the UV tests, island counts, texel-density and stretch outliers |
 | `--measure` | bounding box, oriented box, surface area, volume, centre of mass |
 | `--lod` | triangle counts at the 50%, 25% and 10% levels (slow) |
+| `--lint` | delivery checks for glTF and GLB files: colour JPEGs saved at half colour resolution (small UV islands go greyish), UV islands without padding (lines along seams), parts that only sample black in an emissive map, positions stored at an odd node scale, triangles with collapsed UVs (not part of `--all`) |
 | `--parts` | a list of every part: its number (as in the Parts tab), name, place in the file, size, centre, faces, colour, maps and whether it is shown. Lists are cut at 500 parts. Not part of `--all`; in JSON it is `part_list`. |
 | `--all` | info, textures, mesh, uv and measure |
 | `--units m` / `--units mm:cm` | what one model unit means, and the unit to report in (mm, cm, m, in, ft) |

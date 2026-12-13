@@ -412,7 +412,7 @@ def to_plain(x):
 
 
 PART_VOLUMES_MAX = 200
-AUDIT_SECTIONS = ("info", "textures", "mesh", "uv", "measure", "lod", "parts")
+AUDIT_SECTIONS = ("info", "textures", "mesh", "uv", "measure", "lod", "parts", "lint")
 
 
 def audit_model(actors: list, path: str, want, units=("m", "m"), density=None) -> dict:
@@ -525,6 +525,10 @@ def audit_model(actors: list, path: str, want, units=("m", "m"), density=None) -
     if "parts" in want:
         from partinfo import part_list
         res["part_list"] = part_list(actors, k)
+
+    if "lint" in want:                       # delivery checks read the file itself (see asset_checks)
+        from asset_checks import check_file
+        res["lint"] = check_file(path)
 
     if "lod" in want:
         tri0 = sum(_face_count(pd) for pd in pds if pd is not None)

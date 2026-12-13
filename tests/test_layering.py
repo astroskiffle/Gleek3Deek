@@ -15,7 +15,7 @@ HEAVY = {"PySide6", "shiboken6", "vtk", "vtkmodules"}
 # Modules that must load without Qt or VTK, directly or through anything they import when loaded. They are the ones the
 # command line, the MCP server, the workers and the tests rely on in places that have no display or no GUI packages.
 MUST_STAY_PURE = [
-    "analysis_maps", "app_info", "bloom", "cad_materials", "cli_info", "comfy_actions", "comfy_client", "compare",
+    "analysis_maps", "app_info", "asset_checks", "bloom", "cad_materials", "cli_info", "comfy_actions", "comfy_client", "compare",
     "exporters", "extras_path", "fileops", "filetypes", "folderops", "formats_check", "gpu_pref", "ground_material",
     "library", "mcp_assets", "mcp_batch", "mcp_core", "mcp_insight", "mcp_library_write", "mcp_notes", "mcp_server", "scene_nodes", "mcp_tidy", "mitsuba_probe", "mitsuba_worker", "notes", "notes_report", "part_select",
     "procedural_pano", "pt_backend", "pt_core", "render_cli", "render_look", "settings_util", "theme", "trellis_tex",
