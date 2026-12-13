@@ -2173,6 +2173,39 @@ def test_only_double_sided_glows_are_doubled():
     assert len(flat.faces) == 4
 
 
+def _hard_box_corner():
+    """Two faces of a box meeting at a hard edge, as a file keeps them: the edge's points twice, once per face, each with
+    its own face's normal."""
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],           # top face (normal +z)
+                  [0, 0, 0], [1, 0, 0], [0, 0, -1], [1, 0, -1]], np.float32)   # front face (normal -y), sharing the edge y=0,z=0
+    f = np.array([[0, 1, 2], [1, 3, 2], [4, 6, 5], [5, 6, 7]])
+    n = np.array([[0, 0, 1]] * 4 + [[0, -1, 0]] * 4, np.float32)
+    return v, f, n
+
+
+def test_a_glowing_double_sided_part_with_hard_edges_does_not_open_at_the_edges():
+    v, f, n = _hard_box_corner()
+    glow = np.full((2, 2, 3), 200, np.uint8)
+    m = pt_core.glow_both_sides(PtMesh("box", v, f, normals=n, uv=np.zeros((8, 2), np.float32), emissive_tex=glow,
+                                       two_sided=True))
+    assert len(m.verts) == 16
+    assert np.allclose(m.verts[0], m.verts[4]) and np.allclose(m.verts[1], m.verts[5])     # the edge's two copies stay together
+    assert np.allclose(m.verts[8], m.verts[12]) and np.allclose(m.verts[9], m.verts[13])   # ... on the back sheet too
+    assert np.allclose(m.normals[:8], n) and np.allclose(m.normals[8:], -n)                # shading normals are untouched
+
+
+def test_a_part_that_only_samples_black_in_a_shared_emissive_map_is_not_doubled():
+    tex = np.zeros((4, 4, 3), np.uint8)
+    tex[0, 0] = 255                                                                     # one glowing texel, top left
+    card = _card()
+    dark = pt_core.PtMesh(card.name, card.verts, card.faces, normals=card.normals,
+                          uv=np.full((4, 2), 0.8, np.float32), emissive_tex=tex, two_sided=True)
+    assert pt_core.glow_both_sides(dark) is dark                                        # samples only the black corner
+    lit = pt_core.PtMesh(dark.name, dark.verts, dark.faces, normals=dark.normals,
+                         uv=np.full((4, 2), 0.1, np.float32), emissive_tex=tex, two_sided=True)
+    assert len(pt_core.glow_both_sides(lit).faces) == 4                                 # samples the glowing texel
+
+
 def test_closed_glass_takes_its_roughness_from_the_map_not_only_the_factor():
     orm = np.zeros((2, 2, 3), np.uint8)
     orm[..., 1] = [[0, 128], [255, 90]]                                   # smooth, half, fully rough, moderately rough

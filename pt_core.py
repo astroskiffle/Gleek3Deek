@@ -261,6 +261,44 @@ def bake_emission(tex, factor=None, alpha=None, opacity: float = 1.0):
     return np.ascontiguousarray(srgb_encode(lin))
 
 
+def _welded_directions(v: np.ndarray, nn: np.ndarray) -> np.ndarray:
+    """For each point the unit average of the normals `nn` of all points at the same place (a hard edge, a UV seam), so
+    points that share a place move together. Points whose normals cancel keep their own."""
+    span = float(np.linalg.norm(v.max(axis=0) - v.min(axis=0))) or 1.0
+    key = np.round(v / (span * 1e-6)).astype(np.int64)
+    _, inv = np.unique(key, axis=0, return_inverse=True)
+    inv = np.asarray(inv).reshape(-1)
+    acc = np.zeros((int(inv.max()) + 1, 3), np.float64)
+    np.add.at(acc, inv, nn)
+    d = acc[inv]
+    ln = np.linalg.norm(d, axis=1)[:, None]
+    return np.where(ln > 1e-6, d / np.maximum(ln, 1e-12), nn)
+
+
+def _glows_anywhere(m) -> bool:
+    """Whether the part's emissive map is lit anywhere the part uses it, judged at each triangle's corners and middle (a
+    model whose parts share one material and one emissive map: most parts sample only its black areas). True when that
+    cannot be told (no texture coordinates)."""
+    if m.uv is None or m.emissive_tex is None:
+        return True
+    tex = np.asarray(m.emissive_tex)
+    h, w = tex.shape[:2]
+    uv = np.asarray(m.uv, np.float64)
+    f = np.asarray(m.faces, np.int64)
+    pts = np.concatenate([uv, uv[f].mean(axis=1)])
+    xf = (m.uv_xf or {}).get("emissive")
+    if xf is not None:
+        a = np.asarray(xf, np.float64)
+        pts = pts @ a[:2, :2].T + a[:2, 2]
+    x = np.clip(np.floor((pts[:, 0] % 1.0) * w).astype(np.int64), 0, w - 1)
+    y = np.clip(np.floor((pts[:, 1] % 1.0) * h).astype(np.int64), 0, h - 1)
+    near = []                                     # the texels around each point too, so a thin glowing line is not missed
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            near.append(tex[np.clip(y + dy, 0, h - 1), np.clip(x + dx, 0, w - 1)])
+    return bool(np.max(np.stack(near)) > 8)              # JPEG noise in the black areas is not a glow
+
+
 def glow_both_sides(m: PtMesh) -> PtMesh:
     """A glowing sheet that is lit from either side (a flame card: double-sided, alpha-blended) shines on both faces. The
     renderer's area light shines only the way its surface faces, so the sheet gets a second copy facing the other way (same
@@ -271,6 +309,8 @@ def glow_both_sides(m: PtMesh) -> PtMesh:
         return m
     if not glows or not (m.two_sided or m.alpha_tex is not None) or m.glass or len(m.faces) == 0:
         return m
+    if m.emissive_tex is not None and not m.emissive_rgb and not _glows_anywhere(m):
+        return m                                  # a shared emissive map that is black everywhere this part samples it
     n = len(m.verts)
     faces = np.concatenate([np.asarray(m.faces), np.asarray(m.faces)[:, ::-1] + n])
     v0 = np.asarray(m.verts, np.float64)
@@ -284,12 +324,16 @@ def glow_both_sides(m: PtMesh) -> PtMesh:
             np.add.at(nn, f0[:, k], fn)
     ln = np.linalg.norm(nn, axis=1)[:, None]
     nn = np.where(ln > 1e-12, nn / np.maximum(ln, 1e-12), 0.0)
+    push = _welded_directions(v0, nn)
     # The two sheets must not lie exactly on each other: a ray that meets the one facing away first would then have to get
     # through the see-through map to reach the one that glows at it, and the glow would be mostly lost from that side. So
     # each copy moves a hair toward the side it faces (a few thousandths of the part's size), and a viewer meets the copy
     # that faces them first.
     eps = 0.004 * float(np.linalg.norm(v0.max(axis=0) - v0.min(axis=0)))
-    verts = np.concatenate([v0 + nn * eps, v0 - nn * eps]).astype(np.asarray(m.verts).dtype, copy=False)
+    # Each point moves along the average normal of all the points at its place, not its own: at a hard edge the file keeps
+    # one point per face with that face's normal, and moving those apart would open a crack along the edge through which
+    # the copy behind shows as a black line.
+    verts = np.concatenate([v0 + push * eps, v0 - push * eps]).astype(np.asarray(m.verts).dtype, copy=False)
     normals = None if m.normals is None else np.concatenate([m.normals, -np.asarray(m.normals)])
     uv = None if m.uv is None else np.concatenate([m.uv, m.uv])
     vcol = None if m.vcol is None else np.concatenate([m.vcol, m.vcol])
