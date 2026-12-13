@@ -38,9 +38,24 @@ def _cell_name(col: int, row: int) -> str:
     return f"{'ABCD'[col]}{row + 1}"
 
 
+NOTICE = 12.0                   # a blurred difference above this (of 255) is one a person would notice
+
+
+def _box_blur(a, r: int):
+    """Mean over a (2r+1) x (2r+1) square around each pixel (edges repeat), by summed-area tables."""
+    import numpy as np
+    k = 2 * r + 1
+    p = np.pad(a, r, mode="edge")
+    c = np.cumsum(np.cumsum(p, axis=0), axis=1)
+    c = np.pad(c, ((1, 0), (1, 0)))
+    s = c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
+    return s / (k * k)
+
+
 def compare_pictures(path_a: str, path_b: str, threshold: int = 8, fit: str = "error"):
     """How different two pictures are, and where. `a` is the reference ("before"), `b` the new one ("after"). A pixel counts as
-    changed when any colour channel (or see-through amount) differs by more than `threshold` of 255. Returns (numbers, picture):
+    changed when any colour channel (or see-through amount) differs by more than `threshold` of 255; `noticeable_pct` and
+    `noticeable_verdict` judge the difference after a slight blur, which ignores noise and aliasing. Returns (numbers, picture):
     the picture is the second one dimmed, with changed pixels in red, for the caller to save. Pictures of different sizes are
     refused unless fit="resize", which scales the second to the first."""
     import numpy as np
@@ -86,6 +101,14 @@ def compare_pictures(path_a: str, path_b: str, threshold: int = 8, fit: str = "e
         cells.sort(reverse=True)
         out["most_changed_areas"] = [f"{name} ({pct:.1f}% of that area)" for pct, name in cells[:3] if pct >= 0.1]
         out["areas_note"] = "the picture is split into a 4x4 grid: A to D left to right, 1 to 4 top to bottom"
+    # What a person would notice: the difference after a small blur (5x5 texels), so render noise, single-pixel aliasing and the
+    # faint grain of a texture do not count, while a changed shape, colour or highlight still does.
+    soft = _box_blur(drgb.max(axis=2).astype(np.float32), 2)
+    seen = soft > NOTICE
+    out["noticeable_pct"] = round(float(seen.mean()) * 100.0, 4)
+    np_ = out["noticeable_pct"]
+    out["noticeable_verdict"] = ("no visible difference" if np_ < 0.05 else "barely visible differences" if np_ < 0.5
+                                 else "visible differences" if np_ < 3.0 else "large visible differences")
     pct = out["changed_pct"]
     if out["max_difference"] == 0:
         out["verdict"] = "identical"

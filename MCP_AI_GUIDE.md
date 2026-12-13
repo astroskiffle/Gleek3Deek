@@ -31,7 +31,8 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_render` | One still: screenshot, depth or normal maps, or a reference sheet. `preview=true` for a quick one. `focus` frames chosen parts for a close-up; `save_camera` / `camera` keep and reuse an exact camera by name (for matching before/after pictures); `debug` (path tracer) and `pbr_debug` (shaded view) are diagnostic switches for that one render. |
 | `gleek_render_views` | Several camera views of one model laid out in one picture. |
 | `gleek_animate` | A turntable or an explode animation. |
-| `gleek_compare_images` | Shows exactly how two pictures differ. Use it to check a change instead of judging by eye. |
+| `gleek_compare_images` | Shows exactly how two pictures differ. Use it to check a change instead of judging by eye. `noticeable_pct` is what a person would see; `changed_pct` also counts noise. |
+| `gleek_compare_models` | Compares two models (an original and its optimised copy): renders each view of both from the same camera, compares each pair and reports triangles, parts, texture memory and file size side by side, in one picture. |
 
 ### Work with a collection (read only)
 | Tool | What it does |
@@ -66,7 +67,7 @@ Before a real library change the server copies the library into `library-backups
 1. Start with `gleek_version` (what is allowed) and `gleek_library_info` (the person's vocabulary).
 2. Find models with `gleek_find_models`; don't guess paths.
 3. Look before you describe: `gleek_inspect` and a `preview=true` render are cheap. Say what you saw, not what the file name suggests.
-4. To check a change, render before and after and run `gleek_compare_images`.
+4. To check a change, render before and after and run `gleek_compare_images`; to compare two versions of a model, use `gleek_compare_models`.
 5. For many models at once use `gleek_batch_inspect` and `gleek_contact_sheet`, not a loop of single calls.
 6. For anything that changes the library: preview, show the person the before and after, wait for a yes, then apply.
 7. If a tool answers `ok: false`, read the message. It says why (a path outside the allowed folders, a render already running, a value out of range), and the fix is usually in it.

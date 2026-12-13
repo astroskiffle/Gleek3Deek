@@ -499,6 +499,102 @@ def build_server(cfg: core.Config):
 
     @app.tool()
     @_safe
+    def gleek_compare_models(
+        before: AbsPath, after: AbsPath,
+        views: Annotated[list[View] | None, "1 to 4 views (default front and iso); each is rendered for both models from the same camera"] = None,
+        focus: Annotated[PartSel, "frame these parts of the first model in every view (numbers, ranges or names)"] = None,
+        width: int | None = None, height: int | None = None,
+        env: Env | None = None, background: str | None = None, floor: bool | None = None, shadow: bool | None = None,
+        raytrace: bool = False, samples: int | None = None, denoise: bool = True,
+    ) -> list:
+        """Compare two models, for example an original and its optimised copy: renders each view of the first model, saves that
+        exact camera and renders the second model from it, then compares each pair of pictures (changed pixels, and what a person
+        would notice after a slight blur, which ignores render noise) and the models' numbers (triangles, parts, materials,
+        texture memory, file size). Returns one picture: a row per view with the first model, the second and the difference in
+        red. Read-only; writes only into the output folder."""
+        p = _params(dict(locals()))
+        a = core.check_readable(cfg, before)
+        b = core.check_readable(cfg, after)
+        vs = p.pop("views", None) or ["front", "iso"]
+        if not isinstance(vs, (list, tuple)) or not 1 <= len(vs) <= 4:
+            raise ToolError("views must be a list of 1 to 4 views")
+        vs = [core._choice("views", v, core.VIEWS) for v in vs]
+        if len(set(vs)) != len(vs):
+            raise ToolError("views must not repeat a view")
+        for k in ("before", "after"):
+            p.pop(k, None)
+        p["kind"] = "screenshot"
+        for v in vs:                                                    # refuse bad values before any folder is made
+            core.render_args(cfg, a, cfg.out or a, dict(p, view=v))
+        out_dir = core.new_out_dir(cfg, "compare_" + a.stem)
+        try:
+            return _compare_models_into(a, b, out_dir, vs, p)
+        except BaseException:
+            core.drop_if_empty(cfg, out_dir)
+            raise
+
+    def _model_numbers(model) -> dict:
+        res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("textures",))), cfg.timeout)
+        f = ((core.parse_info(res) or {}).get("files") or [{}])[0]
+        info, tex = f.get("info") or {}, f.get("textures") or {}
+        return {"triangles": info.get("tris"), "parts": info.get("parts"), "materials": info.get("mats"),
+                "textures": tex.get("unique_images"), "texture_memory_mb": None if tex.get("vram_bytes") is None
+                else round(tex["vram_bytes"] / 1048576, 1), "file_mb": round(model.stat().st_size / 1048576, 1)}
+
+    def _compare_models_into(a, b, out_dir, vs, p):
+        t0 = time.time()
+        rows, per_view, failed = [], {}, {}
+        for v in vs:
+            if time.time() - t0 > cfg.timeout:
+                failed[v] = "skipped: the time limit for one call was reached"
+                continue
+            cam = out_dir / f"camera_{v}.json"
+            pics = []
+            for model, side, extra in ((a, "before", ["--save-camera", str(cam)]), (b, "after", ["--camera", str(cam)])):
+                sub = out_dir / f"{v}_{side}"
+                sub.mkdir()
+                q = dict(p, view=v)
+                if side == "after":                                     # the saved camera replaces view, focus and framing
+                    q = {k: x for k, x in q.items() if k not in ("view", "focus", "frame", "zoom", "azimuth", "elevation")}
+                    q.setdefault("width", p.get("width") or 1024)
+                    q.setdefault("height", p.get("height") or 768)
+                res = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, sub, q) + extra), cfg.timeout)
+                got = [f for f in core.files_in(sub) if f.lower().endswith(".png")]
+                if res.code != 0 or not got:
+                    failed[v] = f"{side}: " + (core.summarise(res, sub).get("message") or "no picture was made")
+                    break
+                pics.append(got[0])
+            if len(pics) != 2:
+                continue
+            metrics, diff = insight.compare_pictures(pics[0], pics[1], 8, "resize")
+            dpng = out_dir / f"{v}_difference.png"
+            diff.save(dpng, "PNG")
+            per_view[v] = {k: metrics[k] for k in ("noticeable_pct", "noticeable_verdict", "changed_pct", "verdict", "rmse")
+                           if k in metrics}
+            if metrics.get("most_changed_areas"):
+                per_view[v]["most_changed_areas"] = metrics["most_changed_areas"]
+            rows += [(f"{v}: {a.name}", pics[0]), (f"{v}: {b.name}", pics[1]), (f"{v}: difference", str(dpng))]
+        s = {"ok": bool(rows), "seconds": round(time.time() - t0, 1), "output_dir": str(out_dir),
+             "before": str(a), "after": str(b), "views": per_view}
+        if failed:
+            s["failed"] = failed
+        na, nb = _model_numbers(a), _model_numbers(b)
+        s["numbers"] = {"before": na, "after": nb}
+        if na.get("triangles") and nb.get("triangles"):
+            s["numbers"]["triangles_kept_pct"] = round(nb["triangles"] / na["triangles"] * 100.0, 2)
+        if not rows:
+            s["message"] = "no view could be rendered for both models"
+            return _reply(s, [])
+        sheet = out_dir / "comparison.png"
+        s["sheet"] = insight.contact_grid(rows, str(sheet), 3)
+        s["files"] = [str(sheet)]
+        s["note"] = ("noticeable_pct is what a person would see (after a slight blur); changed_pct counts every pixel that moved, "
+                     "including noise. The same camera was used for both models in each view (camera_<view>.json, also usable "
+                     "with gleek_render's camera after copying it into the cameras folder).")
+        return _reply(s, [str(sheet)])
+
+    @app.tool()
+    @_safe
     def gleek_issues(path: AbsPath, limit: int = 12) -> dict:
         """The short version of gleek_inspect: audits a model (textures, mesh integrity, UVs, measurements) and returns a ranked list
         of what is wrong, each with how many triangles are affected, why it matters and what to do. Ranking is a rule of thumb:
