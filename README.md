@@ -1,6 +1,6 @@
 # Gleek3Deek
 
-![Gleek3Deek](images/Diner_title.png)
+![Gleek3Deek](images/Diner_Final_lit2.png)
 
 **A fast, minimalist 3D asset manager, viewer and auditor.** Browse a folder of models as a thumbnail gallery, open any of them in an interactive 3D viewer, and find out what's wrong with it, all in a small native app. No Electron, no web view: just Python, Qt and VTK.
 
