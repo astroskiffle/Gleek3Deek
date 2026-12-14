@@ -188,15 +188,26 @@ def test_drop_missing_in_scope_leaves_entries_outside_the_scanned_roots_alone(tm
     assert set(idx.entries) == {"stays_a", "outside_c"}
 
 
-def test_filtered_stream_drops_the_hf_hub_notice_but_passes_everything_else(capsys):
-    real = sys.stdout
+def test_hf_hub_quiet_drops_a_notice_written_straight_to_the_fd(tmp_path):
+    # Redirecting the whole process's output to files confirmed the real notice is a plain write to the OS file
+    # descriptor that never goes through sys.stdout/sys.stderr at all (presumably from a compiled extension's own
+    # C/Rust-level stdio handle) - a sys.stdout swap cannot see that, only a redirect of the fd itself can. So the
+    # regression to guard here is a raw os.write(1, ...), not a print().
+    import os as _os
+
+    out_path = tmp_path / "out.txt"
+    saved_out = _os.dup(1)
+    fd = _os.open(str(out_path), _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC)
+    _os.dup2(fd, 1)
+    _os.close(fd)
     try:
-        sys.stdout = vi._FilteredStream(real)
-        print("Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN...")
-        print("+0.3200  D:\\Models\\Cars\\CarConcept.glb")
+        with vi._hf_hub_quiet():
+            _os.write(1, b"Warning: You are sending unauthenticated requests to the HF Hub. Set a HF_TOKEN...\n")
+            _os.write(1, b"+0.3200  D:\\Models\\Cars\\CarConcept.glb\n")
     finally:
-        sys.stdout = real
-    out = capsys.readouterr().out
+        _os.dup2(saved_out, 1)
+        _os.close(saved_out)
+    out = out_path.read_text()
     assert "unauthenticated" not in out
     assert "CarConcept.glb" in out
 

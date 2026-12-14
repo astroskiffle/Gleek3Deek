@@ -64,36 +64,73 @@ class EmbedderUnavailable(RuntimeError):
     """Raised instead of ImportError so callers can give one plain message regardless of which package is missing."""
 
 
-# One specific notice ("You are sending unauthenticated requests to the HF Hub...") kept surviving two targeted
-# fixes (HF_HUB_OFFLINE, then HF_HUB_VERBOSITY) aimed at where it was expected to come from; a search of the
-# installed huggingface_hub, hf_xet, open_clip and timm packages' own source did not turn up the literal text
-# either, so whatever actually prints it was not identified. Rather than guess a third mechanism, drop it at the one
-# place guaranteed to see it regardless of how it gets there: the output stream itself, only for the duration of
-# loading the model (not installed globally/permanently, so it cannot interfere with anything else, such as an MCP
-# server talking JSON-RPC over stdio).
+# One specific notice ("You are sending unauthenticated requests to the HF Hub...") kept surviving three targeted
+# fixes: HF_HUB_OFFLINE, then HF_HUB_VERBOSITY, then wrapping sys.stdout/sys.stderr (both the model-loading call and,
+# once that alone turned out not to be enough, every embed_image/embed_text call too). A search of the installed
+# huggingface_hub, hf_xet, open_clip and timm packages' own source (including hf_xet's compiled .pyd, byte-searched
+# directly, not just grepped as text) never turned up the literal notice text either. Confirmed by redirecting the
+# whole process's stdout/stderr to files (`... 1>out.txt 2>err.txt`): the notice vanished from the console and
+# showed up in one of the files - so it IS a plain write to the real OS file descriptor, just not through Python's
+# sys.stdout/sys.stderr objects, which a Python-level wrap can't see - almost certainly a compiled extension (open
+# question which one) using its own C/Rust-level stdio handle that happens to share the same underlying fd 1/2 but
+# bypasses Python's io layer entirely. The only thing guaranteed to see a write like that is the file descriptor
+# itself, so redirect fd 1 and 2 through a pipe for this window, with a background thread copying every other line
+# straight through to the real descriptors - this still works from inside the MCP server (whose JSON-RPC runs over
+# stdio) as well as the CLI, since nothing else written during the window is lost, only the one matching line.
 _SILENCED_SUBSTRINGS = ("sending unauthenticated requests", "unauthenticated requests to the HF Hub")
 
 
-class _FilteredStream:
-    def __init__(self, stream):
-        self._stream = stream
-
-    def write(self, s):
-        if not any(marker in s for marker in _SILENCED_SUBSTRINGS):
-            self._stream.write(s)
-
-    def __getattr__(self, name):
-        return getattr(self._stream, name)
+def _pump_filtered(read_fd: int, real_fd: int) -> None:
+    buf = b""
+    try:
+        while True:
+            try:
+                chunk = os.read(read_fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                text = line.decode("utf-8", "replace")
+                if not any(marker in text for marker in _SILENCED_SUBSTRINGS):
+                    os.write(real_fd, line + b"\n")
+    finally:
+        if buf and not any(marker in buf.decode("utf-8", "replace") for marker in _SILENCED_SUBSTRINGS):
+            os.write(real_fd, buf)
+        os.close(read_fd)
 
 
 @contextlib.contextmanager
 def _hf_hub_quiet():
-    prev_out, prev_err = sys.stdout, sys.stderr
-    sys.stdout, sys.stderr = _FilteredStream(sys.stdout), _FilteredStream(sys.stderr)
+    import threading
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved_out = os.dup(1)
+    saved_err = os.dup(2)
+    out_r, out_w = os.pipe()
+    err_r, err_w = os.pipe()
+    t_out = threading.Thread(target=_pump_filtered, args=(out_r, saved_out), daemon=True)
+    t_err = threading.Thread(target=_pump_filtered, args=(err_r, saved_err), daemon=True)
+    t_out.start()
+    t_err.start()
     try:
+        os.dup2(out_w, 1)
+        os.dup2(err_w, 2)
         yield
     finally:
-        sys.stdout, sys.stderr = prev_out, prev_err
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.dup2(saved_out, 1)                  # fd 1/2 point at the real output again...
+        os.dup2(saved_err, 2)
+        os.close(out_w)                        # ...so the pipes can be torn down: this is what makes each pump
+        os.close(err_w)                        # thread see EOF and exit, after flushing anything still buffered
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
+        os.close(saved_out)                    # only close our duplicate of the real fds once the pump threads,
+        os.close(saved_err)                    # which write to them, have actually finished using them
 
 
 class Embedder:
