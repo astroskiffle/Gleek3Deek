@@ -38,6 +38,19 @@ def test_available_is_false_without_the_optional_packages():
     assert vi.available() is False
 
 
+def test_diagnose_names_the_real_import_error():
+    # In the test environment torch itself is missing, so diagnose() should name that import, not open_clip's.
+    detail = vi.diagnose()
+    assert "import torch failed" in detail
+
+
+def test_diagnose_is_empty_when_everything_imports(monkeypatch):
+    import types
+    monkeypatch.setitem(__import__("sys").modules, "torch", types.ModuleType("torch"))
+    monkeypatch.setitem(__import__("sys").modules, "open_clip", types.ModuleType("open_clip"))
+    assert vi.diagnose() == ""
+
+
 def test_index_save_and_load_roundtrip(tmp_path):
     p = str(tmp_path / "lib.json.visual-index.json")
     idx = vi.VisualIndex(p)

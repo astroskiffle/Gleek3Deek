@@ -53,8 +53,10 @@ def run(argv: list) -> int:
     args = ap.parse_args(argv)
 
     if not vi.available():
+        detail = vi.diagnose()
         print("Visual search needs the optional 'torch' and 'open-clip-torch' packages: run install_visual_search.bat "
-              "(or install_visual_search_exe.bat for the packaged app), then try again.")
+              "(or install_visual_search_exe.bat for the packaged app), then try again."
+              + (f"\nReason: {detail}" if detail else ""))
         return 2
     library_path = _default_library(args.library)
     if not os.path.isfile(library_path):

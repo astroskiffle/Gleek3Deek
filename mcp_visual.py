@@ -27,8 +27,10 @@ BUILD_TIME_BUDGET = 240.0                           # seconds one gleek_visual_i
 
 def _check_available():
     if not vi.available():
+        detail = vi.diagnose()
         raise ToolError("visual search needs the optional 'torch' and 'open-clip-torch' packages: run "
-                         "install_visual_search.bat (or install_visual_search_exe.bat for the packaged app), then restart")
+                         "install_visual_search.bat (or install_visual_search_exe.bat for the packaged app), then restart"
+                         + (f" (reason: {detail})" if detail else ""))
 
 
 def _library_path(cfg: Config) -> str:

@@ -131,6 +131,14 @@ def _safe(fn):
     return wrapper
 
 
+def _visual_search_state() -> str:
+    if visual_index.available():
+        return "ready"
+    detail = visual_index.diagnose()
+    base = "needs install_visual_search.bat (torch, open-clip-torch)"
+    return f"{base} [{detail}]" if detail else base
+
+
 def build_server(cfg: core.Config):
     _need_sdk()
     app = _Server("gleek3deek", instructions=INSTRUCTIONS)
@@ -145,7 +153,7 @@ def build_server(cfg: core.Config):
                  f"library {lib or 'none found'}" + (" (set with --library)" if cfg.library else " (the default place)") +
                  f"; adding notes {'on' if cfg.allow_notes else 'off'}; library changes {'on' if cfg.allow_library_write else 'off'}; tidying empty output folders {'on' if cfg.allow_tidy_out else 'off'}; visual indexing {'on' if cfg.allow_visual_index else 'off'}; started by {cfg.python} {cfg.main}"
                  f"; saved cameras: {', '.join(core.saved_cameras(cfg)) or 'none'}"
-                 f"; visual search: {'ready' if visual_index.available() else 'needs install_visual_search.bat (torch, open-clip-torch)'}")
+                 f"; visual search: {_visual_search_state()}")
         return (r.stdout.strip() or "unknown version") + "\n\n" + where + "\n\n" + f.stdout.strip()
 
     @app.tool()

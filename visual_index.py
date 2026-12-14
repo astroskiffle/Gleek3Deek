@@ -35,8 +35,22 @@ def available() -> bool:
         import torch  # noqa: F401
         import open_clip  # noqa: F401
         return True
-    except ImportError:
+    except Exception:
         return False
+
+
+def diagnose() -> str:
+    """Why visual search is unavailable: the real error importing torch or open_clip (a DLL-load failure looks
+    different from a plain missing package), instead of available()'s plain yes/no. Empty when both import fine."""
+    try:
+        import torch  # noqa: F401
+    except Exception as e:
+        return f"import torch failed: {type(e).__name__}: {e}"
+    try:
+        import open_clip  # noqa: F401
+    except Exception as e:
+        return f"import open_clip failed: {type(e).__name__}: {e}"
+    return ""
 
 
 def visual_index_path(library_path: str) -> str:
