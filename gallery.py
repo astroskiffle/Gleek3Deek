@@ -1055,7 +1055,10 @@ class Gallery(QListWidget):
             return
         self._visual_results = [path for path, _score in hits]
         self._rebuild()
-        msg = f"{len(hits)} visual match{'es' if len(hits) != 1 else ''}"
+        if hits:
+            msg = f"{len(hits)} visual match{'es' if len(hits) != 1 else ''}"
+        else:
+            msg = "No close visual matches"
         if not_indexed:
             msg += f"  ({not_indexed} not indexed yet)"
         self.notice.emit(msg)

@@ -58,3 +58,30 @@ def test_candidate_ids_covers_real_models_only():
 
 def test_candidate_ids_on_an_empty_folder():
     assert gv.candidate_ids([], _fp) == set()
+
+
+def test_filter_relevant_drops_everything_when_even_the_best_score_is_weak():
+    hits = [("a", 0.12, "/a.glb"), ("b", 0.10, "/b.glb")]           # best (0.12) is below the default floor (0.15)
+    assert gv.filter_relevant(hits) == []
+
+
+def test_filter_relevant_keeps_only_scores_close_to_the_best():
+    hits = [("a", 0.30, "/a.glb"), ("b", 0.24, "/b.glb"), ("c", 0.15, "/c.glb"), ("d", 0.05, "/d.glb")]
+    # default margin is 0.10: 0.30 and 0.24 stay (within 0.10 of 0.30); 0.15 and 0.05 are too far behind
+    assert gv.filter_relevant(hits) == [("a", 0.30, "/a.glb"), ("b", 0.24, "/b.glb")]
+
+
+def test_filter_relevant_keeps_everything_when_scores_are_a_tight_cluster():
+    hits = [("a", 0.30, "/a.glb"), ("b", 0.29, "/b.glb"), ("c", 0.28, "/c.glb")]
+    assert gv.filter_relevant(hits) == hits
+
+
+def test_filter_relevant_on_no_hits():
+    assert gv.filter_relevant([]) == []
+
+
+def test_filter_relevant_respects_custom_margin_and_floor():
+    hits = [("a", 0.50, "/a.glb"), ("b", 0.20, "/b.glb")]
+    assert gv.filter_relevant(hits, margin=0.40, floor=0.10) == hits     # wide margin: both survive
+    assert gv.filter_relevant(hits, margin=0.05, floor=0.10) == [("a", 0.50, "/a.glb")]   # tight margin: only best
+    assert gv.filter_relevant(hits, margin=0.40, floor=0.60) == []       # floor above even the best score

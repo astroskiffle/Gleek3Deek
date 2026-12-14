@@ -10,7 +10,6 @@ run(), on its own thread, the first time it is actually needed - same lazy-impor
 itself, so importing this module (which gallery.py always does) costs nothing when visual search is not in use."""
 from __future__ import annotations
 
-import os
 import re
 
 from PySide6.QtCore import QThread, Signal
@@ -29,6 +28,29 @@ def parse_like_query(text: str) -> str | None:
         return None
     phrase = m.group(1).strip()
     return phrase or None
+
+
+# A "like:" search with nothing good to find should say so, not hand back the whole folder just reordered: without
+# a cutoff, VisualIndex.search() always returns its full candidate set (ranked, but never trimmed), so a folder with
+# nothing resembling the phrase looks exactly like a no-op. RELEVANCE_MARGIN drops anything more than this far (in
+# cosine score, both vectors unit-length so the range is roughly -1..1) behind the best match; RELEVANCE_FLOOR drops
+# everything when even the best match is unconvincing. Both are a starting estimate for the open-clip ViT-B-32 model
+# Gleek3Deek ships with - not a calibrated figure - and may need adjusting once real use shows how its scores spread
+# on real assets.
+RELEVANCE_MARGIN = 0.10
+RELEVANCE_FLOOR = 0.15
+
+
+def filter_relevant(hits: list, margin: float = RELEVANCE_MARGIN, floor: float = RELEVANCE_FLOOR) -> list:
+    """Keeps only the hits - (content_id, score, path) tuples, as VisualIndex.search() returns them, already sorted
+    best-first - genuinely close to the best match. Returns [] if `hits` is empty or even the best score is below
+    `floor`; otherwise keeps every hit whose score is within `margin` of the best one."""
+    if not hits:
+        return []
+    best = hits[0][1]
+    if best < floor:
+        return []
+    return [h for h in hits if h[1] >= best - margin]
 
 
 class _Cancelled(Exception):
@@ -66,6 +88,7 @@ class VisualSearchWorker(QThread):
             self.failed.emit(f"Visual search failed: {e}")
             return
         hits = self._index.search(vec, top=max(1, len(self._candidate_ids)), candidate_ids=self._candidate_ids)
+        hits = filter_relevant(hits)
         indexed_ids = {cid for cid in self._candidate_ids if cid in self._index.entries}
         not_indexed = len(self._candidate_ids) - len(indexed_ids)
         self.done.emit([(path, score) for _cid, score, path in hits], not_indexed)
