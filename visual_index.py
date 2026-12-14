@@ -194,17 +194,12 @@ class VisualIndex:
             del self.entries[k]
         return len(gone)
 
-    def search(self, query_vector: np.ndarray, top: int = 20, min_score: float | None = None,
-               candidate_ids=None) -> list:
+    def search(self, query_vector: np.ndarray, top: int = 20, min_score: float | None = None) -> list:
         """The `top` entries closest to `query_vector` by cosine similarity, as (content_id, score, path), best
-        first. candidate_ids, if given, restricts the search to those content ids (e.g. the models currently shown
-        in one gallery folder) - entries outside it are never scored or returned, same as if they were not in the
-        index at all."""
+        first."""
         if not self.entries:
             return []
-        ids = [i for i in self.entries] if candidate_ids is None else [i for i in candidate_ids if i in self.entries]
-        if not ids:
-            return []
+        ids = list(self.entries)
         mat = np.asarray([self.entries[i]["vector"] for i in ids], dtype=np.float32)
         scores = mat @ np.asarray(query_vector, dtype=np.float32)
         order = np.argsort(-scores)

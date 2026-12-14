@@ -104,9 +104,7 @@ from main_folders import FolderActionsMixin
 from main_library import LibraryMixin
 from main_nav import NavigationMixin
 from main_viewer import ViewerOpsMixin
-from main_visual import VisualSearchMixin
 from settings_util import setting_bool
-import visual_index as vi
 
 
 # (without PySide6, as on the test servers, QMainWindow is a stand-in that cannot be a base class)
@@ -114,7 +112,7 @@ _QtMain = QMainWindow if isinstance(QMainWindow, type) else object
 
 
 class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, LibraryMixin, NavigationMixin, ViewerOpsMixin,
-                  VisualSearchMixin, _QtMain):
+                  _QtMain):
     def __init__(self, start: str | None):
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -225,12 +223,10 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.address.returnPressed.connect(self._address_entered)
         self.address.textEdited.connect(lambda _t: self._address_error(False))
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search…  tag:rock  rating:>=4  color:red  like:red sports car")
+        self.search.setPlaceholderText("Search…  tag:rock  rating:>=4  color:red")
         self.search.setToolTip("Words match the file name or its tags.\n"
                                "tag:name   -tag:name   color:red   rating:4   rating:>=3\n"
-                               "Use quotes for several words: tag:\"hard surface\"\n"
-                               "like:phrase searches by what a model looks like, among the indexed models shown "
-                               "here (“Index for visual search” button).")
+                               "Use quotes for several words: tag:\"hard surface\"")
         self.search.setClearButtonEnabled(True)
         self.search.setMaximumWidth(480)
         self.library_btn = QToolButton()
@@ -316,22 +312,9 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
                                     "thumbnails.\nClick a heading to sort; drag its edge to resize a column.  (F7)")
         self.details_btn.setChecked(self.settings.value("view_details", False, type=bool))
         self.details_btn.toggled.connect(self._details_toggled)
-        self.visual_index_btn = QToolButton()
-        self.visual_index_btn.setObjectName("toggleBtn")
-        self.visual_index_btn.setText("Index for visual search")
-        self.visual_index_btn.setToolTip("Add the models shown here to the visual-search index, using their "
-                                         "thumbnails (models not yet thumbnailed are skipped - scroll through "
-                                         "them first).\nOnce indexed, search with like:phrase in the box above.")
-        self.visual_index_btn.clicked.connect(self._index_for_visual_search)
-        if not vi.available():
-            self.visual_index_btn.setToolTip("Needs the optional visual-search packages first "
-                                             "(install_visual_search.bat, or install_visual_search_exe.bat for "
-                                             "the packaged app).")
-            self.visual_index_btn.setEnabled(False)
         row2.addWidget(self.sub_btn)
         row2.addWidget(self.related_btn)
         row2.addWidget(self.details_btn)
-        row2.addWidget(self.visual_index_btn)
         row1.insertWidget(row1.indexOf(self.dual_btn) + 1, self.preview_btn)
         row2.addStretch(1)
         row2.addWidget(self.count_label)

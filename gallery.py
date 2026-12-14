@@ -28,10 +28,8 @@ from vtkmodules.vtkRenderingCore import (
 import fileops
 import filetypes
 import gallery_details
-import gallery_visual
-import visual_index as vi
 from turn import IDENTITY, TurnStore, apply_to_actors, encode as turn_encode
-from library import COLORS, RATING_MAX, fingerprint, matches, meta_matches, parse_query, query_uses_metadata
+from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, USD, VRML, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
                      cutout_attach, human_size, load_scene)
 from thumb_env import ThumbEnv, look_signature
@@ -905,20 +903,6 @@ class Gallery(QListWidget):
         self._thumbs: dict[str, QPixmap] = {}
         self._items: dict[str, QListWidgetItem] = {}
         self._order: list[str] = []
-        # Visual search ("like:" in the search box): self._visual_results, when not None, is the ranked list of
-        # paths from the last completed search - _rebuild() shows exactly those, in that order, instead of running
-        # the ordinary word/tag/colour/rating filter. One Embedder is shared for the gallery's whole session (held
-        # in self._embedder_holder, a plain dict so gallery_visual's worker classes can share it without importing
-        # anything from here) since constructing it loads the CLIP model, a few seconds, and should happen once.
-        self._visual_results: list[str] | None = None
-        self._visual_debounce = QTimer(self)
-        self._visual_debounce.setSingleShot(True)
-        self._visual_debounce.setInterval(500)             # wait for typing to settle before spending CPU on it
-        self._visual_debounce.timeout.connect(self._run_visual_search)
-        self._visual_worker = None
-        self._visual_pending_phrase: str | None = None
-        self._embedder_holder: dict = {}
-        self._index_worker = None
 
     # ----- view options
     def set_card_size(self, px: int):
@@ -996,127 +980,7 @@ class Gallery(QListWidget):
 
     def set_filter(self, text: str):
         self._filter = text
-        phrase = gallery_visual.parse_like_query(text)
-        if phrase is None:
-            self._visual_debounce.stop()
-            self._visual_pending_phrase = None       # a worker already running finishes harmlessly: see its done/
-            if self._visual_results is not None:      # failed handlers, which both check the box still says "like:"
-                self._visual_results = None
-            self._rebuild()
-            return
-        # A "like:" query does not rebuild straight away: it needs a CLIP model and an index search, both too slow
-        # to run on every keystroke. Wait for typing to settle (debounced below) rather than searching on each one;
-        # the view keeps showing whatever it showed before until a search actually completes.
-        self._visual_debounce.start()
-
-    def _run_visual_search(self):
-        phrase = gallery_visual.parse_like_query(self._filter)
-        if phrase is None or self.virtual or not self.library:
-            return
-        if self._visual_worker is not None:
-            # A search is already running (a QThread must never be dropped while isRunning(), so it is never
-            # replaced here): remember the latest phrase and let the running one's finished handler start it once
-            # the thread has actually stopped, rather than overlapping two searches against the same shared Embedder.
-            self._visual_pending_phrase = phrase
-            return
-        self._visual_pending_phrase = None
-        if not vi.available():
-            self.notice.emit("Visual search needs the optional packages installed first "
-                             "(install_visual_search.bat, or install_visual_search_exe.bat for the packaged app).")
-            return
-        index = vi.VisualIndex.load(vi.visual_index_path(self.library.path))
-        if not len(index):
-            self.notice.emit("Nothing is indexed for visual search yet in this library. "
-                             "Use “Index for visual search” first.")
-            return
-        ids = gallery_visual.candidate_ids(self._entries, fingerprint)
-        if not ids:
-            self.notice.emit("No models here to search visually.")
-            return
-        self.notice.emit(f"Searching visually for “{phrase}”…")
-        worker = gallery_visual.VisualSearchWorker(self._embedder_holder, index, phrase, ids)
-        worker.done.connect(self._visual_search_done)
-        worker.failed.connect(self._visual_search_failed)
-        worker.finished.connect(self._visual_search_finished)
-        self._visual_worker = worker
-        worker.start()
-
-    def _visual_search_finished(self):
-        worker, self._visual_worker = self._visual_worker, None
-        if worker is not None:
-            worker.deleteLater()
-        if self._visual_pending_phrase is not None:
-            self._run_visual_search()      # another "like:" settled while this one ran: catch up to it now
-
-    def _visual_search_done(self, hits: list, not_indexed: int):
-        # The search may have finished after the text changed again (a fast typist, or switching back to an
-        # ordinary search while it was still running) - only apply it if "like:" is still what's in the box.
-        if gallery_visual.parse_like_query(self._filter) is None:
-            return
-        self._visual_results = [path for path, _score in hits]
         self._rebuild()
-        if hits:
-            msg = f"{len(hits)} visual match{'es' if len(hits) != 1 else ''}"
-        else:
-            msg = "No close visual matches"
-        if not_indexed:
-            msg += f"  ({not_indexed} not indexed yet)"
-        self.notice.emit(msg)
-
-    def _visual_search_failed(self, message: str):
-        self.notice.emit(message)
-
-    # ----- visual search: building the index from what's already on screen
-    def start_visual_index_build(self):
-        """Starts a background job that adds every model currently shown (this folder, or the whole sub-tree if
-        "Sub-folders" is on) to the visual-search index, using thumbnails the gallery already rendered - nothing is
-        rendered fresh here. Returns (worker, message): worker is None, and message explains why, when there is
-        nothing to do right now; otherwise the caller (the main window) owns showing progress - connect worker's
-        progress/done/failed/cancelled signals and call worker.start()."""
-        if self.virtual or not self.library:
-            return None, "Open a folder first."
-        if not vi.available():
-            return None, ("Visual search needs the optional packages installed first "
-                          "(install_visual_search.bat, or install_visual_search_exe.bat for the packaged app).")
-        if self._index_worker is not None:
-            return None, "Already indexing - wait for it to finish."
-        models, skipped = gallery_visual.gather_indexable(self._entries, self._thumbs, fingerprint)
-        if not models:
-            return None, ("Nothing here has a thumbnail yet to index - scroll through it first." if skipped
-                          else "No models here to index.")
-        index = vi.VisualIndex.load(vi.visual_index_path(self.library.path))
-        thumb_files, tmp_dir = self._save_thumb_files(models)
-        worker = gallery_visual.VisualIndexWorker(self._embedder_holder, index, models, thumb_files)
-        worker.finished.connect(lambda: self._visual_index_build_finished(tmp_dir))
-        self._index_worker = worker
-        msg = f"Indexing {len(models)} model{'s' if len(models) != 1 else ''}"
-        if skipped:
-            msg += f" ({skipped} skipped - no thumbnail yet)"
-        return worker, msg
-
-    def _save_thumb_files(self, models: list):
-        """The QPixmap thumbnail of every (path, content_id) in `models` saved to its own temp PNG file - QPixmap
-        can only be touched on this (the GUI) thread, which is why this happens before the background worker
-        starts rather than inside it. Returns (path -> temp file, the temp directory to clean up once it's done)."""
-        tmp_dir = tempfile.mkdtemp(prefix="gleek3deek_visual_")
-        files = {}
-        for path, _cid in models:
-            pm = self._thumbs.get(path)
-            if pm is None:
-                continue
-            out = os.path.join(tmp_dir, f"{len(files)}.png")
-            if pm.save(out, "PNG"):
-                files[path] = out
-        return files, tmp_dir
-
-    def _visual_index_build_finished(self, tmp_dir: str):
-        worker, self._index_worker = self._index_worker, None
-        if worker is not None:
-            worker.deleteLater()
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-        if gallery_visual.parse_like_query(self._filter) is not None:
-            self._visual_debounce.start()      # the index just changed: a "like:" search still in the box should
-                                                # see the newly-added vectors rather than the ones from before
 
     def set_sort(self, idx: int):
         self._sort = max(0, min(idx, len(SORTS) - 1))
@@ -1201,9 +1065,6 @@ class Gallery(QListWidget):
         self.folder = ""
         self.virtual = title
         self._filter = ""
-        self._visual_debounce.stop()
-        self._visual_pending_phrase = None
-        self._visual_results = None            # a stale ranked list from a different folder must never carry over
         self._thumbs = {}
         entries = []
         for p in paths:
@@ -1251,9 +1112,6 @@ class Gallery(QListWidget):
         self.folder = folder
         self.virtual = ""
         self._filter = ""
-        self._visual_debounce.stop()
-        self._visual_pending_phrase = None
-        self._visual_results = None            # a stale ranked list from a different folder must never carry over
         self._thumbs = {}
         self._img_asked = set()
         entries = self._scan(folder)
@@ -1302,28 +1160,19 @@ class Gallery(QListWidget):
             cur = self._current_file()
             scroll = self.verticalScrollBar().value()
         shown = []
-        if self._visual_results is not None:
-            # A visual ("like:") search: `shown` is exactly its ranked results (already just the real models, never
-            # a directory), in that order - not re-sorted by the sort box below, since the rank order is the point.
-            by_path = {e["path"]: e for e in self._entries if not e["dir"]}
-            shown = [by_path[p] for p in self._visual_results if p in by_path]
-        else:
-            q = parse_query(self._filter)
-            meta_q = query_uses_metadata(q)
-            for e in self._entries:
-                if not (q["words"] or meta_q):
+        q = parse_query(self._filter)
+        meta_q = query_uses_metadata(q)
+        for e in self._entries:
+            if not (q["words"] or meta_q):
+                shown.append(e)
+            elif e["dir"]:
+                if not meta_q and matches(q, e["name"], None):
                     shown.append(e)
-                elif e["dir"]:
-                    if not meta_q and matches(q, e["name"], None):
-                        shown.append(e)
-                elif matches(q, e["name"], self._meta(e["path"])):
-                    shown.append(e)
+            elif matches(q, e["name"], self._meta(e["path"])):
+                shown.append(e)
         _label, key, rev = SORTS[self._sort]
         dirs = sorted((e for e in shown if e["dir"]), key=lambda e: e["name"].lower())
-        if self._visual_results is not None:
-            files = [e for e in shown if not e["dir"]]
-        else:
-            files = sorted((e for e in shown if not e["dir"]), key=key, reverse=rev)
+        files = sorted((e for e in shown if not e["dir"]), key=key, reverse=rev)
         colors = {k: c for k, _l, c in COLORS}
         self.setUpdatesEnabled(False)
         self.clear()
