@@ -1,2 +1,3 @@
 pytest>=7
 numpy>=1.23
+Pillow          # test_asset_checks.py builds real JPEGs/PNGs to test the glTF/GLB lint checks against
