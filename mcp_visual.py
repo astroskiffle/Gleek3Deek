@@ -68,7 +68,19 @@ def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "all
     lib = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
     pending = [(p, cid) for p, cid in all_models if cid not in lib.entries][:limit]
     if not pending:
-        dropped = lib.drop_missing(cid for _p, cid in all_models)
+        # Only prune entries that are truly gone from disk, and only ever against every allowed model, never against
+        # `all_models` above: that list is scoped to `folder`/`scope`, so when narrower than every allowed root, every
+        # entry outside that scope would look "missing" here and get deleted, wiping out the rest of the index.
+        dropped = 0
+        if folder is None and scope == "allowed":
+            full_models = all_models
+            full_incomplete = incomplete
+        else:
+            full_roots = assets.scope_roots(cfg, None, "allowed", view)
+            full_files, full_incomplete = assets.scan(full_roots, True, assets._is_model, time.time() + assets.TIME_BUDGET)
+            full_models = [(p, lib_mod.fingerprint(p)) for p, _s, _m in full_files]
+        if not full_incomplete:
+            dropped = lib.drop_missing(cid for _p, cid in full_models)
         if dropped:
             lib.save()
         return {"ok": True, "candidates": len(all_models), "pending_before": 0, "embedded": 0, "failed": 0,

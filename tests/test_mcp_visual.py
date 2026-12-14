@@ -125,3 +125,28 @@ def test_search_is_scoped_to_the_allowed_folder(world, monkeypatch, tmp_path):
     paths = [m["path"] for m in result["models"]]
     assert str(rock) in paths
     assert not any("elsewhere" in p for p in paths)
+
+
+def test_a_folder_scoped_build_does_not_drop_entries_from_other_folders(world, monkeypatch):
+    """Regression: calling visual_index_build(folder=X) where X's own models are already fully indexed used to run
+    drop_missing() against X's (narrow) candidate list, so every entry indexed from outside X looked "missing" and
+    got deleted — wiping out the rest of the index on an otherwise ordinary, already-complete scoped call."""
+    cfg, root, rock, bike, libp = world
+    monkeypatch.setattr(vi, "available", lambda: True)
+    monkeypatch.setattr(vi, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(V, "_render_thumb", lambda cfg, model, out_dir: str(model))
+
+    sub = put(root / "subfolder" / "widget.glb", b"w" * 1000)
+    stats = V.visual_index_build(cfg, limit=10)                 # indexes rock, bike and subfolder/widget.glb
+    assert stats["embedded"] == 3
+    assert stats["total_in_index"] == 3
+
+    # a second call scoped to the (already fully-indexed) subfolder alone must not touch the other two entries
+    scoped = V.visual_index_build(cfg, folder=str(root / "subfolder"), limit=10)
+    assert scoped["message"] == "every model already has an up to date entry"
+    assert scoped["total_in_index"] == 3
+    assert scoped.get("dropped_stale", 0) == 0
+
+    result = V.visual_search(cfg, os.path.splitext(os.path.basename(str(rock)))[0])
+    paths = [m["path"] for m in result["models"]]
+    assert str(rock) in paths and str(bike) in paths and str(sub) in paths
