@@ -17,8 +17,10 @@ constructed, so importing it (from the MCP server or the command line) costs not
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sys
 import time
 
 import numpy as np
@@ -62,6 +64,38 @@ class EmbedderUnavailable(RuntimeError):
     """Raised instead of ImportError so callers can give one plain message regardless of which package is missing."""
 
 
+# One specific notice ("You are sending unauthenticated requests to the HF Hub...") kept surviving two targeted
+# fixes (HF_HUB_OFFLINE, then HF_HUB_VERBOSITY) aimed at where it was expected to come from; a search of the
+# installed huggingface_hub, hf_xet, open_clip and timm packages' own source did not turn up the literal text
+# either, so whatever actually prints it was not identified. Rather than guess a third mechanism, drop it at the one
+# place guaranteed to see it regardless of how it gets there: the output stream itself, only for the duration of
+# loading the model (not installed globally/permanently, so it cannot interfere with anything else, such as an MCP
+# server talking JSON-RPC over stdio).
+_SILENCED_SUBSTRINGS = ("sending unauthenticated requests", "unauthenticated requests to the HF Hub")
+
+
+class _FilteredStream:
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, s):
+        if not any(marker in s for marker in _SILENCED_SUBSTRINGS):
+            self._stream.write(s)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+@contextlib.contextmanager
+def _hf_hub_quiet():
+    prev_out, prev_err = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = _FilteredStream(sys.stdout), _FilteredStream(sys.stderr)
+    try:
+        yield
+    finally:
+        sys.stdout, sys.stderr = prev_out, prev_err
+
+
 class Embedder:
     """Loads the CLIP model once (a few seconds, mostly spent reading the weights from disk) and keeps it in memory for
     every embed_image / embed_text call after that. Raises EmbedderUnavailable if the optional packages are missing."""
@@ -85,18 +119,19 @@ class Embedder:
         # cache is warm - and only fall back to a real (one-time) network fetch if nothing is cached yet.
         prev = os.environ.get("HF_HUB_OFFLINE")
         os.environ["HF_HUB_OFFLINE"] = "1"
-        try:
-            model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
-        except Exception:
-            if prev is None:
-                os.environ.pop("HF_HUB_OFFLINE", None)
-            else:
-                os.environ["HF_HUB_OFFLINE"] = prev
-            model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
-        model.eval()
-        self._model = model
-        self._preprocess = preprocess
-        self._tokenizer = open_clip.get_tokenizer(CLIP_MODEL)
+        with _hf_hub_quiet():
+            try:
+                model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
+            except Exception:
+                if prev is None:
+                    os.environ.pop("HF_HUB_OFFLINE", None)
+                else:
+                    os.environ["HF_HUB_OFFLINE"] = prev
+                model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
+            model.eval()
+            self._model = model
+            self._preprocess = preprocess
+            self._tokenizer = open_clip.get_tokenizer(CLIP_MODEL)
 
     def embed_image(self, path: str) -> np.ndarray:
         """A unit-length vector for the picture at `path` (any format Pillow reads)."""
@@ -160,9 +195,27 @@ class VisualIndex:
 
     def drop_missing(self, keep_ids) -> int:
         """Remove entries whose id is no longer in `keep_ids` (a model deleted or changed since it was indexed).
-        Returns how many were removed."""
+        Returns how many were removed. `keep_ids` must cover the WHOLE index's scope (every root it was ever built
+        from): a narrower, folder-scoped `keep_ids` would make every entry from outside that folder look "missing"
+        and delete it. For a scan limited to specific folders, use drop_missing_in_scope instead."""
         keep = set(keep_ids)
         gone = [k for k in self.entries if k not in keep]
+        for k in gone:
+            del self.entries[k]
+        return len(gone)
+
+    def drop_missing_in_scope(self, keep_ids, roots) -> int:
+        """Like drop_missing, but only ever considers entries whose own path falls under one of `roots` for removal:
+        safe to call after a scan limited to those folders, since an entry from outside them was never a candidate
+        the scan could have found in the first place, "missing" or not. Returns how many were removed."""
+        keep = set(keep_ids)
+        real_roots = [os.path.realpath(r) for r in roots]
+
+        def in_scope(path: str) -> bool:
+            real = os.path.realpath(path)
+            return any(real == r or real.startswith(r + os.sep) for r in real_roots)
+
+        gone = [k for k, e in self.entries.items() if k not in keep and in_scope(e.get("path", ""))]
         for k in gone:
             del self.entries[k]
         return len(gone)

@@ -93,7 +93,11 @@ def run(argv: list) -> int:
     pending = [(p, cid) for p, cid in models if cid not in index.entries]
     print(f"{len(models)} model(s) found, {len(pending)} not yet indexed." + (" (scan stopped early)" if incomplete else ""))
     if not pending:
-        dropped = index.drop_missing(cid for _p, cid in models)
+        # drop_missing_in_scope, not drop_missing: `models` only covers the folders just scanned, so a plain
+        # drop_missing(models) would treat every entry from any other folder ever indexed as "missing" and delete
+        # it (a real bug this had: running this on one already-complete folder wiped the rest of the index).
+        roots = [os.path.realpath(f) for f in args.folders]
+        dropped = 0 if incomplete else index.drop_missing_in_scope((cid for _p, cid in models), roots)
         if dropped:
             index.save()
             print(f"Removed {dropped} stale entr{'y' if dropped == 1 else 'ies'} for files no longer found.")

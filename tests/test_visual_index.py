@@ -2,6 +2,7 @@
 bookkeeping. A tiny deterministic FakeEmbedder stands in for the real CLIP model, so these tests run without torch or
 open-clip-torch installed, the same way the app itself does when those optional packages are missing."""
 import hashlib
+import sys
 
 import numpy as np
 import pytest
@@ -170,6 +171,34 @@ def test_drop_missing_removes_only_the_stale_entries(tmp_path):
     removed = idx.drop_missing(["a"])
     assert removed == 1
     assert set(idx.entries) == {"a"}
+
+
+def test_drop_missing_in_scope_leaves_entries_outside_the_scanned_roots_alone(tmp_path):
+    # Regression: an entry from outside the scanned roots must never be touched, "missing" or not - it was never a
+    # candidate the scan could have found in the first place.
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    inside = tmp_path / "scanned"
+    inside.mkdir()
+    idx.set("stays_a", _vec("a"), str(inside / "a.glb"))          # inside the scanned root, still present -> kept
+    idx.set("gone_b", _vec("b"), str(inside / "b.glb"))           # inside the scanned root, no longer found -> dropped
+    idx.set("outside_c", _vec("c"), str(tmp_path / "elsewhere" / "c.glb"))  # outside the scanned root -> untouched
+
+    removed = idx.drop_missing_in_scope(["stays_a"], [str(inside)])
+    assert removed == 1
+    assert set(idx.entries) == {"stays_a", "outside_c"}
+
+
+def test_filtered_stream_drops_the_hf_hub_notice_but_passes_everything_else(capsys):
+    real = sys.stdout
+    try:
+        sys.stdout = vi._FilteredStream(real)
+        print("Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN...")
+        print("+0.3200  D:\\Models\\Cars\\CarConcept.glb")
+    finally:
+        sys.stdout = real
+    out = capsys.readouterr().out
+    assert "unauthenticated" not in out
+    assert "CarConcept.glb" in out
 
 
 def test_build_or_update_only_embeds_pending_models(tmp_path):
