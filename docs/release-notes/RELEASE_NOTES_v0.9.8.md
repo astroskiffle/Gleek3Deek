@@ -1,6 +1,6 @@
 # Gleek3Deek v0.9.8
 
-(In progress. Entries are added here as each change is made.)
+PBR and path-traced rendering fixes, cancellable path-traced screenshots, close-ups and saved cameras for renders, delivery checks for glTF/GLB files, and a model-comparison tool.
 
 ## Fixed
 
