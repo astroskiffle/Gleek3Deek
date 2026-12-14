@@ -64,73 +64,59 @@ class EmbedderUnavailable(RuntimeError):
     """Raised instead of ImportError so callers can give one plain message regardless of which package is missing."""
 
 
-# One specific notice ("You are sending unauthenticated requests to the HF Hub...") kept surviving three targeted
-# fixes: HF_HUB_OFFLINE, then HF_HUB_VERBOSITY, then wrapping sys.stdout/sys.stderr (both the model-loading call and,
-# once that alone turned out not to be enough, every embed_image/embed_text call too). A search of the installed
-# huggingface_hub, hf_xet, open_clip and timm packages' own source (including hf_xet's compiled .pyd, byte-searched
-# directly, not just grepped as text) never turned up the literal notice text either. Confirmed by redirecting the
-# whole process's stdout/stderr to files (`... 1>out.txt 2>err.txt`): the notice vanished from the console and
-# showed up in one of the files - so it IS a plain write to the real OS file descriptor, just not through Python's
-# sys.stdout/sys.stderr objects, which a Python-level wrap can't see - almost certainly a compiled extension (open
-# question which one) using its own C/Rust-level stdio handle that happens to share the same underlying fd 1/2 but
-# bypasses Python's io layer entirely. The only thing guaranteed to see a write like that is the file descriptor
-# itself, so redirect fd 1 and 2 through a pipe for this window, with a background thread copying every other line
-# straight through to the real descriptors - this still works from inside the MCP server (whose JSON-RPC runs over
-# stdio) as well as the CLI, since nothing else written during the window is lost, only the one matching line.
+# One specific notice ("You are sending unauthenticated requests to the HF Hub...") kept surviving four targeted
+# fixes: HF_HUB_OFFLINE, then HF_HUB_VERBOSITY, then wrapping sys.stdout/sys.stderr (both around model loading alone,
+# and then around every embed_image/embed_text call too). A search of the installed huggingface_hub, hf_xet,
+# open_clip and timm packages' own source (including hf_xet's compiled .pyd, byte-searched directly, not just
+# grepped as text) never turned up the literal notice text either. Confirmed, by redirecting the whole process's
+# stdout/stderr to files (`... 1>out.txt 2>err.txt`), that it IS a plain write to the real OS stderr file descriptor
+# (it showed up in err.txt, not out.txt) - just never through Python's sys.stderr object, which is why wrapping that
+# object could never catch it: whatever prints it (still unidentified) uses its own C/Rust-level stdio handle that
+# happens to share the same underlying fd but bypasses Python's io layer entirely.
+#
+# A pipe-plus-background-thread redirect of fd 1/2 (the first attempt at reaching the fd itself) crashed outright on
+# Windows ("Incorrect function" / "lost sys.stderr" at interpreter shutdown) - anonymous pipes evidently don't behave
+# like a Windows console handle well enough for CPython's own stdio teardown to cope. Redirecting to a plain temp
+# file instead avoids pipes (and the thread/timing complexity that came with them) entirely: capture everything
+# written during the window to a real file, then once the real fd is back in place, read the file back and re-emit
+# every line except the one notice. Output is only replayed after the window closes rather than streamed live, which
+# doesn't matter here - nothing printed during an embed call needs to appear before the call returns.
 _SILENCED_SUBSTRINGS = ("sending unauthenticated requests", "unauthenticated requests to the HF Hub")
 
 
-def _pump_filtered(read_fd: int, real_fd: int) -> None:
-    buf = b""
-    try:
-        while True:
-            try:
-                chunk = os.read(read_fd, 4096)
-            except OSError:
-                break
-            if not chunk:
-                break
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                text = line.decode("utf-8", "replace")
-                if not any(marker in text for marker in _SILENCED_SUBSTRINGS):
-                    os.write(real_fd, line + b"\n")
-    finally:
-        if buf and not any(marker in buf.decode("utf-8", "replace") for marker in _SILENCED_SUBSTRINGS):
-            os.write(real_fd, buf)
-        os.close(read_fd)
+def _replay_filtered(data: bytes, real_fd: int) -> None:
+    for line in data.splitlines(keepends=True):
+        if not any(marker in line.decode("utf-8", "replace") for marker in _SILENCED_SUBSTRINGS):
+            os.write(real_fd, line)
 
 
 @contextlib.contextmanager
 def _hf_hub_quiet():
-    import threading
+    import tempfile
 
     sys.stdout.flush()
     sys.stderr.flush()
     saved_out = os.dup(1)
     saved_err = os.dup(2)
-    out_r, out_w = os.pipe()
-    err_r, err_w = os.pipe()
-    t_out = threading.Thread(target=_pump_filtered, args=(out_r, saved_out), daemon=True)
-    t_err = threading.Thread(target=_pump_filtered, args=(err_r, saved_err), daemon=True)
-    t_out.start()
-    t_err.start()
+    out_tmp = tempfile.TemporaryFile()
+    err_tmp = tempfile.TemporaryFile()
     try:
-        os.dup2(out_w, 1)
-        os.dup2(err_w, 2)
+        os.dup2(out_tmp.fileno(), 1)
+        os.dup2(err_tmp.fileno(), 2)
         yield
     finally:
         sys.stdout.flush()
         sys.stderr.flush()
-        os.dup2(saved_out, 1)                  # fd 1/2 point at the real output again...
+        os.dup2(saved_out, 1)          # fd 1/2 point at the real output again...
         os.dup2(saved_err, 2)
-        os.close(out_w)                        # ...so the pipes can be torn down: this is what makes each pump
-        os.close(err_w)                        # thread see EOF and exit, after flushing anything still buffered
-        t_out.join(timeout=2)
-        t_err.join(timeout=2)
-        os.close(saved_out)                    # only close our duplicate of the real fds once the pump threads,
-        os.close(saved_err)                    # which write to them, have actually finished using them
+        os.close(saved_out)
+        os.close(saved_err)
+        out_tmp.seek(0)
+        err_tmp.seek(0)
+        _replay_filtered(out_tmp.read(), 1)    # ...so this reaches the real console/pipe, minus the silenced line
+        _replay_filtered(err_tmp.read(), 2)
+        out_tmp.close()
+        err_tmp.close()
 
 
 class Embedder:
