@@ -41,7 +41,7 @@ def read_pth(d: Path) -> tuple:
     return paths, imports
 
 
-DLL_FOLDERS = ("", "mitsuba", "drjit", "pywin32_system32")      # folders whose DLLs a package here may need
+DLL_FOLDERS = ("", "mitsuba", "drjit", "pywin32_system32", "torch/lib", "torchvision")      # folders whose DLLs a package here may need
 SEARCH_DLL_FOLDERS = ("pywin32_system32",)                        # ... and which must also be on sys.path: in a frozen program,
 #   pywintypes looks for pywintypes313.dll in the sys.path folders (it ignores add_dll_directory) and fails with "isn't in frozen sys.path"
 

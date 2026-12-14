@@ -78,6 +78,12 @@ def test_the_pywin32_dll_folder_is_listed():
     assert "pywin32_system32" in E.DLL_FOLDERS and "mitsuba" in E.DLL_FOLDERS
 
 
+def test_torchs_own_dll_folder_is_listed():
+    # torch's native DLLs live in torch/lib, not the extras root: without this, `import torch` fails with a DLL-load
+    # error that visual_index.available() silently reads as "not installed".
+    assert "torch/lib" in E.DLL_FOLDERS
+
+
 def test_no_extras_folder_is_fine(tmp_path, monkeypatch):
     monkeypatch.setattr(E, "extras_dir", lambda: tmp_path / "missing")
     assert E.add_extras() is None
