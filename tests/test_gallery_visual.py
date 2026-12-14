@@ -61,14 +61,14 @@ def test_candidate_ids_on_an_empty_folder():
 
 
 def test_filter_relevant_drops_everything_when_even_the_best_score_is_weak():
-    hits = [("a", 0.12, "/a.glb"), ("b", 0.10, "/b.glb")]           # best (0.12) is below the default floor (0.15)
+    hits = [("a", 0.23, "/a.glb"), ("b", 0.20, "/b.glb")]           # best (0.23) is below the default floor (0.25)
     assert gv.filter_relevant(hits) == []
 
 
 def test_filter_relevant_keeps_only_scores_close_to_the_best():
-    hits = [("a", 0.30, "/a.glb"), ("b", 0.24, "/b.glb"), ("c", 0.15, "/c.glb"), ("d", 0.05, "/d.glb")]
-    # default margin is 0.10: 0.30 and 0.24 stay (within 0.10 of 0.30); 0.15 and 0.05 are too far behind
-    assert gv.filter_relevant(hits) == [("a", 0.30, "/a.glb"), ("b", 0.24, "/b.glb")]
+    hits = [("a", 0.30, "/a.glb"), ("b", 0.26, "/b.glb"), ("c", 0.24, "/c.glb"), ("d", 0.15, "/d.glb")]
+    # default margin is 0.05: 0.30 and 0.26 stay (within 0.05 of 0.30); 0.24 and 0.15 are too far behind
+    assert gv.filter_relevant(hits) == [("a", 0.30, "/a.glb"), ("b", 0.26, "/b.glb")]
 
 
 def test_filter_relevant_keeps_everything_when_scores_are_a_tight_cluster():
@@ -78,6 +78,39 @@ def test_filter_relevant_keeps_everything_when_scores_are_a_tight_cluster():
 
 def test_filter_relevant_on_no_hits():
     assert gv.filter_relevant([]) == []
+
+
+# These three mirror real open-clip ViT-B-32 scores gathered live (via the visual-index CLI, --top 500) against one
+# real folder of fantasy-prop models, searching for "pot", "flower" and "sword" - see the comment above
+# RELEVANCE_MARGIN/RELEVANCE_FLOOR in gallery_visual.py for the full story. They pin down the exact cutoff the
+# default constants were chosen to produce, using the real numbers rather than invented ones.
+
+def test_filter_relevant_on_real_scores_for_a_query_with_one_good_match():
+    # "pot": only the actual cauldron is a real match: everything else is the same ~0.22-0.24 baseline noise.
+    hits = [("cauldron", 0.2968, "/Witch's Cauldron.glb"),
+            ("mushroom", 0.2411, "/Bioluminescent Glowing Mushroom.glb"),
+            ("lantern", 0.2335, "/Lantern.glb"),
+            ("battleaxe", 0.2231, "/HAND PAINTED DOUBLE-SIDED CRYSTAL BATTLEAXE.glb"),
+            ("sword", 0.2226, "/Barbarian King Sword.glb")]
+    assert gv.filter_relevant(hits) == [hits[0]]
+
+
+def test_filter_relevant_on_real_scores_for_a_query_with_no_good_match():
+    # "flower": nothing in the folder is flower-like - even the top score (the mushroom) is just baseline noise.
+    hits = [("mushroom", 0.2332, "/Bioluminescent Glowing Mushroom.glb"),
+            ("battleaxe", 0.2264, "/HAND PAINTED DOUBLE-SIDED CRYSTAL BATTLEAXE.glb"),
+            ("lantern", 0.2071, "/Lantern.glb"),
+            ("sword", 0.2033, "/Barbarian King Sword.glb"),
+            ("cauldron", 0.2023, "/Witch's Cauldron.glb")]
+    assert gv.filter_relevant(hits) == []
+
+
+def test_filter_relevant_on_real_scores_for_a_query_with_several_good_matches():
+    # "sword": the real sword and a thematically-similar battleaxe both clear the baseline; the rest don't.
+    hits = [("sword", 0.3117, "/Barbarian King Sword.glb"),
+            ("battleaxe", 0.2785, "/HAND PAINTED DOUBLE-SIDED CRYSTAL BATTLEAXE.glb"),
+            ("lantern", 0.2335, "/Lantern.glb")]
+    assert gv.filter_relevant(hits) == [hits[0], hits[1]]
 
 
 def test_filter_relevant_respects_custom_margin_and_floor():

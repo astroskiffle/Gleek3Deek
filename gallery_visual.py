@@ -34,11 +34,19 @@ def parse_like_query(text: str) -> str | None:
 # a cutoff, VisualIndex.search() always returns its full candidate set (ranked, but never trimmed), so a folder with
 # nothing resembling the phrase looks exactly like a no-op. RELEVANCE_MARGIN drops anything more than this far (in
 # cosine score, both vectors unit-length so the range is roughly -1..1) behind the best match; RELEVANCE_FLOOR drops
-# everything when even the best match is unconvincing. Both are a starting estimate for the open-clip ViT-B-32 model
-# Gleek3Deek ships with - not a calibrated figure - and may need adjusting once real use shows how its scores spread
-# on real assets.
-RELEVANCE_MARGIN = 0.10
-RELEVANCE_FLOOR = 0.15
+# everything when even the best match is unconvincing.
+#
+# Calibrated against real scores from the packaged open-clip ViT-B-32 model, searching a folder of fantasy-prop
+# thumbnails (lanterns, a sword, a cauldron, a mushroom, a battleaxe) for three phrases: a real match ("sword", on
+# an actual sword model) scored 0.28-0.31; every model's "baseline" similarity to an unrelated phrase ("pot" on the
+# non-cauldron items, "flower" on everything) sat at 0.20-0.24, regardless of query; the one phrase with no good
+# match in the folder at all ("flower") topped out at 0.2332, barely above that same baseline. So a real match
+# clears roughly 0.25-0.26, and the gap from a lone real match down to the baseline noise is only about 0.05-0.08 -
+# too narrow for the original (0.10 margin / 0.15 floor) numbers, which never rejected anything. These tighter
+# numbers are still just one folder's worth of evidence, not a general calibration; they may need revisiting as more
+# real folders and phrases are tried.
+RELEVANCE_MARGIN = 0.05
+RELEVANCE_FLOOR = 0.25
 
 
 def filter_relevant(hits: list, margin: float = RELEVANCE_MARGIN, floor: float = RELEVANCE_FLOOR) -> list:
