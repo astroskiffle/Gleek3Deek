@@ -51,6 +51,42 @@ def test_diagnose_is_empty_when_everything_imports(monkeypatch):
     assert vi.diagnose() == ""
 
 
+def test_embedder_tries_offline_before_touching_the_network(monkeypatch):
+    # Once the weights are cached, Embedder() should ask open_clip for them with HF_HUB_OFFLINE set (silent, no
+    # network, and consistent with "nothing leaves this machine"), and only retry without it - a real, one-time
+    # network fetch - if the offline attempt fails because nothing is cached yet.
+    import os
+    import sys
+    import types
+
+    calls = []
+
+    class FakeModel:
+        def eval(self):
+            return self
+
+    def fake_create_model_and_transforms(model, pretrained):
+        calls.append(os.environ.get("HF_HUB_OFFLINE"))
+        if len(calls) == 1:
+            raise OSError("not cached locally")          # simulates a cold cache: offline attempt must fail first
+        return FakeModel(), None, object()
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.no_grad = lambda: __import__("contextlib").nullcontext()
+    fake_open_clip = types.ModuleType("open_clip")
+    fake_open_clip.create_model_and_transforms = fake_create_model_and_transforms
+    fake_open_clip.get_tokenizer = lambda model: object()
+
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "open_clip", fake_open_clip)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+
+    vi.Embedder()
+
+    assert calls == ["1", None]                          # first attempt offline, second attempt (the fallback) not
+    assert "HF_HUB_OFFLINE" not in os.environ             # restored to how it was (unset) once the fallback ran
+
+
 def test_index_save_and_load_roundtrip(tmp_path):
     p = str(tmp_path / "lib.json.visual-index.json")
     idx = vi.VisualIndex(p)

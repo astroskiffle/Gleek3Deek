@@ -75,7 +75,20 @@ class Embedder:
                 "visual search needs the optional 'torch' and 'open-clip-torch' packages "
                 "(run install_visual_search.bat, or install_visual_search_exe.bat for the packaged app)") from e
         self._torch = torch
-        model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
+        # The weights are cached locally after the first run, so there is no real reason to ask the Hugging Face
+        # Hub about them again every time (that's also the "unauthenticated requests" warning the HF client prints).
+        # Try fully offline first - silent, and matches "nothing leaves this machine" once the cache is warm - and
+        # only fall back to a real (one-time) network fetch if nothing is cached yet.
+        prev = os.environ.get("HF_HUB_OFFLINE")
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        try:
+            model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
+        except Exception:
+            if prev is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = prev
+            model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
         model.eval()
         self._model = model
         self._preprocess = preprocess
