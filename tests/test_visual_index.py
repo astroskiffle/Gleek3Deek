@@ -80,11 +80,39 @@ def test_embedder_tries_offline_before_touching_the_network(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
     monkeypatch.setitem(sys.modules, "open_clip", fake_open_clip)
     monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("HF_HUB_VERBOSITY", raising=False)
 
     vi.Embedder()
 
     assert calls == ["1", None]                          # first attempt offline, second attempt (the fallback) not
     assert "HF_HUB_OFFLINE" not in os.environ             # restored to how it was (unset) once the fallback ran
+    # HF_HUB_VERBOSITY silences huggingface_hub's own "unauthenticated requests" log notice; HF_HUB_OFFLINE alone
+    # does not touch what gets logged, only whether a network request is made.
+    assert os.environ.get("HF_HUB_VERBOSITY") == "error"
+
+
+def test_embedder_does_not_override_an_hf_hub_verbosity_the_person_already_set(monkeypatch):
+    import os
+    import sys
+    import types
+
+    class FakeModel:
+        def eval(self):
+            return self
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.no_grad = lambda: __import__("contextlib").nullcontext()
+    fake_open_clip = types.ModuleType("open_clip")
+    fake_open_clip.create_model_and_transforms = lambda model, pretrained: (FakeModel(), None, object())
+    fake_open_clip.get_tokenizer = lambda model: object()
+
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "open_clip", fake_open_clip)
+    monkeypatch.setenv("HF_HUB_VERBOSITY", "debug")
+
+    vi.Embedder()
+
+    assert os.environ.get("HF_HUB_VERBOSITY") == "debug"
 
 
 def test_index_save_and_load_roundtrip(tmp_path):

@@ -67,6 +67,11 @@ class Embedder:
     every embed_image / embed_text call after that. Raises EmbedderUnavailable if the optional packages are missing."""
 
     def __init__(self):
+        # Both must be set before huggingface_hub is imported (transitively, by open_clip below): it reads
+        # HF_HUB_VERBOSITY once, at its own import time, to set its logger's level, so setting it any later does not
+        # silence the "unauthenticated requests" notice that logger prints (HF_HUB_OFFLINE alone does not silence
+        # it either - that one only controls whether a network request is made at all, not what gets logged).
+        os.environ.setdefault("HF_HUB_VERBOSITY", "error")
         try:
             import torch
             import open_clip
@@ -76,9 +81,8 @@ class Embedder:
                 "(run install_visual_search.bat, or install_visual_search_exe.bat for the packaged app)") from e
         self._torch = torch
         # The weights are cached locally after the first run, so there is no real reason to ask the Hugging Face
-        # Hub about them again every time (that's also the "unauthenticated requests" warning the HF client prints).
-        # Try fully offline first - silent, and matches "nothing leaves this machine" once the cache is warm - and
-        # only fall back to a real (one-time) network fetch if nothing is cached yet.
+        # Hub about them again every time. Try fully offline first - matches "nothing leaves this machine" once the
+        # cache is warm - and only fall back to a real (one-time) network fetch if nothing is cached yet.
         prev = os.environ.get("HF_HUB_OFFLINE")
         os.environ["HF_HUB_OFFLINE"] = "1"
         try:
