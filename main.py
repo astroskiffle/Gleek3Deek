@@ -48,6 +48,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "mcp":                  # the MCP server
     from mcp_server import main as _mcp_main
     sys.exit(_mcp_main(sys.argv[2:]))
 
+if len(sys.argv) > 1 and sys.argv[1] == "visual-index":        # build/search the local visual-search index: no window, no Qt; needs torch + open-clip-torch
+    from visual_index_cli import run as _visual_index_run
+    sys.exit(_visual_index_run(sys.argv[2:]))
+
 if any(a in ("--version", "--list-formats") for a in sys.argv[1:]):   # answers at once, in any mode, without opening anything
     import cli_info
     try:

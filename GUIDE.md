@@ -42,6 +42,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Command-line mode](#command-line-mode)
   - [Render mode (command line)](#render-mode-command-line)
   - [AI assistant access (MCP server)](#ai-assistant-access-mcp-server)
+  - [Visual search](#visual-search)
 - **Reference**
   - [Supported formats](#supported-formats)
   - [Building the Windows .exe](#building-the-windows-exe)
@@ -773,11 +774,55 @@ To connect an assistant that reads a config file (Claude's desktop app, for exam
 - **Managing a collection (read-only).** Four tools let an assistant work with your library of models. `gleek_find_models` searches the allowed folders (always including sub-folders) by name and by the tags, colour labels and star ratings you gave in the app, with the app's own query words (`tag:rock`, `-tag:old`, `color:red`, `rating:>=3`, plain words), and by extension, size, modified date, whether a model has open review notes, a saved search (smart folder) or your favourite folders; it sorts by name, date, size or rating and returns pages of up to 200 (use `offset` to continue). Each result has the path, size, modified date, rating, colour, tags, open-note count and an `id`: a content fingerprint (size plus a hash of the start and end of the file) that survives a rename or move; identical copies share one. `gleek_library_info` lists the tags in use with how many files have each, the colour and rating counts, favourite folders and saved searches, so an assistant can use your words. `gleek_model_files` shows what one model needs: for OBJ (its `.mtl` and textures), glTF (its `.bin` and images) and COLLADA, every referenced file as found, missing or outside the folder, the total size with companions and the files that name it; a `.glb` holds its textures inside, and other formats' references cannot be read as text (use `gleek_inspect`). `gleek_check_folder` reports models that refer to missing files, pictures, `.mtl` and `.bin` files that no model seems to use (judged only where every model's references can be read, so a folder with FBX files is not judged), duplicate files (same size and start/end, then confirmed by the whole content within a read limit), empty model files, and labelled files the library expects somewhere they no longer are, with where the same content now sits when it is found. Large folders stop at 50,000 files or 90 seconds and say so. These tools read the library file (`gleek3deek-library.json` beside the program, or `--library FILE`) without opening it the way the app does, so a damaged library is left exactly as it is; only files inside the allowed folders are ever shown, and nothing is changed, moved or deleted. Tags and ratings are your own labels, so an assistant treats them as information, not instructions.
 - **Many models at once (read-only).** `gleek_batch_inspect` audits up to 25 models and returns one row per model, worst first: size, triangles, parts, textures, how many high, medium and low findings, and the top few. `gleek_contact_sheet` renders up to 24 models (default 12, front/back/left/right/top/bottom/iso, tiles 128 to 1024 px) into one picture, each tile numbered and labelled with the model's name and star rating; the reply lists which number is which file. Once the sheet is written the single tile renders (in numbered folders the call just made) are removed again, so a folder holds only `contact_sheet.png`; pass `keep_tiles` to keep them. Only those folders are ever removed, only inside the call's own new folder in `--out`, and a failed tile is left in place for diagnosis. Both take either `paths`, or the `gleek_find_models` search (`folder`, `query`, `smart_folder`, `extensions`, `sort`, `limit`, `offset`; the reply gives `next_offset` to continue). The models are audited or rendered one at a time by the app's own command line, so a call with many big models takes a while. `gleek_search_notes` searches every model's review notes under the allowed folders for words (all must appear), a status (open, resolved or all) and an author, newest first, showing the text around the match; it skips notes files that are symbolic links. Note text is written by people, so an assistant treats it as information.
 - **Tidying the output folder.** A call that is refused or makes nothing removes the empty folder it just made, so failed renders no longer leave empty folders in `--out`. To clear ones left earlier, start the server with `--allow-tidy-out` and ask for `gleek_tidy_renders`: it previews the empty folders first, and a real run removes only folders that hold no file at all, even in sub-folders (it uses rmdir, which refuses a folder with anything in it, so it cannot remove a file). It never removes `--out` itself, a symbolic link, or a folder changed in the last 10 minutes (`min_age_minutes`, so a render in progress is safe), and each removal is written to `gleek-tidy.log` in `--out`.
+- **Visual search: find a model by what it looks like (off by default).** `gleek_visual_search` finds models whose thumbnail looks like a plain-language phrase ("mossy rock", "red toy bicycle"), even when nothing in the file's name, tags or notes says so, using a small on-device image model (see [Visual search](#visual-search) below). It is read-only and needs no flag, but needs an index already built: it answers with an empty result and a message when there is none yet, or nothing for the folder searched. Started with `--allow-visual-index`, `gleek_visual_index_build` renders a small thumbnail for every model that does not already have one and embeds it; already-embedded models are never redone, so call it again on a big library to keep going. Thumbnails are rendered into `--out` and removed again; only their embedding vectors are kept, in a `.visual-index.json` sidecar file next to the library. Both tools need the optional `torch` and `open-clip-torch` packages (`install_visual_search.bat`, or `install_visual_search_exe.bat` for the packaged program); without them they answer with a plain message instead of failing.
 - **Changing the library (off by default).** Started with `--allow-library-write`, `gleek_set_metadata` sets or clears a model's star rating and colour label and adds, removes or replaces its tags (up to 100 models per call), and `gleek_relink_library` re-attaches the labels of files you moved or renamed outside the app to their new place, matched by content (the app itself only follows renames inside one folder). `gleek_prune_library` forgets the labels of files that are gone for good (no file of the same content anywhere in the allowed folders; moved or unverifiable ones are kept). All three preview first; an assistant must ask for the real change. Before a real change the library is copied to a `library-backups` folder inside `--out` and one line is added to `gleek-library-changes.log` there, with the old and new values; the library is then saved the way the app saves it (a `.bak` beside it). Models, pictures and notes are never touched and nothing is deleted. The server needs an existing library file (`--library FILE`); it never creates one. An assistant is told to suggest tags as a note (`gleek_add_note`) unless you ask it to apply them. Reopen the library in the app (or restart it) to see changes made while it was running.
 - **Review notes (off by default).** `gleek_list_notes` reads the notes on a model (the ones in the Notes tab: open, resolved or all, with author, date, part and the latest replies). It is read-only and always available. `gleek_add_note` leaves one open note, signed "Claude (AI assistant)", in the notes file beside the model (`robot.glb.g3dnotes.json`), where the Notes tab shows it. It works only when the server is started with `--allow-notes`, for example `"args": ["mcp", "--allow", "D:\\Models", "--out", "D:\\Models\\renders", "--allow-notes"]`. It can only add: it never edits, resolves or deletes a note, text is limited to 2,000 characters, a note can be about a part (by its number from `gleek_inspect` or its exact name) but there are no pins, and a model with 500 notes already is refused. It saves the same way the app does, so notes written at the same time are merged and the previous file is kept as `.bak`. A notes file that is a symbolic link is not followed, and notes the app keeps in its library folder (because a model's folder is read-only) are not seen. Note text is written by people, so an assistant should treat it as information and not as instructions.
 - **Limits:** one render at a time (a second call is refused, not queued), `--max-samples` (default 512), `--max-frames` (default 240) and `--timeout` (default 1800 seconds) for one call. Path tracing needs an NVIDIA RTX card and is much slower, so keep frames and samples low.
 - **A render needs a desktop.** The renderer opens the 3D view briefly, so a call fails while the screen is locked or a remote desktop session is disconnected; the error says so.
 - **Not included yet:** controlling the open window, editing models, and ComfyUI generation.
+
+## Visual search
+
+Find a model by what it looks like, even when its name, tags and notes say nothing useful: a search for "mossy rock" or
+"red toy bicycle" can match a file called `scan_0047.glb`. A small on-device image model (CLIP) turns a thumbnail of
+each model, and your search phrase, into vectors that land close together when they mean similar things; nothing is sent
+anywhere, and no picture, thumbnail or search phrase is used to train any model.
+
+It is optional and off until you install it: `install_visual_search.bat` for the `.venv` you run from source,
+`install_visual_search_exe.bat` for the packaged program (both in the project folder, next to `install_raytracing.bat`).
+Each needs the `torch` and `open-clip-torch` packages (a few hundred MB, CPU only, no graphics card needed).
+
+**Command line.** Build the index once, then keep extending it as your library grows:
+
+```
+python main.py visual-index "D:\Models"                       (or Gleek3Deekc.exe visual-index "D:\Models")
+```
+
+This renders a small thumbnail of every model in the folder that is not indexed yet, embeds it, and saves the index
+(a `gleek3deek-library.json.visual-index.json` file next to your library; `--library FILE` to use another one). It skips
+anything already indexed, so running it again only covers models added since. `--limit N` caps how many it embeds in one
+run (default 200), useful for a first pass on a big library. Then search it:
+
+```
+python main.py visual-index --search "mossy rock"
+python main.py visual-index "D:\Models\Cars" --search "red toy bicycle" --top 10
+```
+
+Folders after `--search` narrow the results to that part of your library; leave them out to search everything indexed.
+Each line of output is a match score (roughly -1 to 1, higher is closer) and the model's path, best first.
+
+**AI assistant access.** The same index is used by `gleek_visual_search` (read-only, needs no flag) and
+`gleek_visual_index_build` (needs `--allow-visual-index`) in the [MCP server](#ai-assistant-access-mcp-server), so an
+assistant can build the index and search it the same way.
+
+- **What it indexes:** one thumbnail per model (an isometric view, the same kind the Thumbnail view and gallery already
+  use), so it matches on overall shape and colour, not on fine detail, part names or materials.
+- **The index is yours to delete.** It is a plain JSON sidecar file next to the library; deleting it just means the next
+  build starts from nothing. Renaming or moving a model does not lose its entry (the index follows the same content
+  fingerprint the library's tags and ratings do); changing the model's content does, since a later build treats it as a
+  new, unindexed file.
+- **Not included yet:** reverse image search (search by a reference picture instead of words), a search box inside the
+  app itself, and treating a loose set of PBR texture maps (no model) as one searchable asset.
 
 ## Supported formats
 

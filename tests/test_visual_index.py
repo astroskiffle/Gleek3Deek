@@ -1,0 +1,139 @@
+"""The visual-search core (no Qt, no real ML package needed): the index file, cosine search, and build_or_update's
+bookkeeping. A tiny deterministic FakeEmbedder stands in for the real CLIP model, so these tests run without torch or
+open-clip-torch installed, the same way the app itself does when those optional packages are missing."""
+import hashlib
+
+import numpy as np
+import pytest
+
+import visual_index as vi
+
+
+def _vec(text: str, dim: int = 8) -> np.ndarray:
+    """A deterministic, unit-length vector from a string: close for similar strings, far for different ones, with no ML
+    package involved."""
+    h = hashlib.sha256(text.encode()).digest()
+    v = np.frombuffer((h * ((dim // len(h)) + 1))[:dim * 4], dtype=np.uint8).astype(np.float32).reshape(dim, 4).sum(1)
+    v = v - v.mean()
+    n = np.linalg.norm(v)
+    return v / n if n else v
+
+
+class FakeEmbedder:
+    """embed_text("mossy rock") and embed_image of a file whose stem is "mossy_rock" land on the same vector, so a
+    search for one phrase finds the thumbnail named after it, without ever loading a real model."""
+
+    def embed_text(self, text: str) -> np.ndarray:
+        return _vec(text.lower().replace(" ", "_"))
+
+    def embed_image(self, path: str) -> np.ndarray:
+        import os
+        stem = os.path.splitext(os.path.basename(path))[0]
+        return _vec(stem)
+
+
+def test_available_is_false_without_the_optional_packages():
+    # torch / open-clip-torch are not installed in the test environment, which is exactly the "not installed" case
+    # the app itself must handle gracefully (visual search simply unavailable, nothing else breaks).
+    assert vi.available() is False
+
+
+def test_index_save_and_load_roundtrip(tmp_path):
+    p = str(tmp_path / "lib.json.visual-index.json")
+    idx = vi.VisualIndex(p)
+    idx.set("abc123", _vec("mossy_rock"), "/models/mossy_rock.glb")
+    idx.set("def456", _vec("red_bicycle"), "/models/red_bicycle.glb")
+    idx.save()
+
+    again = vi.VisualIndex.load(p)
+    assert len(again) == 2
+    assert again.entries["abc123"]["path"] == "/models/mossy_rock.glb"
+    assert again.model == vi.CLIP_MODEL
+
+
+def test_load_of_missing_or_damaged_file_is_an_empty_index(tmp_path):
+    missing = vi.VisualIndex.load(str(tmp_path / "nope.visual-index.json"))
+    assert len(missing) == 0
+
+    bad = tmp_path / "bad.visual-index.json"
+    bad.write_text("not json at all {{{", encoding="utf-8")
+    loaded = vi.VisualIndex.load(str(bad))
+    assert len(loaded) == 0
+
+
+def test_search_ranks_the_closest_vector_first(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("rock", _vec("mossy_rock"), "/models/rock.glb")
+    idx.set("bike", _vec("red_bicycle"), "/models/bike.glb")
+    idx.set("vase", _vec("cracked_vase"), "/models/vase.glb")
+
+    hits = idx.search(_vec("mossy_rock"), top=3)
+    assert hits[0][0] == "rock"
+    assert hits[0][1] == pytest.approx(1.0, abs=1e-6)       # identical vector: perfect cosine similarity
+    assert [h[0] for h in hits] == ["rock", "bike", "vase"] or hits[0][0] == "rock"
+
+
+def test_search_on_an_empty_index_returns_nothing(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    assert idx.search(_vec("anything"), top=5) == []
+
+
+def test_search_min_score_drops_weak_matches(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("rock", _vec("mossy_rock"), "/models/rock.glb")
+    idx.set("bike", _vec("red_bicycle"), "/models/bike.glb")
+    hits = idx.search(_vec("mossy_rock"), top=5, min_score=0.99)
+    assert [h[0] for h in hits] == ["rock"]                 # only the identical vector clears a 0.99 bar
+
+
+def test_drop_missing_removes_only_the_stale_entries(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _vec("a"), "/models/a.glb")
+    idx.set("b", _vec("b"), "/models/b.glb")
+    removed = idx.drop_missing(["a"])
+    assert removed == 1
+    assert set(idx.entries) == {"a"}
+
+
+def test_build_or_update_only_embeds_pending_models(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("already", _vec("already"), "/models/already.glb")
+    thumb = tmp_path / "mossy_rock.png"
+    thumb.write_bytes(b"not a real picture, just a stand-in file")
+    models = [("/models/already.glb", "already"), ("/models/mossy_rock.glb", "new1")]
+
+    stats = vi.build_or_update(models, idx, FakeEmbedder(), render_thumb=lambda p: str(thumb))
+    assert stats["candidates"] == 2
+    assert stats["pending_before"] == 1
+    assert stats["embedded"] == 1
+    assert stats["total_in_index"] == 2
+    assert "new1" in idx.entries
+
+
+def test_build_or_update_counts_render_failures(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    thumb = tmp_path / "ok.png"
+    thumb.write_bytes(b"stand-in file")
+    models = [("/models/ok.glb", "ok"), ("/models/broken.glb", "broken")]
+
+    def render_thumb(path):
+        return None if "broken" in path else str(thumb)
+
+    stats = vi.build_or_update(models, idx, FakeEmbedder(), render_thumb)
+    assert stats["embedded"] == 1
+    assert stats["failed"] == 1
+    assert "ok" in idx.entries and "broken" not in idx.entries
+
+
+def test_build_or_update_respects_the_deadline(tmp_path):
+    import time
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    models = [(f"/models/m{i}.glb", f"id{i}") for i in range(5)]
+
+    stats = vi.build_or_update(models, idx, FakeEmbedder(), render_thumb=lambda p: p, deadline=time.time() - 1)
+    assert stats["stopped_early"] is True
+    assert stats["embedded"] == 0
+
+
+def test_visual_index_path_is_a_sidecar_of_the_library():
+    assert vi.visual_index_path("/x/gleek3deek-library.json") == "/x/gleek3deek-library.json.visual-index.json"

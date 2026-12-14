@@ -16,6 +16,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
   - `--allow-notes`: add a review note (`gleek_add_note`).
   - `--allow-library-write`: change tags, colours, ratings and which file a label belongs to.
   - `--allow-tidy-out`: remove empty folders from the output folder.
+  - `--allow-visual-index`: render thumbnails and build the local visual-search index.
 - **Preview first.** Tools that change something default to `dry_run=true`. Show the person what would change, and call again with `dry_run=false` only after they say yes.
 - **Suggest tags, don't apply them,** unless the person asked you to apply them: leave a note such as "Suggested tags: wood, rustic, prop" with `gleek_add_note`.
 - **Renders run one at a time** and need an unlocked desktop session. Path tracing (`raytrace`) needs an NVIDIA RTX card and is slower. Use `preview=true` for a quick small look first.
@@ -45,6 +46,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_contact_sheet` | Draws many models in one picture. |
 | `gleek_search_notes` | Searches the review notes on every model. |
 | `gleek_list_notes` | The notes on one model. |
+| `gleek_visual_search` | Finds models by what their thumbnail looks like ("mossy rock", "red toy bicycle"), not by name or tag. Needs an index already built (`gleek_visual_index_build`) and the optional `torch` / `open-clip-torch` packages. Returns an empty result with a message if neither is ready yet. |
 
 ### Change things (off unless allowed)
 | Tool | Needs | What it does |
@@ -54,6 +56,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_relink_library` | `--allow-library-write` | Re-attaches the labels of files that were moved or renamed outside the app, matched by content. |
 | `gleek_prune_library` | `--allow-library-write` | Forgets the labels of files that are gone for good. Files that moved are kept. |
 | `gleek_tidy_renders` | `--allow-tidy-out` | Removes empty folders from the output folder. |
+| `gleek_visual_index_build` | `--allow-visual-index` | Renders a thumbnail for every not-yet-indexed model and embeds it with a local image model, so `gleek_visual_search` can find it later. Thumbnails are removed again; only the embedding vectors are kept, in a sidecar file next to the library. Call again on a big library to keep going. |
 
 Before a real library change the server copies the library into `library-backups` in the output folder and logs the old and new values.
 
