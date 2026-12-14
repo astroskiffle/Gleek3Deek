@@ -17,10 +17,8 @@ constructed, so importing it (from the MCP server or the command line) costs not
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-import sys
 import time
 
 import numpy as np
@@ -64,61 +62,6 @@ class EmbedderUnavailable(RuntimeError):
     """Raised instead of ImportError so callers can give one plain message regardless of which package is missing."""
 
 
-# One specific notice ("You are sending unauthenticated requests to the HF Hub...") kept surviving four targeted
-# fixes: HF_HUB_OFFLINE, then HF_HUB_VERBOSITY, then wrapping sys.stdout/sys.stderr (both around model loading alone,
-# and then around every embed_image/embed_text call too). A search of the installed huggingface_hub, hf_xet,
-# open_clip and timm packages' own source (including hf_xet's compiled .pyd, byte-searched directly, not just
-# grepped as text) never turned up the literal notice text either. Confirmed, by redirecting the whole process's
-# stdout/stderr to files (`... 1>out.txt 2>err.txt`), that it IS a plain write to the real OS stderr file descriptor
-# (it showed up in err.txt, not out.txt) - just never through Python's sys.stderr object, which is why wrapping that
-# object could never catch it: whatever prints it (still unidentified) uses its own C/Rust-level stdio handle that
-# happens to share the same underlying fd but bypasses Python's io layer entirely.
-#
-# A pipe-plus-background-thread redirect of fd 1/2 (the first attempt at reaching the fd itself) crashed outright on
-# Windows ("Incorrect function" / "lost sys.stderr" at interpreter shutdown) - anonymous pipes evidently don't behave
-# like a Windows console handle well enough for CPython's own stdio teardown to cope. Redirecting to a plain temp
-# file instead avoids pipes (and the thread/timing complexity that came with them) entirely: capture everything
-# written during the window to a real file, then once the real fd is back in place, read the file back and re-emit
-# every line except the one notice. Output is only replayed after the window closes rather than streamed live, which
-# doesn't matter here - nothing printed during an embed call needs to appear before the call returns.
-_SILENCED_SUBSTRINGS = ("sending unauthenticated requests", "unauthenticated requests to the HF Hub")
-
-
-def _replay_filtered(data: bytes, real_fd: int) -> None:
-    for line in data.splitlines(keepends=True):
-        if not any(marker in line.decode("utf-8", "replace") for marker in _SILENCED_SUBSTRINGS):
-            os.write(real_fd, line)
-
-
-@contextlib.contextmanager
-def _hf_hub_quiet():
-    import tempfile
-
-    sys.stdout.flush()
-    sys.stderr.flush()
-    saved_out = os.dup(1)
-    saved_err = os.dup(2)
-    out_tmp = tempfile.TemporaryFile()
-    err_tmp = tempfile.TemporaryFile()
-    try:
-        os.dup2(out_tmp.fileno(), 1)
-        os.dup2(err_tmp.fileno(), 2)
-        yield
-    finally:
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os.dup2(saved_out, 1)          # fd 1/2 point at the real output again...
-        os.dup2(saved_err, 2)
-        os.close(saved_out)
-        os.close(saved_err)
-        out_tmp.seek(0)
-        err_tmp.seek(0)
-        _replay_filtered(out_tmp.read(), 1)    # ...so this reaches the real console/pipe, minus the silenced line
-        _replay_filtered(err_tmp.read(), 2)
-        out_tmp.close()
-        err_tmp.close()
-
-
 class Embedder:
     """Loads the CLIP model once (a few seconds, mostly spent reading the weights from disk) and keeps it in memory for
     every embed_image / embed_text call after that. Raises EmbedderUnavailable if the optional packages are missing."""
@@ -128,6 +71,15 @@ class Embedder:
         # HF_HUB_VERBOSITY once, at its own import time, to set its logger's level, so setting it any later does not
         # silence the "unauthenticated requests" notice that logger prints (HF_HUB_OFFLINE alone does not silence
         # it either - that one only controls whether a network request is made at all, not what gets logged).
+        #
+        # That notice turned out to survive this, plus HF_HUB_OFFLINE, plus two different fd-level output redirects
+        # (one of which actively broke real search results on Windows - lost output and exit code 1 on a plain,
+        # non-redirected run - before being reverted). A byte-level search of every installed package's own source,
+        # including hf_xet's compiled .pyd, never found the literal text, so its real origin was never pinned down.
+        # HF_XET_LOG_DEST is a real, confirmed-present config knob in hf_xet's binary (unlike the notice text
+        # itself) for where it sends its own log output; trying it costs nothing; if it doesn't help, the notice is
+        # believed to be harmless console noise and is no longer worth the risk of touching stdout/stderr for.
+        os.environ.setdefault("HF_XET_LOG_DEST", "off")
         os.environ.setdefault("HF_HUB_VERBOSITY", "error")
         try:
             import torch
@@ -142,43 +94,35 @@ class Embedder:
         # cache is warm - and only fall back to a real (one-time) network fetch if nothing is cached yet.
         prev = os.environ.get("HF_HUB_OFFLINE")
         os.environ["HF_HUB_OFFLINE"] = "1"
-        with _hf_hub_quiet():
-            try:
-                model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
-            except Exception:
-                if prev is None:
-                    os.environ.pop("HF_HUB_OFFLINE", None)
-                else:
-                    os.environ["HF_HUB_OFFLINE"] = prev
-                model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
-            model.eval()
-            self._model = model
-            self._preprocess = preprocess
-            self._tokenizer = open_clip.get_tokenizer(CLIP_MODEL)
+        try:
+            model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
+        except Exception:
+            if prev is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = prev
+            model, _, preprocess = open_clip.create_model_and_transforms(CLIP_MODEL, pretrained=CLIP_PRETRAINED)
+        model.eval()
+        self._model = model
+        self._preprocess = preprocess
+        self._tokenizer = open_clip.get_tokenizer(CLIP_MODEL)
 
     def embed_image(self, path: str) -> np.ndarray:
         """A unit-length vector for the picture at `path` (any format Pillow reads)."""
         from PIL import Image
-        # _hf_hub_quiet wraps every call into open_clip/torch, not just __init__'s model load: the HF Hub notice
-        # turned out to survive the __init__-only window too, which means it isn't necessarily printed while the
-        # model loads - get_tokenizer()/encode_image()/encode_text() can each lazily touch huggingface_hub on their
-        # own first real use (e.g. a tokenizer backed by a HF repo that only resolves on first call), not at
-        # construction time.
-        with _hf_hub_quiet():
-            with Image.open(path) as im:
-                tensor = self._preprocess(im.convert("RGB")).unsqueeze(0)
-            with self._torch.no_grad():
-                feat = self._model.encode_image(tensor)
-                feat = feat / feat.norm(dim=-1, keepdim=True)
+        with Image.open(path) as im:
+            tensor = self._preprocess(im.convert("RGB")).unsqueeze(0)
+        with self._torch.no_grad():
+            feat = self._model.encode_image(tensor)
+            feat = feat / feat.norm(dim=-1, keepdim=True)
         return feat[0].cpu().numpy().astype(np.float32)
 
     def embed_text(self, text: str) -> np.ndarray:
         """A unit-length vector for a search phrase, directly comparable to embed_image's vectors (cosine similarity)."""
-        with _hf_hub_quiet():
-            tokens = self._tokenizer([text])
-            with self._torch.no_grad():
-                feat = self._model.encode_text(tokens)
-                feat = feat / feat.norm(dim=-1, keepdim=True)
+        tokens = self._tokenizer([text])
+        with self._torch.no_grad():
+            feat = self._model.encode_text(tokens)
+            feat = feat / feat.norm(dim=-1, keepdim=True)
         return feat[0].cpu().numpy().astype(np.float32)
 
 

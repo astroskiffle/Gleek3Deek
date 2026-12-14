@@ -188,28 +188,33 @@ def test_drop_missing_in_scope_leaves_entries_outside_the_scanned_roots_alone(tm
     assert set(idx.entries) == {"stays_a", "outside_c"}
 
 
-def test_hf_hub_quiet_drops_a_notice_written_straight_to_the_fd(tmp_path):
-    # Redirecting the whole process's output to files confirmed the real notice is a plain write to the OS file
-    # descriptor that never goes through sys.stdout/sys.stderr at all (presumably from a compiled extension's own
-    # C/Rust-level stdio handle) - a sys.stdout swap cannot see that, only a redirect of the fd itself can. So the
-    # regression to guard here is a raw os.write(1, ...), not a print().
-    import os as _os
+def test_embedder_sets_hf_xet_log_dest_off_by_default(monkeypatch):
+    # A fd-level redirect of the "unauthenticated requests" notice was tried and reverted: it actively broke real
+    # search results on Windows (lost output, exit code 1, on a plain non-redirected run) for a cosmetic warning
+    # that never stopped search from working correctly even while it was visible. HF_XET_LOG_DEST is a real,
+    # confirmed-present config knob in hf_xet's own compiled binary for where it sends its log output - unlike the
+    # fd redirect, setting it touches no stream or file descriptor, so it carries none of that risk either way.
+    import os
+    import sys
+    import types
 
-    out_path = tmp_path / "out.txt"
-    saved_out = _os.dup(1)
-    fd = _os.open(str(out_path), _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC)
-    _os.dup2(fd, 1)
-    _os.close(fd)
-    try:
-        with vi._hf_hub_quiet():
-            _os.write(1, b"Warning: You are sending unauthenticated requests to the HF Hub. Set a HF_TOKEN...\n")
-            _os.write(1, b"+0.3200  D:\\Models\\Cars\\CarConcept.glb\n")
-    finally:
-        _os.dup2(saved_out, 1)
-        _os.close(saved_out)
-    out = out_path.read_text()
-    assert "unauthenticated" not in out
-    assert "CarConcept.glb" in out
+    class FakeModel:
+        def eval(self):
+            return self
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.no_grad = lambda: __import__("contextlib").nullcontext()
+    fake_open_clip = types.ModuleType("open_clip")
+    fake_open_clip.create_model_and_transforms = lambda model, pretrained: (FakeModel(), None, object())
+    fake_open_clip.get_tokenizer = lambda model: object()
+
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "open_clip", fake_open_clip)
+    monkeypatch.delenv("HF_XET_LOG_DEST", raising=False)
+
+    vi.Embedder()
+
+    assert os.environ.get("HF_XET_LOG_DEST") == "off"
 
 
 def test_build_or_update_only_embeds_pending_models(tmp_path):
