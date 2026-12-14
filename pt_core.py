@@ -275,49 +275,54 @@ def _welded_directions(v: np.ndarray, nn: np.ndarray) -> np.ndarray:
     return np.where(ln > 1e-6, d / np.maximum(ln, 1e-12), nn)
 
 
-def _glows_anywhere(m) -> bool:
-    """Whether the part's emissive map is lit anywhere the part uses it, judged at each triangle's corners and middle (a
-    model whose parts share one material and one emissive map: most parts sample only its black areas). True when that
-    cannot be told (no texture coordinates)."""
-    if m.uv is None or m.emissive_tex is None:
-        return True
+def _lit_faces(m) -> np.ndarray:
+    """Which faces of the part glow: the emissive map is lit (above JPEG noise) at or next to one of the face's corners or its
+    middle. All faces for a flat glow colour, and when that cannot be told (no texture coordinates)."""
+    f = np.asarray(m.faces, np.int64)
+    if m.emissive_tex is None or m.uv is None:
+        return np.ones(len(f), bool)
     tex = np.asarray(m.emissive_tex)
     h, w = tex.shape[:2]
     uv = np.asarray(m.uv, np.float64)
-    f = np.asarray(m.faces, np.int64)
-    pts = np.concatenate([uv, uv[f].mean(axis=1)])
+    pts = np.concatenate([uv[f[:, 0]], uv[f[:, 1]], uv[f[:, 2]], uv[f].mean(axis=1)])
     xf = (m.uv_xf or {}).get("emissive")
     if xf is not None:
         a = np.asarray(xf, np.float64)
         pts = pts @ a[:2, :2].T + a[:2, 2]
     x = np.clip(np.floor((pts[:, 0] % 1.0) * w).astype(np.int64), 0, w - 1)
     y = np.clip(np.floor((pts[:, 1] % 1.0) * h).astype(np.int64), 0, h - 1)
-    near = []                                     # the texels around each point too, so a thin glowing line is not missed
-    for dy in (-1, 0, 1):
+    lit = np.zeros(len(pts), bool)
+    for dy in (-1, 0, 1):                      # the texels around each point too, so a thin glowing line is not missed
         for dx in (-1, 0, 1):
-            near.append(tex[np.clip(y + dy, 0, h - 1), np.clip(x + dx, 0, w - 1)])
-    return bool(np.max(np.stack(near)) > 8)              # JPEG noise in the black areas is not a glow
+            lit |= tex[np.clip(y + dy, 0, h - 1), np.clip(x + dx, 0, w - 1)].reshape(len(pts), -1).max(axis=1) > 8
+    return lit.reshape(4, len(f)).any(axis=0)  # JPEG noise in the black areas is not a glow
+
+
+def _glows_anywhere(m) -> bool:
+    """Whether the part's emissive map is lit anywhere the part uses it (see _lit_faces)."""
+    return bool(len(m.faces)) and bool(_lit_faces(m).any())
 
 
 def glow_both_sides(m: PtMesh) -> PtMesh:
     """A glowing sheet that is lit from either side (a flame card: double-sided, alpha-blended) shines on both faces. The
-    renderer's area light shines only the way its surface faces, so the sheet gets a second copy facing the other way (same
-    positions, reversed winding, flipped normals): a card moves, explodes and is selected as one part, since it stays in the
-    part's own mesh. Meshes that don't glow, or are solid, are returned unchanged."""
+    renderer's area light shines only the way its surface faces, so the faces that glow get a second copy facing the other way
+    (reversed winding, flipped normals), a hair behind them: a card moves, explodes and is selected as one part, since it stays
+    in the part's own mesh. The part's own surface is never moved. Meshes that don't glow, or are solid, are returned unchanged."""
     glows = m.emissive_tex is not None or bool(m.emissive_rgb)
     if os.environ.get("GLEEK_PT_NO_GLOWBOTH"):                                # a test switch: does a look come from the doubled sheet?
         return m
     if not glows or not (m.two_sided or m.alpha_tex is not None) or m.glass or len(m.faces) == 0:
         return m
-    if m.emissive_tex is not None and not m.emissive_rgb and not _glows_anywhere(m):
+    lit = np.ones(len(m.faces), bool) if m.emissive_rgb else _lit_faces(m)
+    if not lit.any():
         return m                                  # a shared emissive map that is black everywhere this part samples it
     n = len(m.verts)
-    faces = np.concatenate([np.asarray(m.faces), np.asarray(m.faces)[:, ::-1] + n])
+    f0 = np.asarray(m.faces)
+    faces = np.concatenate([f0, f0[lit][:, ::-1] + n])                 # only the faces that glow are doubled
     v0 = np.asarray(m.verts, np.float64)
     if m.normals is not None:
         nn = np.asarray(m.normals, np.float64)
     else:                                                                   # no normals: average the faces' own
-        f0 = np.asarray(m.faces)
         fn = np.cross(v0[f0[:, 1]] - v0[f0[:, 0]], v0[f0[:, 2]] - v0[f0[:, 0]])
         nn = np.zeros_like(v0)
         for k in range(3):
@@ -326,14 +331,15 @@ def glow_both_sides(m: PtMesh) -> PtMesh:
     nn = np.where(ln > 1e-12, nn / np.maximum(ln, 1e-12), 0.0)
     push = _welded_directions(v0, nn)
     # The two sheets must not lie exactly on each other: a ray that meets the one facing away first would then have to get
-    # through the see-through map to reach the one that glows at it, and the glow would be mostly lost from that side. So
-    # each copy moves a hair toward the side it faces (a few thousandths of the part's size), and a viewer meets the copy
-    # that faces them first.
-    eps = 0.004 * float(np.linalg.norm(v0.max(axis=0) - v0.min(axis=0)))
-    # Each point moves along the average normal of all the points at its place, not its own: at a hard edge the file keeps
-    # one point per face with that face's normal, and moving those apart would open a crack along the edge through which
-    # the copy behind shows as a black line.
-    verts = np.concatenate([v0 + push * eps, v0 - push * eps]).astype(np.asarray(m.verts).dtype, copy=False)
+    # through the see-through map to reach the one that glows at it, and the glow would be mostly lost from that side. So the
+    # copy sits a hair behind the part's own surface, and a viewer meets the sheet that faces them first. The part itself is
+    # not moved: moving it by a share of its size inflated a big part's thin details (a bicycle wheel inside the pavement part
+    # of a scan grew by 8 mm). A cut-out card keeps a wider gap than a solid part, whose copy is hidden inside it.
+    span = float(np.linalg.norm(v0.max(axis=0) - v0.min(axis=0)))
+    eps = (0.002 if m.alpha_tex is not None else 0.0005) * span
+    # The copy's points move along the average normal of all the points at their place, not their own: at a hard edge the file
+    # keeps one point per face with that face's normal, and moving those apart would open a crack along the edge.
+    verts = np.concatenate([v0, v0 - push * eps]).astype(np.asarray(m.verts).dtype, copy=False)
     normals = None if m.normals is None else np.concatenate([m.normals, -np.asarray(m.normals)])
     uv = None if m.uv is None else np.concatenate([m.uv, m.uv])
     vcol = None if m.vcol is None else np.concatenate([m.vcol, m.vcol])

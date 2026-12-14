@@ -2158,8 +2158,8 @@ def test_a_double_sided_glowing_card_gets_a_back_face_that_glows_the_other_way()
     assert len(m.verts) == 8 and len(m.faces) == 4 and len(m.normals) == 8 and len(m.uv) == 8
     assert np.allclose(m.normals[:4, 2], 1) and np.allclose(m.normals[4:, 2], -1)       # the copy faces the other way
     assert np.array_equal(m.faces[2], m.faces[0][::-1] + 4)                             # reversed winding on the copy
-    assert np.all(m.verts[:4, 2] > 0) and np.all(m.verts[4:, 2] < 0)                    # each copy sits a hair toward the side it faces
-    assert float(m.verts[0, 2]) < 0.01                                                  # ... a hair: well under 1% of the card
+    assert np.allclose(m.verts[:4], _card().verts) and np.all(m.verts[4:, 2] < 0)      # the card stays put; its copy sits a hair behind
+    assert float(-m.verts[4, 2]) < 0.01                                                 # ... a hair: well under 1% of the card
     assert np.allclose(m.verts[:4, :2], m.verts[4:, :2])                                # and in the same place across
 
 
@@ -2204,6 +2204,18 @@ def test_a_part_that_only_samples_black_in_a_shared_emissive_map_is_not_doubled(
     lit = pt_core.PtMesh(dark.name, dark.verts, dark.faces, normals=dark.normals,
                          uv=np.full((4, 2), 0.1, np.float32), emissive_tex=tex, two_sided=True)
     assert len(pt_core.glow_both_sides(lit).faces) == 4                                 # samples the glowing texel
+
+
+def test_only_the_glowing_faces_are_doubled_and_the_part_itself_never_moves():
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 0, 0], [3, 0, 0], [2, 1, 0], [3, 1, 0]], np.float32)
+    f = np.array([[0, 1, 2], [1, 3, 2], [4, 5, 6], [5, 7, 6]])
+    n = np.tile(np.array([[0, 0, 1]], np.float32), (8, 1))
+    tex = np.zeros((8, 8, 3), np.uint8)
+    tex[:, :2] = 255                                                                    # only the left edge of the map glows
+    uv = np.array([[0.05, 0.5], [0.1, 0.5], [0.05, 0.6], [0.1, 0.6], [0.8, 0.5], [0.9, 0.5], [0.8, 0.6], [0.9, 0.6]], np.float32)
+    m = pt_core.glow_both_sides(PtMesh("strip", v, f, normals=n, uv=uv, emissive_tex=tex, two_sided=True))
+    assert len(m.faces) == 4 + 2                                                        # the two lit faces get a back copy, the dark two do not
+    assert np.allclose(m.verts[:8], v)                                                  # the part's own surface is exactly where it was
 
 
 def test_closed_glass_takes_its_roughness_from_the_map_not_only_the_factor():
