@@ -136,19 +136,26 @@ class Embedder:
     def embed_image(self, path: str) -> np.ndarray:
         """A unit-length vector for the picture at `path` (any format Pillow reads)."""
         from PIL import Image
-        with Image.open(path) as im:
-            tensor = self._preprocess(im.convert("RGB")).unsqueeze(0)
-        with self._torch.no_grad():
-            feat = self._model.encode_image(tensor)
-            feat = feat / feat.norm(dim=-1, keepdim=True)
+        # _hf_hub_quiet wraps every call into open_clip/torch, not just __init__'s model load: the HF Hub notice
+        # turned out to survive the __init__-only window too, which means it isn't necessarily printed while the
+        # model loads - get_tokenizer()/encode_image()/encode_text() can each lazily touch huggingface_hub on their
+        # own first real use (e.g. a tokenizer backed by a HF repo that only resolves on first call), not at
+        # construction time.
+        with _hf_hub_quiet():
+            with Image.open(path) as im:
+                tensor = self._preprocess(im.convert("RGB")).unsqueeze(0)
+            with self._torch.no_grad():
+                feat = self._model.encode_image(tensor)
+                feat = feat / feat.norm(dim=-1, keepdim=True)
         return feat[0].cpu().numpy().astype(np.float32)
 
     def embed_text(self, text: str) -> np.ndarray:
         """A unit-length vector for a search phrase, directly comparable to embed_image's vectors (cosine similarity)."""
-        tokens = self._tokenizer([text])
-        with self._torch.no_grad():
-            feat = self._model.encode_text(tokens)
-            feat = feat / feat.norm(dim=-1, keepdim=True)
+        with _hf_hub_quiet():
+            tokens = self._tokenizer([text])
+            with self._torch.no_grad():
+                feat = self._model.encode_text(tokens)
+                feat = feat / feat.norm(dim=-1, keepdim=True)
         return feat[0].cpu().numpy().astype(np.float32)
 
 
