@@ -251,6 +251,7 @@ def test_webp_animation_roundtrip_opaque_and_alpha():
         im.seek(i)
         assert np.array_equal(np.array(im.convert("RGB")), rgb[i])
     im.seek(1)
+    im.load()                                                                 # newer Pillow only fills info["duration"] on load, not on seek()
     assert im.info["duration"] == 50                                         # 20 frames a second
     rgba = [np.dstack([f, np.full((20, 30), 128, np.uint8)]) for f in rgb]
     im = Image.open(io.BytesIO(T.encode_webp_anim([_webp(f, lossless=True) for f in rgba], (30, 20), 10)))
