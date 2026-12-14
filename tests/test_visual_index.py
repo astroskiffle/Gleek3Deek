@@ -164,6 +164,26 @@ def test_search_min_score_drops_weak_matches(tmp_path):
     assert [h[0] for h in hits] == ["rock"]                 # only the identical vector clears a 0.99 bar
 
 
+def test_search_candidate_ids_scopes_to_one_folder_without_touching_the_rest(tmp_path):
+    # The gallery's "like:" search passes the content ids of one folder's models as candidate_ids, so a better match
+    # that lives in a completely different folder must never be returned - same as if it weren't in the index.
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("rock_elsewhere", _vec("mossy_rock"), "/other/rock.glb")       # best match, but out of scope
+    idx.set("bike_here", _vec("red_bicycle"), "/here/bike.glb")
+    idx.set("vase_here", _vec("cracked_vase"), "/here/vase.glb")
+
+    hits = idx.search(_vec("mossy_rock"), top=5, candidate_ids={"bike_here", "vase_here"})
+
+    assert {h[0] for h in hits} == {"bike_here", "vase_here"}             # only the in-scope two, ranked either way
+    assert "rock_elsewhere" not in [h[0] for h in hits]
+
+
+def test_search_candidate_ids_with_no_overlap_in_the_index_returns_nothing(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("rock", _vec("mossy_rock"), "/models/rock.glb")
+    assert idx.search(_vec("mossy_rock"), top=5, candidate_ids={"not_indexed_yet"}) == []
+
+
 def test_drop_missing_removes_only_the_stale_entries(tmp_path):
     idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
     idx.set("a", _vec("a"), "/models/a.glb")
