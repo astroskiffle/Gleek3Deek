@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import html
 import os
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QPushButton, QSlider
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QSpinBox
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QListView, QListWidget, QVBoxLayout
 from analysis import EXPORT_FORMATS
 
 
@@ -325,12 +325,24 @@ class TagsDialog(QDialog):
         if known:
             lay.addWidget(QLabel("Existing tags (double-click to add):"))
             self.known = QListWidget()
-            self.known.setMaximumHeight(120)
+            self.known.setMinimumHeight(100)
+            # Newspaper-style columns (fills one column top to bottom, then wraps to the next) instead of one long
+            # single-column list, so resizing the dialog shows more tags instead of just adding empty space.
+            self.known.setFlow(QListView.Flow.TopToBottom)
+            self.known.setWrapping(True)
+            self.known.setResizeMode(QListView.ResizeMode.Adjust)
+            self.known.setUniformItemSizes(True)
             for t, n in known:
                 self.known.addItem(f"{t}   ({n})")
-                self.known.item(self.known.count() - 1).setData(Qt.UserRole, t)
+                item = self.known.item(self.known.count() - 1)
+                item.setData(Qt.UserRole, t)
+                item.setToolTip(f"{t} ({n})")          # the full tag, in case the column elides it
+            fm = self.known.fontMetrics()
+            col_w = fm.horizontalAdvance("some longer tag") + 24          # a reasonable column width; longer
+            row_h = (self.known.sizeHintForRow(0) if self.known.count() else fm.height() + 12)  # tags elide with …
+            self.known.setGridSize(QSize(col_w, row_h))
             self.known.itemDoubleClicked.connect(self._add_known)
-            lay.addWidget(self.known)
+            lay.addWidget(self.known, 1)
         box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
