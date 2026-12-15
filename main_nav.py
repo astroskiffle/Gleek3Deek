@@ -109,7 +109,10 @@ class NavigationMixin:
             self.statusBar().showMessage(f"Folder not found: {path}  (is the drive connected?)", 8000)
 
     def _refresh_favourites(self):
-        favs = self.library.fav_paths()
+        # Alphabetical by name, not add order, so a multi-column list of starred folders can be scanned at a
+        # glance rather than hunting through the order they happened to be added in.
+        favs = sorted(self.library.fav_paths(),
+                       key=lambda p: (os.path.basename(p.rstrip("\\/")).lower(), p.lower()))
         self.fav_delegate.favs = {os.path.normcase(os.path.normpath(p)) for p in favs}
         for gl in self._galleries:
             gl.set_favourites(favs)                      # gold icon and star on the folder tiles and rows
