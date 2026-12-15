@@ -312,8 +312,9 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.preview_btn.setToolTip("Preview pane  (F4)\nShows the selected file beside the gallery: a picture, "
                                     "text, or a model's thumbnail.")
         self.details_btn = QToolButton()
-        self.details_btn.setObjectName("toggleBtn")
-        self.details_btn.setText("Details")
+        self.details_btn.setObjectName("paneBtn")                 # icon button, like Preview/side-by-side: unlike
+        self.details_btn.setIcon(tool_icon("details"))             # Sub-folders/Related, "rows of a table" is a
+        self.details_btn.setIconSize(QSize(22, 22))                # near-universal glyph, so it doesn't need a label
         self.details_btn.setCheckable(True)
         self.details_btn.setToolTip("A list with columns (name, type, size, modified, rating, tags) instead of "
                                     "thumbnails.\nClick a heading to sort; drag its edge to resize a column.  (F7)")

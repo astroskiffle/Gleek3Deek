@@ -296,6 +296,10 @@ def _draw_tool_icon(p: QPainter, kind: str):
         p.drawPolyline([QPointF(15, 5), QPointF(18, 8), QPointF(15, 11)])
         p.drawLine(QPointF(18, 14), QPointF(4, 14))
         p.drawPolyline([QPointF(7, 11), QPointF(4, 14), QPointF(7, 17)])
+    elif kind == "details":                                      # a table: rows divided by lines, for the columns view
+        p.drawRoundedRect(QRectF(3, 4.5, 16, 13), 2, 2)
+        for y in (8, 11.5, 15):
+            p.drawLine(QPointF(3, y), QPointF(19, y))
     else:                                                        # "copy" or "move": a file square, an arrow, a target square
         pen = p.pen()
         if kind == "move":
