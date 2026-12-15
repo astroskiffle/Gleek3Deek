@@ -12,6 +12,46 @@
   ends or follow-light is unticked mid-scrub. The exported animation, and the preview with follow-light off, are
   unaffected — both still use the real skybox exactly as before.
 
+- **The Scene panel's View tab, and the Transfer dialog's "Folders used before" list, no longer get squeezed off a
+  short window.** The View tab had no scroll area of its own, unlike every other Scene panel tab — on a short dock
+  this could push the View/Animation tab bar itself out of reach. The Transfer dialog's folder list had the same
+  fixed-height-with-no-stretch problem already fixed once in the Tags dialog. Both now scroll their own content
+  instead of squeezing or clipping the rest of the dialog.
+
+- **The Gallery and Notes tab now say so when there's nothing to show, instead of staying blank.** An empty folder
+  or a search with no matches used to leave the Gallery viewport a plain blank rectangle; it now reads "This folder
+  has no models" or "No files match your search" as appropriate. The Notes tab gains a third empty-state message,
+  "No notes match this filter," distinct from "no notes yet" and "select a note."
+
+- **The dual-pane (F3) title no longer silently clips at a narrow pane width.** It now elides with "…" on resize,
+  and the full path is still available in its tooltip.
+
+## Changed
+
+- **The Favourites list and the Tags dialog's tag list are now sorted alphabetically.** Favourites previously
+  listed in add order, which was hard to scan once it was laid out in columns; Tags previously listed most-used
+  first. Both now sort by name, matching how most photo/asset browsers (Lightroom, Capture One, digiKam) present a
+  browsable list. The "Browse by tag" context menu's top-60 quick-access list is untouched and still shows the most
+  frequently used tags first.
+
+- **Viewport HUD mode buttons (Wire/Points/Shaded/MatCap) now show which mode is active.** Previously only the View
+  menu's tick marks reflected the current mode; the HUD toolbar gave no indication without opening the menu. The
+  buttons are now checkable and stay in sync with the active mode.
+
+- **The Parts tab has a filter box.** Typing in it hides tree leaves and groups that don't match, and expands any
+  group that does match so results don't need a manual click to reveal. It clears automatically whenever a new
+  model loads, so a leftover filter can't hide the new model's parts. The Parts tab's "Default material" and
+  "Explode" controls are now collapsible sections, matching the existing LOD section, instead of flowing together
+  undifferentiated.
+
+- **Toolbar and panel grouping tidied up.** The Details toggle is now an icon button beside Preview in the toolbar's
+  first row (both mean "see more about the selection"), rather than sitting apart with the text-style Sub-folders
+  and Related-files toggles — Sub-folders and Related files keep their text labels, since neither has an
+  established icon the way Preview, split-view, copy and move do. The Notes tab's Pin and Export button rows now
+  have small muted-label headers, so its 10 buttons read as two grouped rows rather than one undifferentiated
+  block. The Look menu's roughly 20 actions gained two more separators, splitting surface/edge look, path-trace
+  quality, emissive/bloom and material tint/glass/AO into clearer clusters.
+
 ## Added
 
 - **Visual search (Phase 1 of 4; optional, off until installed): find a model by what it looks like.** A search for "mossy
