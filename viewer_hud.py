@@ -297,9 +297,12 @@ class HudMixin:
             menu.addAction(a)
 
     def _sync_mode_actions(self):
-        """Tick the View menu's entry for the mode in use (none while a MatCap is showing)."""
+        """Tick the View menu's entry for the mode in use (none while a MatCap is showing), and highlight the
+        matching HUD button the same way -- so which mode is active is visible without opening the menu."""
         for key, act in self._mode_acts.items():
             act.setChecked(key == self.mode)
+        for key, btn in getattr(self, "mode_btns", {}).items():
+            btn.setChecked(key == self.mode)
 
     def set_menus_enabled(self, on: bool):
         """The View menu's viewer items are greyed out while the gallery is showing."""

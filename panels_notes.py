@@ -165,6 +165,9 @@ class NotesTab(QWidget):
         for b in (self.resolve_btn, self.edit_btn, self.del_btn):
             r2.addWidget(b)
         root.addLayout(r2)
+        pin_lbl = QLabel("Pin")
+        pin_lbl.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; margin-top: 4px;")
+        root.addWidget(pin_lbl)
         r3 = QHBoxLayout()
         self.pin_btn = QPushButton("Pin on model")
         self.pin_btn.setCheckable(True)
@@ -179,6 +182,9 @@ class NotesTab(QWidget):
         for b in (self.pin_btn, self.show_btn, self.unpin_btn):
             r3.addWidget(b)
         root.addLayout(r3)
+        export_lbl = QLabel("Export")
+        export_lbl.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; margin-top: 4px;")
+        root.addWidget(export_lbl)
         r4 = QHBoxLayout()
         self.export_btn = QPushButton("Export report\u2026")
         self.export_btn.setToolTip("Save the notes as an HTML page with a picture of each pin's view, as Markdown text, or as JSON")

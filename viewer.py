@@ -322,12 +322,16 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         h.setSpacing(4)
         h.addWidget(self._btn("‹", "Previous model (←)", lambda: self.step.emit(-1)))
         h.addWidget(self._btn("›", "Next model (→)", lambda: self.step.emit(1)))
-        for text, tip, fn in (("Wire", "Wireframe (W)", lambda: self.set_mode("wire")),
-                              ("Points", "Point cloud (P)", lambda: self.set_mode("points")),
-                              ("Shaded", "Shaded surface (S)", lambda: self.set_mode("surface")),
-                              ("MatCap", "Cycle MatCaps (M)", lambda: self.cycle_matcap())):
-            b = self._btn(text, tip, fn)
-            if text == "MatCap":
+        # checkable and kept in sync with self.mode by _sync_mode_actions, same as the View menu's own tick marks
+        self.mode_btns = {}
+        for key, text, tip, fn in (("wire", "Wire", "Wireframe (W)", lambda: self.set_mode("wire")),
+                                   ("points", "Points", "Point cloud (P)", lambda: self.set_mode("points")),
+                                   ("surface", "Shaded", "Shaded surface (S)", lambda: self.set_mode("surface")),
+                                   ("matcap", "MatCap", "Cycle MatCaps (M)", lambda: self.cycle_matcap())):
+            b = self._btn(text, tip, fn, checkable=True)
+            b.setChecked(key == self.mode)        # _sync_mode_actions ran before this dict existed; set the
+            self.mode_btns[key] = b                # initial state directly so it doesn't start out wrong
+            if key == "matcap":
                 self.matcap_btn = b
             h.addWidget(b)
         self.orbit_btn = self._btn("Orbit", "Auto-orbit (O)", None, checkable=True)

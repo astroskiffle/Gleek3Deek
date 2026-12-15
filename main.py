@@ -322,8 +322,10 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.details_btn.toggled.connect(self._details_toggled)
         row2.addWidget(self.sub_btn)
         row2.addWidget(self.related_btn)
-        row2.addWidget(self.details_btn)
         row1.insertWidget(row1.indexOf(self.dual_btn) + 1, self.preview_btn)
+        # Details sits right beside Preview -- both are icon toggles for "see more about the selection", unlike
+        # Sub-folders/Related (text toggles that change what the list itself contains, kept together in row 2)
+        row1.insertWidget(row1.indexOf(self.preview_btn) + 1, self.details_btn)
         row2.addStretch(1)
         row2.addWidget(self.count_label)
         row2.addWidget(size_label)

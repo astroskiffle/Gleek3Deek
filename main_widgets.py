@@ -358,13 +358,26 @@ class Pane(QFrame):
         self.title.setObjectName("paneTitle")
         self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.title.hide()
+        self._title_full = ""
         lay.addWidget(self.title)
         lay.addWidget(gallery, 1)
 
     def show_title(self, on: bool, text: str = ""):
         self.title.setVisible(on)
-        self.title.setText(text)
+        self._title_full = text
         self.title.setToolTip(text)
+        self._elide_title()
+
+    def _elide_title(self):
+        # Folder paths are long and this pane can be narrow (dual-pane splits the window in two); without this
+        # the text just gets clipped by the layout with no "..." cue that there's more -- the tooltip already
+        # has the full path, this just makes clipping visible instead of silent.
+        fm = self.title.fontMetrics()
+        self.title.setText(fm.elidedText(self._title_full, Qt.ElideMiddle, max(self.title.width(), 0)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elide_title()
 
     def set_active(self, on: bool):
         self.setProperty("active", bool(on))
