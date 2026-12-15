@@ -34,6 +34,8 @@ You have a folder full of models from a dozen sources and you want to *see* them
 ### Inspect
 - **UV inspection** with a layout view that flags overlaps, flipped and out-of-bounds UVs.
 
+![heatmaps](images/heatmap.jpg)
+
 - **Generate UVs**: make UVs for models that have none (STL, PLY, scans), with the built-in box method or xatlas if installed, check them with the UV tests, bake vertex colours into a texture, and export to a new file.
 - **Texture audit and mesh diagnostics:** oversized or non-power-of-two textures, holes, non-manifold edges, flipped faces and more.
 - **Measurements and cross-section** for checking real-world scale.
