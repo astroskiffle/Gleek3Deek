@@ -324,6 +324,9 @@ class TagsDialog(QDialog):
             lay.addWidget(note)
         if known:
             lay.addWidget(QLabel("Existing tags (double-click to add):"))
+            # Alphabetical by name (the count is still shown per tag) rather than most-used-first: a name you
+            # already know is faster to scan for than a rank that shifts as usage counts change elsewhere.
+            known = sorted(known, key=lambda tn: tn[0].lower())
             self.known = QListWidget()
             self.known.setMinimumHeight(100)
             # Newspaper-style columns (fills one column top to bottom, then wraps to the next) instead of one long
