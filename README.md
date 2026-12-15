@@ -45,6 +45,8 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Render mode** (`python main.py render model.glb --out renders`) that makes depth, normal, Canny, line and part-ID maps for AI image tools, reference sheets and screenshots from the command line, for one model or a whole folder.
 - **AI render via ComfyUI**: send a depth, normal, Canny, line or part-ID map of the current view to your own ComfyUI server (SDXL Turbo, ControlNet and so on) and get a picture back, from the AI panel (Ctrl+Shift+F12) or the command line. Nothing is bundled and nothing leaves your network.
 
+![Comfyui](examples/comfyui_car2.png)
+
 - **AI texture editing**: edit a texture with a prompt, or upscale many at once, using your ComfyUI server. Saved actions, UV-island masking, tiled edits for big textures, upscale limits and UV-stretch warnings, a progress bar, and Revert. See the [guide](GUIDE.md#ai-actions-and-texture-editing).
 - **Visual search (optional)**: find a model by what it looks like ("mossy rock", "red toy bicycle") even when nothing in its name, tags or notes says so, using a small on-device image model. Nothing leaves your machine. `python main.py visual-index FOLDER` builds the index, `--search "..."` searches it; an AI assistant can use the same index through the MCP server. See [Visual search](GUIDE.md#visual-search).
 
