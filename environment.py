@@ -391,16 +391,6 @@ def pano_frame_matrix(up: str, yaw_deg: float) -> np.ndarray:
     return np.stack(cols, 1)
 
 
-def sky_actor_matrix(up: str, yaw_deg: float) -> np.ndarray:
-    """3x3: how to orient the skybox actor so its *unrotated* texture (the panorama, resized but otherwise untouched --
-    see _sync_skybox) reads the same as reproject_panorama(disp, up, yaw_deg) would have. vtkSkybox samples its texture
-    by applying the actor's own inverse transform to the camera's view ray before looking it up (the standard way a
-    'rotate the skybox' feature is done cheaply, e.g. in Roblox or Unity) -- the inverse of pano_frame_matrix, which
-    goes the other way (a world direction into the panorama's frame, for the lighting math). Setting this as the
-    actor's matrix every frame costs a 3x3 of arithmetic; re-resampling and re-uploading the image did not."""
-    return pano_frame_matrix(up, yaw_deg).T
-
-
 REFL_TEX_W = 512                 # the reflection map: 512 x 256, mipmapped (about 0.5 MB on the GPU)
 REFL_MAX_LOD = 5.0               # the blurriest mip used for rough surfaces: 16 x 8 texels
 REFL_SH_FROM = 0.55              # from this roughness the nine-number reflection is blended in ...

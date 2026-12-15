@@ -9,14 +9,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from environment import (takes_albedo_here, blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN_PRESETS, ENV_DEFAULTS,
     env_shader_code, EnvironmentPanel, floor_texture_array, frame_to_world, numpy_to_vtk_image, pano_available,
-    pano_frame_matrix, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama, sky_actor_matrix,
+    pano_frame_matrix, pano_prefilter, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama,
     SKY_TEX_W, sun_dir_frame)
 import ground_material
 from viewer_helpers import BLOB_DROP, FLOOR_DROP
 from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, has_base_texture, takes_reflection_map
 from pathlib import Path
 from procedural_pano import PROC_PREFIX
-from vtkmodules.vtkCommonMath import vtkMatrix4x4
 from vtkmodules.vtkFiltersSources import vtkPlaneSource
 from vtkmodules.vtkRenderingCore import vtkActor, vtkLight, vtkPolyDataMapper, vtkSkybox, vtkTexture
 
@@ -241,28 +240,20 @@ class EnvironmentMixin:
             self.env["path"] = ""
             self._pano, self._pano_path, self._sky_key = None, "", None
 
-    def _sky_actor_matrix(self) -> vtkMatrix4x4:
-        """The skybox actor's own transform carries the up-axis and yaw turn now (see sky_actor_matrix): a 3x3 of
-        arithmetic every frame, instead of the image resample + fresh GPU upload _sync_skybox used to redo on every
-        turntable step while the sky turns with the camera -- confirmed as the actual cost (independent of the
-        panorama's resolution), since a texture swap makes some GPU drivers rebuild the texture object from scratch."""
-        r = sky_actor_matrix(self.up_axis, self.env["yaw"])
-        m = vtkMatrix4x4()
-        for i in range(3):
-            for j in range(3):
-                m.SetElement(i, j, float(r[i, j]))
-        return m
-
-    def _sync_skybox(self):
+    def _sync_skybox(self, preview: bool = False):
         want = self._env_on("skybox") and self._pano is not None
         if want:
             blur = float(self.env.get("sky_blur", 0.0))      # blur = a smaller texture, smoothly enlarged
-            ow = max(64, int(SKY_TEX_W * (1.0 - 0.94 * blur)) // 2 * 2)
-            key = (self._pano_path, ow)               # the texture no longer bakes in up-axis or yaw -- just the
-            if key != self._sky_key:                  # panorama resized, which only needs redoing when those change
-                arr = reproject_panorama(self._pano["disp"], "Y", 0.0, ow)
-                # reuse the same vtkImageData (and so the same GPU texture object) where the size hasn't changed,
-                # rather than handing the texture a new one every time -- see numpy_to_vtk_image.
+            ow = 256 if preview else max(64, int(SKY_TEX_W * (1.0 - 0.94 * blur)) // 2 * 2)
+            key = (self._pano_path, self.up_axis, round(self.env["yaw"], 1), ow)
+            if key != self._sky_key:
+                pf_key = (self._pano_path, ow)        # the slow part of reprojecting (averaging the source panorama
+                if pf_key != self._sky_prefilt_key:    # down to size) doesn't depend on yaw, so a turntable turning
+                    self._sky_prefilt = pano_prefilter(self._pano["disp"], ow)    # the sky every frame needn't redo it
+                    self._sky_prefilt_key = pf_key
+                arr = reproject_panorama(self._sky_prefilt, self.up_axis, self.env["yaw"], ow, prefiltered=True)
+                # reuse the same vtkImageData (and so the same GPU texture object) frame to frame where the size
+                # hasn't changed, rather than handing the texture a new one every time -- see numpy_to_vtk_image.
                 self._sky_img = numpy_to_vtk_image(arr, reuse=self._sky_img)
                 if self._sky_tex is None:
                     self._sky_tex = vtkTexture()
@@ -276,7 +267,6 @@ class EnvironmentMixin:
                     self._skybox.UseBoundsOff()          # never let the sky affect camera framing
                 self._sky_tex.Modified()
                 self._sky_key = key
-            self._skybox.SetUserMatrix(self._sky_actor_matrix())
             if not self._sky_added:
                 self.renderer.AddActor(self._skybox)
                 self._sky_added = True
@@ -446,14 +436,14 @@ class EnvironmentMixin:
         self.env["sun_az"] = (az0 + deg + 180.0) % 360.0 - 180.0
         if self._pano is not None:                         # the sky turns with the sun
             self.env["yaw"] = (yaw0 + deg + 180.0) % 360.0 - 180.0
-        self._sync_skybox()                                 # just a matrix update now, however fast the mouse moves
+        self._sync_skybox(preview=True)                    # small texture while dragging: stays smooth
         self._sync_shadow()
         self._sync_env_lights()
         self.rw.Render()
 
     def _finish_lighting_drag(self):
         self._light_drag = None
-        self._sync_skybox()
+        self._sync_skybox()                                # full-quality sky once the drag ends
         self._save_env()
         if self._env_panel is not None:
             self._env_panel.set_env(self.env, self._pano_path)
