@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFileDialog, QMenu
 from PySide6.QtWidgets import QListWidgetItem, QAbstractItemView
@@ -123,6 +123,15 @@ class NavigationMixin:
                 it.setForeground(QColor("#6b7480"))
                 it.setToolTip(p + "\n(not found right now)")
             self.fav_list.addItem(it)
+        if favs:
+            # Column width sized to the longest favourite currently shown (capped, so one long folder name
+            # can't force everything down to a single column); long names still elide with a full-path tooltip.
+            fm = self.fav_list.fontMetrics()
+            widest = max((fm.horizontalAdvance("★ " + (os.path.basename(p.rstrip("\\/")) or p))
+                          for p in favs), default=fm.horizontalAdvance("★ some favourite"))
+            col_w = min(max(widest + 24, fm.horizontalAdvance("★ some favourite")), 260)
+            row_h = self.fav_list.sizeHintForRow(0) if self.fav_list.count() else fm.height() + 10
+            self.fav_list.setGridSize(QSize(col_w, row_h))
         self.fav_label.setVisible(bool(favs))
         self.fav_list.setVisible(bool(favs))             # no empty box when there are no favourites
 

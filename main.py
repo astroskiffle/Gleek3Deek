@@ -79,7 +79,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSizePolicy, QSlider, QTabWidget)
 from PySide6.QtWidgets import QDockWidget, QScrollArea, QTabBar
 from PySide6.QtWidgets import (
-    QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
     QHeaderView, QMainWindow, QSplitter, QStackedWidget, QToolButton, QTreeView, QVBoxLayout, QWidget,
     QAbstractItemView, QStyle, QStyledItemDelegate, QStyleOptionViewItem)
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (registers GL backend)
@@ -161,6 +161,13 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.fav_list = QListWidget()
         self.fav_list.setObjectName("favList")
         self.fav_list.setMaximumHeight(132)
+        # Newspaper-style columns (fills one column top to bottom, then wraps to the next) instead of one long
+        # single-column list, so the fixed height shows more favourites at once and widening the sidebar
+        # (it's in a resizable splitter) reveals further columns rather than just adding empty space.
+        self.fav_list.setFlow(QListView.Flow.TopToBottom)
+        self.fav_list.setWrapping(True)
+        self.fav_list.setResizeMode(QListView.ResizeMode.Adjust)
+        self.fav_list.setUniformItemSizes(True)
         self.fav_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.fav_list.itemClicked.connect(lambda it: self._open_folder_entry(it.data(Qt.UserRole)))
         self.fav_list.customContextMenuRequested.connect(self._fav_list_menu)
