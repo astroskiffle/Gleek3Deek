@@ -205,18 +205,25 @@ class AnimationPreview:
         self.cache = {}
         self.active = False
         # The panorama skybox is real per-frame work (a resample plus a texture upload) even kept as cheap as
-        # _sync_skybox can manage, and while lighting follows the camera it has to run every frame of the preview.
-        # Swap it for the flat sky gradient for the run of the preview -- the model, materials and lighting still
-        # show correctly, only the photographic sky background doesn't -- and bring the real skybox back in end()
-        # (and discard()). The export itself never goes through this class, so the written file is unaffected.
-        self._sky_was = (hasattr(viewer, "_env_on") and viewer._env_on("skybox")
-                          and getattr(viewer, "_pano", None) is not None)   # matches _sync_skybox's own "want"
-        self._grad_was = bool(getattr(viewer, "env", {}).get("gradient_bg"))
-        if self._sky_was:
-            viewer.env["skybox"] = False
-            viewer.env["gradient_bg"] = True
-            viewer._sync_skybox()
-            viewer._sync_background()
+        # _sync_skybox can manage -- but only follow-light's turntable_step actually touches it every frame (a
+        # static skybox is never resynced while scrubbing). So it's swapped for the flat sky gradient only while
+        # follow-light is on, not for the whole preview; see _set_follow_sky, called fresh from show() every frame,
+        # since the checkbox can be toggled mid-scrub. None here means "not currently swapped".
+        self._sky_was = None
+        self._grad_was = None
+
+    def _set_follow_sky(self, follow_light: bool):
+        v = self.v
+        if self._sky_was is None:
+            if follow_light and hasattr(v, "_env_on") and v._env_on("skybox") \
+                    and getattr(v, "_pano", None) is not None:        # matches _sync_skybox's own "want"
+                self._sky_was, self._grad_was = True, bool(v.env.get("gradient_bg"))
+                v.env["skybox"] = False
+                v.env["gradient_bg"] = True
+                v._sync_skybox()
+                v._sync_background()
+        elif not follow_light:
+            self._restore_sky()
 
     def show(self, opts: dict, i: int):
         v = self.v
@@ -224,6 +231,7 @@ class AnimationPreview:
         i = min(max(0, int(i)), n - 1)
         steps, factors = _plan(opts, n)
         self.active = True
+        self._set_follow_sky(bool(opts.get("follow_light", True)))
         v.turntable_restore(self.base, render=False)          # one picture at the end: no in-between ones to flicker
         ranks = zoom = None
         zc = None
@@ -267,10 +275,13 @@ class AnimationPreview:
         v.rw.Render()
 
     def _restore_sky(self):
-        """Put the real skybox (if it was on) back in place of the preview's flat gradient stand-in."""
+        """Put the real skybox (if it was swapped out) back in place of the preview's flat gradient stand-in."""
         if self._sky_was:
             self.v.env["skybox"] = True
             self.v.env["gradient_bg"] = self._grad_was
+            self.v._sync_skybox()
+            self.v._sync_background()
+        self._sky_was = None
 
     def discard(self):
         """Forget the preview without putting anything back (the scene it belonged to is gone)."""
