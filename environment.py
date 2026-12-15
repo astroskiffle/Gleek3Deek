@@ -499,13 +499,26 @@ def hemisphere_envmap(env: dict, up: str, ambient: float = 1.0, out_w: int = 128
     return out.astype(np.float32)
 
 
-def numpy_to_vtk_image(arr: np.ndarray):
-    """uint8 HxWxC (row 0 = top) -> vtkImageData (VTK rows run bottom to top)."""
+def numpy_to_vtk_image(arr: np.ndarray, reuse: "vtkImageData | None" = None):
+    """uint8 HxWxC (row 0 = top) -> vtkImageData (VTK rows run bottom to top). With `reuse` of the same width and
+    height, this overwrites that image's existing pixel buffer in place instead of building a new vtkImageData and
+    a new scalar array -- worth it for a texture refreshed every frame (the skybox while the sky turns with the
+    camera): swapping in a whole new vtkImageData each time makes VTK treat the texture's input as newly connected,
+    which some GPU drivers answer by tearing down and recreating the GL texture object from scratch rather than
+    just re-uploading its pixels, and that churn costs the same every frame regardless of how small the image is."""
     h, w, c = arr.shape
-    img = vtkImageData()
+    flat = np.ascontiguousarray(arr[::-1]).reshape(-1, c)
+    if reuse is not None:
+        dims = reuse.GetDimensions()
+        vtk_arr = reuse.GetPointData().GetScalars()
+        if (dims[0], dims[1]) == (w, h) and vtk_arr is not None \
+                and vtk_arr.GetNumberOfTuples() == flat.shape[0] and vtk_arr.GetNumberOfComponents() == c:
+            numpy_support.vtk_to_numpy(vtk_arr)[:] = flat
+            reuse.Modified()
+            return reuse
+    img = reuse if reuse is not None else vtkImageData()
     img.SetDimensions(w, h, 1)
-    img.GetPointData().SetScalars(
-        numpy_support.numpy_to_vtk(np.ascontiguousarray(arr[::-1]).reshape(-1, c), deep=True))
+    img.GetPointData().SetScalars(numpy_support.numpy_to_vtk(flat, deep=True))
     return img
 
 

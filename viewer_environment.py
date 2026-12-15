@@ -251,18 +251,20 @@ class EnvironmentMixin:
                 if pf_key != self._sky_prefilt_key:    # down to size) doesn't depend on yaw, so a turntable turning
                     self._sky_prefilt = pano_prefilter(self._pano["disp"], ow)    # the sky every frame needn't redo it
                     self._sky_prefilt_key = pf_key
-                img = numpy_to_vtk_image(reproject_panorama(self._sky_prefilt, self.up_axis,
-                                                            self.env["yaw"], ow, prefiltered=True))
+                arr = reproject_panorama(self._sky_prefilt, self.up_axis, self.env["yaw"], ow, prefiltered=True)
+                # reuse the same vtkImageData (and so the same GPU texture object) frame to frame where the size
+                # hasn't changed, rather than handing the texture a new one every time -- see numpy_to_vtk_image.
+                self._sky_img = numpy_to_vtk_image(arr, reuse=self._sky_img)
                 if self._sky_tex is None:
                     self._sky_tex = vtkTexture()
                     self._sky_tex.InterpolateOn()
                     self._sky_tex.MipmapOn()
                     self._sky_tex.SetColorModeToDirectScalars()
+                    self._sky_tex.SetInputData(self._sky_img)
                     self._skybox = vtkSkybox()
                     self._skybox.SetProjectionToSphere()
                     self._skybox.SetTexture(self._sky_tex)
                     self._skybox.UseBoundsOff()          # never let the sky affect camera framing
-                self._sky_tex.SetInputData(img)
                 self._sky_tex.Modified()
                 self._sky_key = key
             if not self._sky_added:
