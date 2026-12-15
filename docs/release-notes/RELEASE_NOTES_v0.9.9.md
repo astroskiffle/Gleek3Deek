@@ -55,8 +55,8 @@ and Notes tabs and the toolbar, and visual search (phase 1): find a model by wha
 
 ## Added
 
-- **Visual search (Phase 1 of 4; optional, off until installed): find a model by what it looks like.** A search for "mossy
-  rock" or "red toy bicycle" can now match a file whose name, tags and notes say nothing about either, using a small
+- **Visual search (Phase 1 of 4; optional, off until installed): find a model by what it looks like.** A search for "rusty
+  key" or "red toy bicycle" can now match a file whose name, tags and notes say nothing about either, using a small
   on-device image model (CLIP). Nothing leaves the machine: no picture, thumbnail or search phrase is sent anywhere, and
   none of it is used to train any model. `python main.py visual-index FOLDER` builds a local index (one small thumbnail
   per model, embedded and then removed again; only the embedding vector is kept, in a sidecar file next to the library),
@@ -65,5 +65,4 @@ and Notes tabs and the toolbar, and visual search (phase 1): find a model by wha
   style as the library-write tools). Needs the optional `torch` and `open-clip-torch` packages
   (`install_visual_search.bat`, or `install_visual_search_exe.bat` for the packaged program, CPU only, no graphics card
   needed); without them, both the command line and the MCP tools answer with a plain message instead of failing. See
-  [Visual search](GUIDE.md#visual-search) in the guide, and `claude/POLYDEX_FEATURE_STRATEGY.md` in the project for the
-  phased plan this is the first phase of.
+  [Visual search](GUIDE.md#visual-search) in the guide, in the project for the phased plan this is the first phase of.
