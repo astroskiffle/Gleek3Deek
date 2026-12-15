@@ -1,6 +1,7 @@
 # Gleek3Deek v0.9.9
 
-(In progress. Entries are added here as each change is made.)
+A much faster Animation-tab preview when lighting follows the camera, a round of UI polish across the Parts, Gallery
+and Notes tabs and the toolbar, and visual search (phase 1): find a model by what it looks like.
 
 ## Fixed
 
