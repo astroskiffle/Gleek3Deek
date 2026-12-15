@@ -257,6 +257,7 @@ class HudMixin:
         """How the model is drawn and lit."""
         for a in (self.act_transp, self.act_edges, self.act_sharp):
             menu.addAction(a)
+        menu.addSeparator()
         menu.addAction(self.act_pt)
         menu.addMenu(self.m_ptq)
         menu.addAction(self.act_emissive)
@@ -264,6 +265,7 @@ class HudMixin:
         menu.addAction(self.act_bloom)
         menu.addMenu(self.m_bloom_strength)
         menu.addMenu(self.m_bloom_size)
+        menu.addSeparator()
         menu.addAction(self.act_vtint)
         menu.addAction(self.act_mctint)
         menu.addAction(self.act_glass)

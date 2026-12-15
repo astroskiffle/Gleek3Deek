@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QSlider, QSpinBox, QTabWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget
 from PySide6.QtCore import Signal
@@ -236,7 +236,11 @@ class ScenePanel(QWidget):
         page = QWidget()
         root = QVBoxLayout(page)
         root.setSpacing(8)
-        self.tabs.addTab(page, "View")
+        vsa = QScrollArea()                          # scrolls itself on a short dock instead of pushing the Ground/
+        vsa.setWidgetResizable(True)                  # Camera/Display/Screenshot controls (and the tab bar itself,
+        vsa.setFrameShape(QFrame.NoFrame)             # since the whole ScenePanel is itself inside a dock-level
+        vsa.setWidget(page)                           # scroll area) out of reach -- same fix as the Materials UV tab
+        self.tabs.addTab(vsa, "View")
 
         def heading(text):
             lab = QLabel(text)

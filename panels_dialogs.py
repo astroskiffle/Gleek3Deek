@@ -386,12 +386,15 @@ class TransferDialog(QDialog):
         self.recent = QListWidget()
         if recent:
             lay.addWidget(QLabel("Folders used before (double-click to choose):"))
-            self.recent.setMaximumHeight(130)
+            # No hard height cap (same fix as the Tags dialog's known-tags list): with a stretch factor instead,
+            # resizing the dialog taller shows more recent folders rather than just adding dead space. Single
+            # column, unlike Tags -- folder paths are long and variable-width, so columns wouldn't help here.
+            self.recent.setMinimumHeight(100)
             for p in recent:
                 self.recent.addItem(p)
             self.recent.itemClicked.connect(lambda it: self.edit.setText(it.text()))
             self.recent.itemDoubleClicked.connect(lambda it: (self.edit.setText(it.text()), self._ok()))
-            lay.addWidget(self.recent)
+            lay.addWidget(self.recent, 1)
         self.companions_box = QCheckBox("Include the files a model needs (an OBJ's .mtl and textures, a glTF's .bin and images)")
         self.companions_box.setChecked(companions)
         lay.addWidget(self.companions_box)
