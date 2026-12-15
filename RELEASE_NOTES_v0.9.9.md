@@ -2,6 +2,16 @@
 
 (In progress. Entries are added here as each change is made.)
 
+## Fixed
+
+- **The Animation tab's live preview no longer slows to a crawl with "Lighting turns with the camera" on.** Scrubbing
+  or playing the preview with follow-light enabled was rebuilding and re-uploading the panorama skybox's texture from
+  scratch on every single frame, regardless of the panorama's resolution or the model's size — that per-frame churn,
+  not the maths of the reprojection itself, was the real cost. The live preview now swaps the real skybox for the
+  flat sky gradient for as long as follow-light is on, and puts the real skybox straight back the instant the preview
+  ends or follow-light is unticked mid-scrub. The exported animation, and the preview with follow-light off, are
+  unaffected — both still use the real skybox exactly as before.
+
 ## Added
 
 - **Visual search (Phase 1 of 4; optional, off until installed): find a model by what it looks like.** A search for "mossy
