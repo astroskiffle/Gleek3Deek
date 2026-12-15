@@ -154,6 +154,23 @@ class PartsList(QTreeWidget):
             p.setExpanded(True)
             p = p.parent()
 
+    def set_filter(self, text: str):
+        """Hide leaves (and groups with no matching leaf left) whose name doesn't contain text. A matching
+        group is expanded so the match doesn't need a manual click to reveal; an empty text restores everything
+        without touching expand state, so filtering never collapses a group the user had opened on purpose."""
+        q = text.strip().lower()
+        it = QTreeWidgetItemIterator(self)
+        while it.value():
+            n = it.value()
+            if n.data(0, self.ROLE_PART) != -1:
+                n.setHidden(bool(q) and q not in n.text(0).lower())
+            it += 1
+        for g in self._groups():
+            visible = any(not leaf.isHidden() for leaf in self.leaves(g))
+            g.setHidden(bool(q) and not visible)
+            if q and visible:
+                g.setExpanded(True)
+
     def sync_groups(self):
         """Give every group the tick state of what is under it (ticked, unticked or partly)."""
         was = self.blockSignals(True)

@@ -7,7 +7,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QPushButton, QSlider, QTabWidget
 from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox, QSpinBox
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 from PySide6.QtWidgets import QColorDialog, QMenu, QProgressBar
 import cad_materials as CM
 from formats import _cells, human_size
@@ -102,7 +102,13 @@ class MaterialsPanel(QWidget):
         root.addWidget(self.tabs, 1)
         pw = QWidget()
         pl = QVBoxLayout(pw)
+        self.parts_filter = QLineEdit()
+        self.parts_filter.setPlaceholderText("Filter parts by name…")
+        self.parts_filter.setClearButtonEnabled(True)
+        self.parts_filter.setToolTip("Show only parts (and the groups holding them) whose name matches")
+        pl.addWidget(self.parts_filter)
         self.parts = PartsList()
+        self.parts_filter.textChanged.connect(self.parts.set_filter)
         self.parts.itemChanged.connect(self._part_toggled)
         self.parts.itemSelectionChanged.connect(self._parts_selected)
         viewer.part_picked.connect(self._on_part_picked)
@@ -127,8 +133,9 @@ class MaterialsPanel(QWidget):
                 b.clicked.connect(fn)
                 row.addWidget(b)
             pl.addLayout(row)
+        sec_mat = CollapsibleSection('Default material', 'parts_defmat', viewer.settings, expanded=True,
+                                     tip="The material used for parts that came with none")
         mrow = QHBoxLayout()
-        mrow.addWidget(QLabel("Default material"))
         self.defmat = QComboBox()
         self.defmat.addItem("Automatic (aluminium for CAD)", "auto")
         self.defmat.addItem("As loaded (plain grey-blue)", "none")
@@ -144,9 +151,12 @@ class MaterialsPanel(QWidget):
         self.defmat_colour.clicked.connect(self._defmat_pick_colour)
         mrow.addWidget(self.defmat, 1)
         mrow.addWidget(self.defmat_colour)
-        pl.addLayout(mrow)
+        sec_mat.body_layout.addLayout(mrow)
+        pl.addWidget(sec_mat)
+        sec_exp = CollapsibleSection('Explode', 'parts_explode', viewer.settings, expanded=True,
+                                     tip="Move the parts apart from the centre of the model, to look inside an assembly")
         erow = QHBoxLayout()
-        erow.addWidget(QLabel("Explode"))
+        erow.addWidget(QLabel("Amount"))
         self.explode_slider = QSlider(Qt.Horizontal)
         self.explode_slider.setRange(0, 100)
         self.explode_slider.setToolTip("Move the parts apart from the centre of the model, to look inside an assembly.\n"
@@ -156,7 +166,7 @@ class MaterialsPanel(QWidget):
         self.explode_slider.valueChanged.connect(self._explode_changed)
         erow.addWidget(self.explode_slider, 1)
         erow.addWidget(self.explode_label)
-        pl.addLayout(erow)
+        sec_exp.body_layout.addLayout(erow)
         srow = QHBoxLayout()
         srow.addWidget(QLabel("Style"))
         self.explode_style = QComboBox()
@@ -166,18 +176,19 @@ class MaterialsPanel(QWidget):
                                       "Along X / Y / Z: parts move only along that axis, like a technical drawing.")
         self.explode_style.currentIndexChanged.connect(lambda _i: viewer.set_explode_style(self.explode_style.currentData()))
         srow.addWidget(self.explode_style, 1)
-        pl.addLayout(srow)
+        sec_exp.body_layout.addLayout(srow)
         self.explode_avoid = QCheckBox("Keep parts from overlapping")
         self.explode_avoid.setToolTip("After moving the parts, push apart any whose boxes still overlap, so a small part comes\n"
                                       "out of the shell around it. Skipped for models with more than 500 parts.")
         self.explode_avoid.toggled.connect(lambda on: viewer.set_explode_avoid(on))
-        pl.addWidget(self.explode_avoid)
+        sec_exp.body_layout.addWidget(self.explode_avoid)
         self.explode_split = QCheckBox("Split parts into pieces")
         self.explode_split.setToolTip("For a model whose parts are each one big mesh (a whole car body, wheels and interior in a few objects):\n"
                                       "every separate piece inside a part is moved on its own, grouped by which side of the part it lies on.\n"
                                       "Ticked automatically for models with fewer than 30 parts. Tick or untick it to choose for this model.")
         self.explode_split.toggled.connect(lambda on: viewer.set_explode_split("on" if on else "off"))
-        pl.addWidget(self.explode_split)
+        sec_exp.body_layout.addWidget(self.explode_split)
+        pl.addWidget(sec_exp)
         hint = QLabel("Untick a part (or a whole group) to hide it. Click a part to outline it in the view; Shift-click or Ctrl-click "
                       "selects several (Ctrl+A selects all), and Space or the buttons show or hide the whole "
                       "selection. Hidden parts are left out of exports.")
@@ -726,6 +737,7 @@ class MaterialsPanel(QWidget):
 
     def refresh(self):
         v = self.viewer
+        self.parts_filter.clear()                    # a filter from the previous model shouldn't hide the new one
         self._defmat_sync()
         self._explode_sync()
         self.view_box.blockSignals(True)

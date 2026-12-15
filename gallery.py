@@ -1422,6 +1422,18 @@ class Gallery(QListWidget):
             p.setBrush(QColor(77, 163, 255, 40))
             p.drawRoundedRect(self.visualItemRect(self._drop_item).adjusted(1, 1, -1, -1), 6, 6)
             p.end()
+        elif self.count() == 0 and self._entries:
+            # self._entries is the unfiltered listing: non-empty here means a search/filter hid everything,
+            # distinct from a genuinely empty folder below -- otherwise both looked like the same blank viewport
+            p = QPainter(self.viewport())
+            p.setPen(QColor("#6b7480"))
+            p.drawText(self.viewport().rect(), Qt.AlignCenter, "No files match your search")
+            p.end()
+        elif self.count() == 0 and not self._entries and self.folder:
+            p = QPainter(self.viewport())
+            p.setPen(QColor("#6b7480"))
+            p.drawText(self.viewport().rect(), Qt.AlignCenter, "This folder has no models")
+            p.end()
 
     def _in_grid_order(self, paths) -> list:
         rank = {os.path.normcase(p): i for i, p in enumerate(self._order)}

@@ -299,6 +299,8 @@ class NotesTab(QWidget):
         self._part_label()
         empty = ("<p style='color:gray'>No notes yet. Type your note in the box above, then click <b>Add note</b>.</p>"
                  if s is not None and not s.notes else
+                 "<p style='color:gray'>No notes match this filter.</p>"
+                 if s is not None and s.notes and self.list.count() == 0 else
                  "<p style='color:gray'>Select a note in the list to read it and its replies.</p>")
         self.detail.setHtml(thread_html(n) if n else empty)
         self._buttons()
