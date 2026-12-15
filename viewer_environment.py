@@ -9,8 +9,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from environment import (takes_albedo_here, blob_texture_array, clean_env, dir_to_azel, ENV_BUILTIN_PRESETS, ENV_DEFAULTS,
     env_shader_code, EnvironmentPanel, floor_texture_array, frame_to_world, numpy_to_vtk_image, pano_available,
-    pano_frame_matrix, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama, SKY_TEX_W,
-    sun_dir_frame)
+    pano_frame_matrix, pano_prefilter, panorama_thumbnail, prepare_panorama, read_panorama, reproject_panorama,
+    SKY_TEX_W, sun_dir_frame)
 import ground_material
 from viewer_helpers import BLOB_DROP, FLOOR_DROP
 from formats import _log_size, _mapper_data, _shader_error_since, cutout_attach, has_base_texture, takes_reflection_map
@@ -247,8 +247,12 @@ class EnvironmentMixin:
             ow = 256 if preview else max(64, int(SKY_TEX_W * (1.0 - 0.94 * blur)) // 2 * 2)
             key = (self._pano_path, self.up_axis, round(self.env["yaw"], 1), ow)
             if key != self._sky_key:
-                img = numpy_to_vtk_image(reproject_panorama(self._pano["disp"], self.up_axis,
-                                                            self.env["yaw"], ow))
+                pf_key = (self._pano_path, ow)        # the slow part of reprojecting (averaging the source panorama
+                if pf_key != self._sky_prefilt_key:    # down to size) doesn't depend on yaw, so a turntable turning
+                    self._sky_prefilt = pano_prefilter(self._pano["disp"], ow)    # the sky every frame needn't redo it
+                    self._sky_prefilt_key = pf_key
+                img = numpy_to_vtk_image(reproject_panorama(self._sky_prefilt, self.up_axis,
+                                                            self.env["yaw"], ow, prefiltered=True))
                 if self._sky_tex is None:
                     self._sky_tex = vtkTexture()
                     self._sky_tex.InterpolateOn()

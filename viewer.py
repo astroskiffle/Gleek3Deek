@@ -120,6 +120,7 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         self._env_lights = None
         self._env_lights_added = False
         self._pano, self._pano_path, self._sky_key = None, "", None
+        self._sky_prefilt, self._sky_prefilt_key = None, None    # the slow part of reprojecting the sky, cached per (pano, size)
         self._sky_tex = self._skybox = None
         self._refl_tex, self._refl_for, self._refl_broken = None, None, False   # PBR panorama reflections
         self._mr_broken = False                                                 # per-pixel metallic-roughness maps

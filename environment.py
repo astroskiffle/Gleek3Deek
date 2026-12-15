@@ -410,15 +410,23 @@ def prepare_panorama(lin: np.ndarray) -> dict:
             "sh_rad": sh_radiance(disp), "refl": reflection_map(disp)}
 
 
-def reproject_panorama(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = SKY_TEX_W) -> np.ndarray:
-    """Resample the panorama so its 'up' matches the model's up axis and apply the yaw."""
+def pano_prefilter(disp: np.ndarray, out_w: int) -> np.ndarray:
+    """The source panorama averaged down to roughly `out_w` wide, the part of reproject_panorama's work that depends only
+    on the panorama and the output size -- not on the yaw -- so a caller that re-projects the same panorama at many yaws
+    (the sky turning with the camera through an animation) can do this once and pass the result back in as `disp`."""
+    k = max(1, disp.shape[1] // out_w)
+    return _block_mean(disp, k) if k > 1 else disp
+
+
+def reproject_panorama(disp: np.ndarray, up: str, yaw_deg: float, out_w: int = SKY_TEX_W, prefiltered: bool = False) -> np.ndarray:
+    """Resample the panorama so its 'up' matches the model's up axis and apply the yaw. `prefiltered=True` means `disp`
+    already went through pano_prefilter at this `out_w`, so that (the expensive part) isn't redone here."""
     oh, ow = out_w // 2, out_w
     jj, ii = np.meshgrid((np.arange(ow) + 0.5) / ow, 1.0 - (np.arange(oh) + 0.5) / oh)
     d_img = _rot_y(world_to_frame(equirect_dir(jj, ii), up), -math.radians(yaw_deg))
     us, vs = dir_to_equirect(d_img)
-    k = max(1, disp.shape[1] // out_w)               # pre-filter so small textures blur, not alias
-    if k > 1:
-        disp = _block_mean(disp, k)
+    if not prefiltered:
+        disp = pano_prefilter(disp, out_w)            # pre-filter so small textures blur, not alias
     sh, sw, _ = disp.shape
     col = us * sw - 0.5
     row = np.clip((1.0 - vs) * sh - 0.5, 0, sh - 1)
