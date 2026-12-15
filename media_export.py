@@ -248,7 +248,7 @@ class AnimationPreview:
                     self.cache[key] = _zoom_curve(v, opts, factors, ranks)
                 zc = self.cache[key]
             _explode_to(v, factors[i], opts, ranks, render=False)
-        v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)), render=False, preview=True)
+        v.turntable_step(float(sum(steps[:i + 1])), bool(opts.get("follow_light", True)), render=False)
         if zoom is not None:
             _zoom_camera(v, zoom, zc[i] if zc is not None else 0.0, render=False)
         v.rw.Render()

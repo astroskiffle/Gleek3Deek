@@ -283,13 +283,12 @@ class CaptureMixin:
         if render:
             self.rw.Render()
 
-    def turntable_step(self, deg: float, follow_light: bool = True, render: bool = True, preview: bool = False):
+    def turntable_step(self, deg: float, follow_light: bool = True, render: bool = True):
         """Turn the camera by `deg` around the model's up axis, keeping the horizon level (even when the viewer is in free
         rotation and the camera is tilted). With follow_light the sun and the sky turn by the same amount, so the model
-        seems to spin under fixed lights; without it the lighting stays fixed in the world. `preview` draws the skybox at
-        the same small, fast size used while dragging the lighting dial in the Environment panel -- the viewport preview
-        scrubs through many frames a second and would otherwise re-project the full panorama on every one; the export
-        itself never passes this, so the written file still gets the full-quality sky."""
+        seems to spin under fixed lights; without it the lighting stays fixed in the world. The skybox itself is turned
+        by orienting its actor (see _sync_skybox / sky_actor_matrix) rather than by re-rendering its texture, so this
+        is cheap enough to call every frame of a turntable animation, preview included."""
         cam = self.renderer.GetActiveCamera()
         u = np.array(self._axes_vectors()[0])
         self._level_horizon()
@@ -302,7 +301,7 @@ class CaptureMixin:
                 self.env["sun_az"] = (self.env["sun_az"] + deg + 180.0) % 360.0 - 180.0
                 if self._pano is not None:
                     self.env["yaw"] = (self.env["yaw"] + deg + 180.0) % 360.0 - 180.0
-                self._sync_skybox(preview=preview)
+                self._sync_skybox()
                 self._sync_shadow()
                 self._sync_env_lights()
         self.renderer.ResetCameraClippingRange()
