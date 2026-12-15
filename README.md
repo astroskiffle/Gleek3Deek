@@ -24,6 +24,9 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Opens instantly** on double-click, with the camera fitted to the model. Previous/next browsing with the arrow keys.
 - **Material views:** albedo, normals, texture inspector with channel previews, and a parts list to hide or isolate pieces.
 - **MatCap shading** with five ZBrush-style procedural materials, a live MatCap editor and **split compare** against normal shading
+
+![matcap](images/france.jpg)
+
 - **Environment lighting:** panorama sky, sun, soft shadow, **panorama irradiance** (diffuse light from the sky image), **PBR materials** (metallic/roughness look; glossy surfaces reflect the loaded panorama) and **Fake AO**, tuned to stay fast on low-end machines.
 
 - **Scene tools:** ground grid, field of view, saved camera views, orthographic mode, auto-orbit, screenshots up to 4× with a transparent background.
@@ -34,6 +37,9 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Generate UVs**: make UVs for models that have none (STL, PLY, scans), with the built-in box method or xatlas if installed, check them with the UV tests, bake vertex colours into a texture, and export to a new file.
 - **Texture audit and mesh diagnostics:** oversized or non-power-of-two textures, holes, non-manifold edges, flipped faces and more.
 - **Measurements and cross-section** for checking real-world scale.
+
+![cross](images/Cutaway3.jpg)
+  
 - **Review notes and pins:** write notes on a model, pin them to points on its parts, resolve them, and export an HTML report with a picture of each pin's view. Notes sit in a small JSON file beside the model, never inside it. See the [guide](GUIDE.md#review-notes-and-pins).
 - **LOD preview** to see how a model looks at a fraction of its faces.
 
