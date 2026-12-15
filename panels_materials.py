@@ -462,6 +462,42 @@ class MaterialsPanel(QWidget):
         mhint.setObjectName("barLabel")
         mhint.setWordWrap(True)
         ml.addWidget(mhint)
+
+        sec_lod = CollapsibleSection('Level of detail', 'lod', viewer.settings, expanded=False,
+                                     tip="Preview how the model looks with fewer triangles")
+        ll = sec_lod.body_layout
+        lod_intro = QLabel("Preview how the model looks with fewer triangles. Levels are made from the original, "
+                           "one part at a time, in the background.")
+        lod_intro.setWordWrap(True)
+        ll.addWidget(lod_intro)
+        self.lod_btn = QPushButton("Generate LOD previews (50%, 25%, 10%)")
+        self.lod_btn.setToolTip("Not done automatically: simplifying a large model takes a while")
+        self.lod_btn.clicked.connect(lambda: viewer.lod_generate())
+        ll.addWidget(self.lod_btn)
+        self.lod_state = QLabel("")
+        self.lod_state.setWordWrap(True)
+        self.lod_state.setObjectName("barLabel")
+        ll.addWidget(self.lod_state)
+        lrow = QHBoxLayout()
+        lrow.addWidget(QLabel("Show"))
+        self.lod_box = QComboBox()
+        self.lod_box.currentIndexChanged.connect(lambda _i: viewer.set_lod(self.lod_box.currentData() or 0))
+        lrow.addWidget(self.lod_box, 1)
+        ll.addLayout(lrow)
+        self.lod_table = QLabel("")
+        self.lod_table.setWordWrap(True)
+        self.lod_table.setTextFormat(Qt.RichText)
+        ll.addWidget(self.lod_table)
+        lod_hint = QLabel("A level shows the model as it would look after simplifying; it does not change your "
+                          "file. Texture seams are kept as borders, so UVs hold up, but very low levels can still "
+                          "stretch textures. Exports always use the original geometry. Switching level clears the "
+                          "UV, mesh and measurement results above, because they describe the geometry that was "
+                          "showing.")
+        lod_hint.setObjectName("barLabel")
+        lod_hint.setWordWrap(True)
+        ll.addWidget(lod_hint)
+        ml.addWidget(sec_lod)
+
         ml.addStretch(1)
         self._mesh_tab = self.tabs.addTab(mw, "Mesh")
 
@@ -573,39 +609,6 @@ class MaterialsPanel(QWidget):
         self.notes_tab = NotesTab(viewer, lambda: getattr(viewer, "notes_fallback_dir", "") or "")
         self.tabs.addTab(self.notes_tab, "Notes")
 
-        lw = QWidget()
-        ll = QVBoxLayout(lw)
-        intro = QLabel("Preview how the model looks with fewer triangles. Levels are made from the original, one "
-                       "part at a time, in the background.")
-        intro.setWordWrap(True)
-        ll.addWidget(intro)
-        self.lod_btn = QPushButton("Generate LOD previews (50%, 25%, 10%)")
-        self.lod_btn.setToolTip("Not done automatically: simplifying a large model takes a while")
-        self.lod_btn.clicked.connect(lambda: viewer.lod_generate())
-        ll.addWidget(self.lod_btn)
-        self.lod_state = QLabel("")
-        self.lod_state.setWordWrap(True)
-        self.lod_state.setObjectName("barLabel")
-        ll.addWidget(self.lod_state)
-        lrow = QHBoxLayout()
-        lrow.addWidget(QLabel("Show"))
-        self.lod_box = QComboBox()
-        self.lod_box.currentIndexChanged.connect(lambda _i: viewer.set_lod(self.lod_box.currentData() or 0))
-        lrow.addWidget(self.lod_box, 1)
-        ll.addLayout(lrow)
-        self.lod_table = QLabel("")
-        self.lod_table.setWordWrap(True)
-        self.lod_table.setTextFormat(Qt.RichText)
-        ll.addWidget(self.lod_table)
-        lhint = QLabel("A level shows the model as it would look after simplifying; it does not change your file. "
-                       "Texture seams are kept as borders, so UVs hold up, but very low levels can still stretch "
-                       "textures. Exports always use the original geometry. Switching level clears the UV, mesh and "
-                       "measurement results, because they describe the geometry that was showing.")
-        lhint.setObjectName("barLabel")
-        lhint.setWordWrap(True)
-        ll.addWidget(lhint)
-        ll.addStretch(1)
-        self.tabs.addTab(lw, "LOD")
         viewer.uv_changed.connect(self._uv_sync)
         viewer.uv_changed.connect(self._parts_tex_sync)
         viewer.mesh_changed.connect(self._mesh_sync)
