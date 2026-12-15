@@ -204,6 +204,19 @@ class AnimationPreview:
         self.style = viewer._explode_style() if hasattr(viewer, "_explode_style") else None
         self.cache = {}
         self.active = False
+        # The panorama skybox is real per-frame work (a resample plus a texture upload) even kept as cheap as
+        # _sync_skybox can manage, and while lighting follows the camera it has to run every frame of the preview.
+        # Swap it for the flat sky gradient for the run of the preview -- the model, materials and lighting still
+        # show correctly, only the photographic sky background doesn't -- and bring the real skybox back in end()
+        # (and discard()). The export itself never goes through this class, so the written file is unaffected.
+        self._sky_was = (hasattr(viewer, "_env_on") and viewer._env_on("skybox")
+                          and getattr(viewer, "_pano", None) is not None)   # matches _sync_skybox's own "want"
+        self._grad_was = bool(getattr(viewer, "env", {}).get("gradient_bg"))
+        if self._sky_was:
+            viewer.env["skybox"] = False
+            viewer.env["gradient_bg"] = True
+            viewer._sync_skybox()
+            viewer._sync_background()
 
     def show(self, opts: dict, i: int):
         v = self.v
@@ -253,10 +266,17 @@ class AnimationPreview:
             _zoom_camera(v, zoom, zc[i] if zc is not None else 0.0, render=False)
         v.rw.Render()
 
+    def _restore_sky(self):
+        """Put the real skybox (if it was on) back in place of the preview's flat gradient stand-in."""
+        if self._sky_was:
+            self.v.env["skybox"] = True
+            self.v.env["gradient_bg"] = self._grad_was
+
     def discard(self):
         """Forget the preview without putting anything back (the scene it belonged to is gone)."""
         self.active = False
         try:
+            self._restore_sky()
             self.v._ground_lock = None
         except Exception:
             pass
@@ -270,6 +290,7 @@ class AnimationPreview:
         if self.style and self.style != v._explode_style():
             v.set_explode_style(self.style)
         v.set_explode(self.explode)
+        self._restore_sky()
         v.turntable_restore(self.base)
 
 
