@@ -282,12 +282,13 @@ class EnvironmentMixin:
         if not (self._env_on("shadow") and self.actors):
             self._remove_shadow()
             return
-        lo, hi = self._model_bounds()
+        bb = self._model_bb()                              # one walk of the actors, shared by both bounds below
+        lo, hi = self._model_bounds(bb)
         ext = np.maximum(hi - lo, 1e-9)
         ctr = (lo + hi) / 2
         z_up = self.up_axis == "Z"
         h0, h1, vax = (0, 1, 2) if z_up else (0, 2, 1)
-        ground = self._ground_level() - BLOB_DROP * float(ext.max())
+        ground = self._ground_level(bb) - BLOB_DROP * float(ext.max())
         r0 = 0.5 * ext[h0] * 1.15 * self.env["shadow_size"]
         r1 = 0.5 * ext[h1] * 1.15 * self.env["shadow_size"]
         sun = frame_to_world(self._sun_frame_dir(), self.up_axis)

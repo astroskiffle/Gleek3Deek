@@ -20,20 +20,26 @@ class SceneMixin:
 
     # -- placement
     # ----- scene helpers: moving the model, ground grid, edges -----
-    def _model_bounds(self):
+    def _model_bb(self):
+        """Every visible actor's GetBounds(), as one (n, 3, 2) array: the one walk of the actor list that
+        _model_bounds() and _ground_level() both need, so a caller wanting both (as _sync_shadow does, every
+        turntable frame) can walk the actors once and hand the same array to each rather than paying for it twice."""
         vis = [a for a in self.actors if a.GetVisibility()] or self.actors     # hidden parts don't count
-        bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
+        return np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
+
+    def _model_bounds(self, bb=None):
+        bb = self._model_bb() if bb is None else bb
         return bb[:, :, 0].min(0), bb[:, :, 1].max(0)
 
-    def _ground_level(self):
+    def _ground_level(self, bb=None):
         """Height of the ground under the model (see viewer_helpers.ground_level, plus the floor offset set in the Environment panel):
-        what the blob, grid and floor rest on. An animation can hold it still (`_ground_lock`) while parts move."""
+        what the blob, grid and floor rest on. An animation can hold it still (`_ground_lock`) while parts move. `bb`, when the
+        caller already has it from `_model_bb()`, skips walking every actor's bounds a second time."""
         lock = getattr(self, "_ground_lock", None)
         if lock is not None:
             return float(lock)
-        vis = [a for a in self.actors if a.GetVisibility()] or self.actors
+        bb = self._model_bb() if bb is None else bb
         vax = 2 if self.up_axis == "Z" else 1
-        bb = np.array([a.GetBounds() for a in vis], dtype=float).reshape(-1, 3, 2)
         big = float((bb[:, :, 1].max(0) - bb[:, :, 0].min(0)).max())
         return ground_level(bb[:, vax, 0], big) + float(getattr(self, "floor_offset", 0.0))
 
