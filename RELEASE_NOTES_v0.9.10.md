@@ -14,3 +14,9 @@
   build (`Gleek3Deekc.exe`) has no window to present. `Gleek3Deek.exe path\to\model.ext --present` opens that
   model straight into presentation mode — `--present` works in either order with the file path, and is the one
   `-`-looking option that doesn't send the launch to the read-only command-line mode the way every other one does.
+
+## Fixed
+
+- **`Ctrl+Q` (Quit) now works in presentation mode.** Qt only honours a menu action's keyboard shortcut while its
+  menu is visible, and presentation mode hides the menu bar, so Quit's shortcut went quietly dead along with it.
+  Registering the action on the window itself, not just the File menu, keeps it working either way.
