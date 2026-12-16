@@ -9,8 +9,8 @@ Browse a folder of models as a thumbnail gallery, open any of them in an interac
 and find out what's wrong with it, all in a small native app.<br>
 No Electron, no web view: just Python, Qt and VTK.
 
-[![Tests](https://github.com/astroskiffle/gleek3deek/actions/workflows/tests.yml/badge.svg)](https://github.com/astroskiffle/gleek3deek/actions/workflows/tests.yml)
-[![Latest release](https://img.shields.io/github/v/release/astroskiffle/gleek3deek)](https://github.com/astroskiffle/gleek3deek/releases)
+[![Tests](https://github.com/astroskiffle/Gleek3Deek/actions/workflows/tests.yml/badge.svg)](https://github.com/astroskiffle/Gleek3Deek/actions/workflows/tests.yml)
+[![Latest release](https://img.shields.io/github/v/release/astroskiffle/Gleek3Deek)](https://github.com/astroskiffle/Gleek3Deek/releases)
 [![Python 3.10–3.12](https://img.shields.io/badge/python-3.10--3.12-blue.svg)](#run-from-source)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -18,7 +18,7 @@ No Electron, no web view: just Python, Qt and VTK.
 [**Quick start**](QUICKSTART.md) ·
 [**User guide**](GUIDE.md) ·
 [**Release notes**](docs/release-notes/) ·
-[**Report an issue**](https://github.com/astroskiffle/gleek3deek/issues)
+[**Report an issue**](https://github.com/astroskiffle/Gleek3Deek/issues)
 
 </div>
 <br>
@@ -106,7 +106,7 @@ glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD,
 
 ## Download (Windows, no Python needed)
 
-Go to the **[Releases](https://github.com/astroskiffle/gleek3deek/releases)** page, download the zip file, **unzip it** anywhere (do not run the exe from inside the zip), and double-click `Gleek3Deek.exe` in the unzipped folder. Nothing to install.
+Go to the **[Releases](https://github.com/astroskiffle/Gleek3Deek/releases)** page, download the zip file, **unzip it** anywhere (do not run the exe from inside the zip), and double-click `Gleek3Deek.exe` in the unzipped folder. Nothing to install.
 
 ### What's in the zip
 

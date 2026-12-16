@@ -57,4 +57,4 @@ Select two models in the gallery and press `Ctrl+K`, or press `K` while one is o
 - **A thumbnail looks wrong or is missing:** select the model and press `F5` to draw it again.
 - **Not sure what a key does:** the menus show most shortcuts, and the full table is in [Controls](GUIDE.md#controls).
 
-Found a problem? Please open an [issue on GitHub](https://github.com/astroskiffle/gleek3deek/issues) and include the exact text of any error box.
+Found a problem? Please open an [issue on GitHub](https://github.com/astroskiffle/Gleek3Deek/issues) and include the exact text of any error box.
