@@ -478,6 +478,8 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         quit_act = fm.addAction("Quit")
         quit_act.setShortcut(QKeySequence("Ctrl+Q"))
         quit_act.triggered.connect(self.close)
+        self.addAction(quit_act)      # Qt only honours a menu action's shortcut while its menu bar is visible;
+                                       # this keeps Ctrl+Q working in presentation mode (F11), where it's hidden
         em = mb.addMenu("&Edit")
         self._undo: list = []                                  # renames and moves, newest last (see _push_undo)
         self.act_undo = em.addAction("Undo")
