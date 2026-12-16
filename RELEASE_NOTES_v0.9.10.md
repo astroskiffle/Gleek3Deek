@@ -27,6 +27,11 @@
   switches folder if needed and opens it; one that has moved or been deleted is greyed out with a message, like a
   missing recent folder.
 
+- **Material (selected part), in the Parts tab.** Override colour, metallic and roughness by hand on one or more
+  selected parts, with a Reset button to put back what they looked like as loaded. Always affects path-traced
+  renders; in the shaded view it shows only when Environment → Surface lighting is set to "PBR materials". Slider
+  changes are debounced so dragging doesn't rebuild the shader on every pixel.
+
 ## Fixed
 
 - **`Ctrl+Q` (Quit) now works in presentation mode.** Qt only honours a menu action's keyboard shortcut while its

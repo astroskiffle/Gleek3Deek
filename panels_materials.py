@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QSize, QStandardPaths, Qt
+from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFileDialog, QPushButton, QSlider, QTabWidget
 from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox, QSpinBox
@@ -158,6 +158,61 @@ class MaterialsPanel(QWidget):
         mrow.addWidget(self.defmat_colour)
         sec_mat.body_layout.addLayout(mrow)
         pl.addWidget(sec_mat)
+
+        sec_pmat = CollapsibleSection('Material (selected part)', 'parts_matedit', viewer.settings, expanded=False,
+                                      tip="Override the colour, metallic and roughness of the selected part(s) by hand")
+        pmc = sec_pmat.body_layout
+        self.mat_hint = QLabel("Select one or more parts above to edit their material.")
+        self.mat_hint.setObjectName("barLabel")
+        self.mat_hint.setWordWrap(True)
+        pmc.addWidget(self.mat_hint)
+        mcrow = QHBoxLayout()
+        mcrow.addWidget(QLabel("Colour"))
+        mcrow.addStretch(1)
+        self.mat_colour = QPushButton("Colour…")
+        self.mat_colour.setMaximumWidth(80)
+        self.mat_colour.setToolTip("The part's base colour (tints its texture too, if it has one).")
+        self.mat_colour.clicked.connect(self._mat_pick_colour)
+        mcrow.addWidget(self.mat_colour)
+        pmc.addLayout(mcrow)
+        mrow_metal = QHBoxLayout()
+        mrow_metal.addWidget(QLabel("Metallic"))
+        self.mat_metal = QSlider(Qt.Horizontal)
+        self.mat_metal.setRange(0, 100)
+        self.mat_metal.setToolTip("0 = dielectric (plastic, paint, wood…), 100 = bare metal.")
+        self.mat_metal_label = QLabel("0 %")
+        self.mat_metal_label.setMinimumWidth(40)
+        self.mat_metal.valueChanged.connect(self._mat_slider_changed)
+        mrow_metal.addWidget(self.mat_metal, 1)
+        mrow_metal.addWidget(self.mat_metal_label)
+        pmc.addLayout(mrow_metal)
+        mrow_rough = QHBoxLayout()
+        mrow_rough.addWidget(QLabel("Roughness"))
+        self.mat_rough = QSlider(Qt.Horizontal)
+        self.mat_rough.setRange(0, 100)
+        self.mat_rough.setToolTip("0 = mirror-smooth, 100 = fully matte.")
+        self.mat_rough_label = QLabel("0 %")
+        self.mat_rough_label.setMinimumWidth(40)
+        self.mat_rough.valueChanged.connect(self._mat_slider_changed)
+        mrow_rough.addWidget(self.mat_rough, 1)
+        mrow_rough.addWidget(self.mat_rough_label)
+        pmc.addLayout(mrow_rough)
+        self.mat_reset = QPushButton("Reset to loaded")
+        self.mat_reset.setToolTip("Put back the colour, metallic and roughness the selected part(s) had before you changed them here.")
+        self.mat_reset.setEnabled(False)
+        self.mat_reset.clicked.connect(self._mat_reset)
+        pmc.addWidget(self.mat_reset)
+        pmat_hint = QLabel("Applies to every selected part. Always affects path-traced renders; affects the shaded "
+                           "view only when Environment → Surface lighting is set to “PBR materials”. Changing the "
+                           "Default material above replaces this on a part that came with no material of its own.")
+        pmat_hint.setObjectName("barLabel")
+        pmat_hint.setWordWrap(True)
+        pmc.addWidget(pmat_hint)
+        pl.addWidget(sec_pmat)
+        self._mat_timer = QTimer(self)
+        self._mat_timer.setSingleShot(True)
+        self._mat_timer.timeout.connect(self._mat_apply)
+
         sec_exp = CollapsibleSection('Explode', 'parts_explode', viewer.settings, expanded=True,
                                      tip="Move the parts apart from the centre of the model, to look inside an assembly")
         erow = QHBoxLayout()
@@ -803,6 +858,7 @@ class MaterialsPanel(QWidget):
             self.parts.clearSelection()                  # only the Parts tab keeps a selection
         v.highlight_parts(self._selected_rows())         # the rebuilt list may have lost its selection
         self._parts_props_sync()
+        self._mat_sync()
 
         self.tex_list.clear()
         held = {k: st["tex"] for k, st in getattr(v, "_uv_saved", {}).items() if st.get("tex") is not None}
@@ -1146,6 +1202,7 @@ class MaterialsPanel(QWidget):
     def _parts_selected(self):
         self.viewer.highlight_parts(self._selected_rows())
         self._parts_props_sync()
+        self._mat_sync()
 
     def _parts_props_sync(self):
         """The properties card under the Parts tree: the clicked part, or the totals of the selection."""
@@ -1157,6 +1214,60 @@ class MaterialsPanel(QWidget):
 
     def _selected_rows(self) -> list:
         return self.parts.selected_rows()
+
+    # ----- Material (selected part): colour, metallic and roughness by hand --------------------------------
+    def _mat_sync(self):
+        if not hasattr(self, "mat_metal"):
+            return
+        rows = self._selected_rows()
+        have = bool(rows)
+        for w in (self.mat_colour, self.mat_metal, self.mat_rough):
+            w.setEnabled(have)
+        if not have:
+            self.mat_hint.setText("Select one or more parts above to edit their material.")
+            self.mat_reset.setEnabled(False)
+            return
+        vals = self.viewer.part_material_values(rows[0])
+        self._mat_sync_busy = True
+        self.mat_metal.setValue(int(round(vals["metal"] * 100)))
+        self.mat_rough.setValue(int(round(vals["rough"] * 100)))
+        self._mat_sync_busy = False
+        self.mat_metal_label.setText(f"{self.mat_metal.value()} %")
+        self.mat_rough_label.setText(f"{self.mat_rough.value()} %")
+        n = len(rows)
+        self.mat_hint.setText(f"Editing {n} selected parts (shows the first one's values)." if n > 1 else "Editing the selected part.")
+        self.mat_reset.setEnabled(self.viewer.parts_material_edited(rows))
+
+    def _mat_slider_changed(self, _value):
+        if getattr(self, "_mat_sync_busy", False):
+            return
+        self.mat_metal_label.setText(f"{self.mat_metal.value()} %")
+        self.mat_rough_label.setText(f"{self.mat_rough.value()} %")
+        self._mat_timer.start(150)                       # debounced: dragging a slider shouldn't rebuild the shader every pixel
+
+    def _mat_apply(self):
+        rows = self._selected_rows()
+        if not rows:
+            return
+        self.viewer.set_parts_material(rows, metal=self.mat_metal.value() / 100.0, rough=self.mat_rough.value() / 100.0)
+        self.mat_reset.setEnabled(True)
+
+    def _mat_pick_colour(self):
+        rows = self._selected_rows()
+        if not rows:
+            return
+        cur = QColor(self.viewer.part_material_values(rows[0])["colour"])
+        c = QColorDialog.getColor(cur, self, "Part colour")
+        if c.isValid():
+            self.viewer.set_parts_material(rows, colour=c.name().upper())
+            self.mat_reset.setEnabled(True)
+
+    def _mat_reset(self):
+        rows = self._selected_rows()
+        if not rows:
+            return
+        self.viewer.reset_parts_material(rows)
+        self._mat_sync()
 
     def _part_toggled(self, item, _col=0):
         on = item.checkState(0) == Qt.Checked
