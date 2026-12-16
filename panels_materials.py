@@ -55,6 +55,49 @@ class TexturePreview(QDialog):
         self.view.setPixmap(pm.scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
+class ImportTexturePreviewDialog(QDialog):
+    """Before/after check before committing 'Import texture…': the part's current look next to the picked picture,
+    so a wrong pick (or a picture with the wrong orientation or scale) is caught before it's applied to the model."""
+
+    def __init__(self, parent, role: str, current: np.ndarray | None, new: np.ndarray, filename: str):
+        super().__init__(parent)
+        self.setWindowTitle(f"Import texture: {role}")
+        self.setMinimumSize(560, 420)
+        root = QVBoxLayout(self)
+        info = QLabel(f"{role}  ·  replacing with {filename}  ({new.shape[1]} × {new.shape[0]})")
+        info.setObjectName("barLabel")
+        info.setWordWrap(True)
+        root.addWidget(info)
+        pics = QHBoxLayout()
+        for title, arr in (("Current", current), ("New", new)):
+            col = QVBoxLayout()
+            lab = QLabel(title)
+            lab.setAlignment(Qt.AlignCenter)
+            col.addWidget(lab)
+            view = QLabel()
+            view.setAlignment(Qt.AlignCenter)
+            view.setMinimumSize(240, 240)
+            if arr is not None:
+                pm = QPixmap.fromImage(_rgb_to_qimage(texture_channel_rgb(arr, "rgb")))
+                view.setPixmap(pm.scaled(420, 420, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            else:
+                view.setText("(no current texture)")
+                view.setObjectName("barLabel")
+            col.addWidget(view, 1)
+            pics.addLayout(col, 1)
+        root.addLayout(pics, 1)
+        btns = QHBoxLayout()
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        apply_btn = QPushButton("Apply")
+        apply_btn.setDefault(True)
+        apply_btn.clicked.connect(self.accept)
+        btns.addStretch(1)
+        btns.addWidget(cancel_btn)
+        btns.addWidget(apply_btn)
+        root.addLayout(btns)
+
+
 def _px(n: int) -> str:
     """A square map size the way texture tools write it: 2048 × 2048."""
     return f"{int(n)} × {int(n)}"
@@ -1368,6 +1411,10 @@ class MaterialsPanel(QWidget):
         arr = image_file_to_array(fn)
         if arr is None:
             self.viewer.message.emit(f"Could not read {os.path.basename(fn)} as a picture")
+            return
+        current = texture_to_array(e["tex"], 1 << 30) if e.get("tex") is not None else None
+        dlg = ImportTexturePreviewDialog(self, e["role"], current, arr, os.path.basename(fn))
+        if dlg.exec() != QDialog.Accepted:
             return
         self._tex_import_applied.extend(apply_texture(self.viewer, e, arr))
         self._tex_import_actors_id = id(self.viewer.actors)

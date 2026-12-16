@@ -32,6 +32,10 @@
   renders; in the shaded view it shows only when Environment → Surface lighting is set to "PBR materials". Slider
   changes are debounced so dragging doesn't rebuild the shader on every pixel.
 
+- **Before/after preview on "Import texture…".** Picking a picture no longer applies it straight away — a dialog
+  shows the part's current texture next to the picked one first, so a wrong pick is caught before it reaches the
+  model. Apply or Cancel; "Revert import" still works afterwards as before.
+
 ## Fixed
 
 - **`Ctrl+Q` (Quit) now works in presentation mode.** Qt only honours a menu action's keyboard shortcut while its
