@@ -78,7 +78,7 @@ The zip holds one folder, which contains:
 
 - **Optional AI assistant access (MCP):** run `install_mcp_exe.bat` the same way (same Python 3.13 from python.org), then add `Gleek3Deekc.exe mcp ...` as a server in your AI app, for example Claude Desktop or LM Studio. The assistant can then list, inspect and render your models. It only reads the folders you allow and only writes pictures into one output folder. See [AI assistant access](GUIDE.md#ai-assistant-access-mcp-server) for the settings entry.
 
-![MCP](images/Gleek3DeekMCP.webp)
+![MCP](images/Gleek3DeekMCP2.webp)
 
 - **Optional USD and CAD files (STEP, IGES, BREP):** the packaged program does not read these on its own. Run `install_formats_exe.bat` the same way (same Python 3.13 from python.org) to add both, or `install_formats_exe.bat usd` / `install_formats_exe.bat cad` for one. USD is about 50 MB; CAD is several hundred MB. Each part is tested after it installs.
 - **Optional visual search:** run `install_visual_search_exe.bat` the same way (same Python 3.13 from python.org, CPU only, a few hundred MB) to find models by what they look like instead of by name. See [Visual search](GUIDE.md#visual-search).
