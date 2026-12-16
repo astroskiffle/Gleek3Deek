@@ -3062,17 +3062,44 @@ def _import_actors(path: str, ext: str) -> list:
         except Exception:
             pass
     if ext in (".gltf", ".glb") and out:
-        _attach_gltf_animation(out, imp, rw, ren)
+        _attach_gltf_animation(out, imp, rw, ren, path)
     return out
 
 
-def _gltf_animation_clips(imp) -> list:
-    """The embedded animations a glTF/GLB importer found: [{"name", "duration"}, ...] (possibly empty)."""
+def _gltf_skinned_animation_indices(path: str) -> set:
+    """Indices (in glTF document order) of animations that move a skin's joints rather than a plain node. VTK's
+    importer updates the joints' own transforms on playback but doesn't re-skin the mesh to follow them (a
+    documented limitation: vtkGLTFImporter does skinning once, at load, not per animated frame) -- so a clip that
+    only drives joints would play with nothing visibly moving. Used to flag those clips rather than silently
+    offering a preview that does nothing."""
+    try:
+        doc, _ = _gltf_document(path)
+    except Exception:
+        return set()
+    joints = set()
+    for skin in doc.get("skins") or []:
+        joints.update(int(j) for j in (skin.get("joints") or []))
+    if not joints:
+        return set()
+    out = set()
+    for i, anim in enumerate(doc.get("animations") or []):
+        for ch in anim.get("channels") or []:
+            node = (ch.get("target") or {}).get("node")
+            if node is not None and int(node) in joints:
+                out.add(i)
+                break
+    return out
+
+
+def _gltf_animation_clips(imp, path: str = None) -> list:
+    """The embedded animations a glTF/GLB importer found: [{"name", "duration", "skinned"}, ...] (possibly empty).
+    "skinned" marks a clip that drives a skeleton -- see `_gltf_skinned_animation_indices`."""
     clips = []
     try:
         n = int(imp.GetNumberOfAnimations())
     except Exception:
         return clips
+    skinned = _gltf_skinned_animation_indices(path) if path else set()
     for i in range(n):
         try:
             name = str(imp.GetAnimationName(i) or "") or f"Animation {i + 1}"
@@ -3080,18 +3107,19 @@ def _gltf_animation_clips(imp) -> list:
             time_steps = vtkDoubleArray()
             ok = imp.GetTemporalInformation(i, time_range, reference(0), time_steps)
             duration = max(0.0, float(time_range[1]) - float(time_range[0])) if ok else 0.0
-            clips.append({"name": name, "start": float(time_range[0]) if ok else 0.0, "duration": duration})
+            clips.append({"name": name, "start": float(time_range[0]) if ok else 0.0, "duration": duration,
+                          "skinned": i in skinned})
         except Exception:
             continue
     return clips
 
 
-def _attach_gltf_animation(out: list, imp, rw, ren) -> None:
+def _attach_gltf_animation(out: list, imp, rw, ren, path: str) -> None:
     """If the file carries embedded animations, keep the importer alive (on the first actor, like `missing_textures`)
     so the Animation tab can scrub and play them later with vtkImporter.UpdateAtTimeValue(). Static geometry (the
     normal case) costs nothing extra: this only runs, and only keeps anything, when clips are actually found."""
     try:
-        clips = _gltf_animation_clips(imp)
+        clips = _gltf_animation_clips(imp, path)
     except Exception:
         clips = []
     if not clips:

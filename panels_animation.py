@@ -356,9 +356,24 @@ class AnimationPanel(QWidget):
             if key == "turn" or can:
                 self.preset.addItem(label, key)
         for i, clip in enumerate(self._gltf_clips()):
-            self.preset.addItem(f"Embedded: {clip['name']}", f"gltf:{i}")
+            rigged = bool(clip.get("skinned"))
+            label = f"Embedded: {clip['name']}" + (" (rigged -- can't preview here)" if rigged else "")
+            self.preset.addItem(label, f"gltf:{i}")
+            if rigged:
+                idx = self.preset.count() - 1
+                item = self.preset.model().item(idx)
+                item.setEnabled(False)
+                self.preset.setItemData(idx, "This clip moves a skeleton. Gleek3Deek's preview (via VTK's glTF "
+                                        "importer) can only play back plain node animation, not re-skin a rigged "
+                                        "mesh to follow its bones.", Qt.ToolTipRole)
         want = self._pref_preset if self.preset.findData(self._pref_preset) >= 0 else "turn"
-        self.preset.setCurrentIndex(max(0, self.preset.findData(want)))
+        want_idx = max(0, self.preset.findData(want))
+        if want_idx >= 0 and self._is_gltf_kind(self.preset.itemData(want_idx)):
+            clips = self._gltf_clips()
+            i = int(self.preset.itemData(want_idx).split(":", 1)[1])
+            if 0 <= i < len(clips) and clips[i].get("skinned"):
+                want_idx = max(0, self.preset.findData("turn"))
+        self.preset.setCurrentIndex(want_idx)
         self.preset.blockSignals(False)
 
     def _is_gltf_kind(self, kind=None) -> bool:
@@ -598,7 +613,7 @@ class AnimationPanel(QWidget):
     def _preview_gltf(self, kind: str, i: int):
         clips = self._gltf_clips()
         idx = int(kind.split(":", 1)[1])
-        if not (0 <= idx < len(clips)):
+        if not (0 <= idx < len(clips)) or clips[idx].get("skinned"):
             self.end_preview()
             return
         n = max(1, self.frames.value())
@@ -653,6 +668,10 @@ class AnimationPanel(QWidget):
         kind = self.preset.currentData()
         if self._is_gltf_kind(kind):
             clip_index = int(kind.split(":", 1)[1])
+            clips = self._gltf_clips()
+            if not (0 <= clip_index < len(clips)) or clips[clip_index].get("skinned"):
+                self.viewer.message.emit("This clip moves a skeleton, which Gleek3Deek's preview can't deform")
+                return
             self.end_preview()
             self._save()
             media_export.run_gltf_export(self.viewer, clip_index, self.values())

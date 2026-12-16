@@ -2,6 +2,7 @@
 viewport (viewer_gltfanim.py). Both run against a plain fake importer -- no real VTK needed, since vtkGLTFImporter's
 animation API (GetNumberOfAnimations/GetAnimationName/GetTemporalInformation/UpdateAtTimeValue/...) is duck-typed
 here exactly as formats.py and viewer_gltfanim.py call it."""
+import json
 from unittest.mock import MagicMock
 
 import formats
@@ -57,7 +58,7 @@ def test_attach_gltf_animation_stashes_clips_and_rig_on_the_first_actor():
     actors = [MagicMock(), MagicMock()]
     imp = _FakeImporter()
     rw, ren = MagicMock(), MagicMock()
-    formats._attach_gltf_animation(actors, imp, rw, ren)
+    formats._attach_gltf_animation(actors, imp, rw, ren, "")
     assert [c["name"] for c in actors[0]._gltf_anim_clips] == ["Walk", "Idle"]
     assert actors[0]._gltf_anim_rig == (imp, rw, ren)
     assert actors[0]._gltf_anim_actors == actors
@@ -66,7 +67,7 @@ def test_attach_gltf_animation_stashes_clips_and_rig_on_the_first_actor():
 def test_attach_gltf_animation_stashes_nothing_for_a_model_with_no_embedded_clips():
     actors = [MagicMock(), MagicMock()]
     del actors[0]._gltf_anim_clips                        # a MagicMock auto-creates attributes; start with none set
-    formats._attach_gltf_animation(actors, _FakeImporter(clips=()), MagicMock(), MagicMock())
+    formats._attach_gltf_animation(actors, _FakeImporter(clips=()), MagicMock(), MagicMock(), "")
     assert not hasattr(actors[0], "_gltf_anim_clips")
 
 
@@ -78,7 +79,7 @@ class _V(GltfAnimationMixin):
         self.imp = _FakeImporter(clips)
         actors = [MagicMock(), MagicMock()]
         if with_rig:
-            formats._attach_gltf_animation(actors, self.imp, MagicMock(), MagicMock())
+            formats._attach_gltf_animation(actors, self.imp, MagicMock(), MagicMock(), "")
         else:
             del actors[0]._gltf_anim_clips
             del actors[0]._gltf_anim_rig
@@ -142,3 +143,62 @@ def test_end_preview_on_a_model_with_no_rig_is_a_safe_no_op():
     v = _V(with_rig=False)
     v.end_gltf_preview()
     v.rw.Render.assert_not_called()
+
+
+# ----- skinned/rigged clips: VTK's importer moves the joints but can't re-skin the mesh to follow them -------------
+def _write_gltf_doc(path, doc):
+    path.write_text(json.dumps(doc))
+
+
+def test_skinned_animation_indices_flags_only_clips_that_drive_a_joint(tmp_path):
+    doc = {
+        "asset": {"version": "2.0"},
+        "nodes": [{"name": "Hips"}, {"name": "Prop"}],
+        "skins": [{"joints": [0]}],
+        "animations": [
+            {"name": "Walk", "channels": [{"target": {"node": 0, "path": "rotation"}}]},
+            {"name": "Spin", "channels": [{"target": {"node": 1, "path": "rotation"}}]},
+        ],
+    }
+    p = tmp_path / "rig.gltf"
+    _write_gltf_doc(p, doc)
+    assert formats._gltf_skinned_animation_indices(str(p)) == {0}
+
+
+def test_skinned_animation_indices_is_empty_with_no_skin():
+    doc = {"asset": {"version": "2.0"}, "nodes": [{"name": "Prop"}],
+           "animations": [{"name": "Spin", "channels": [{"target": {"node": 0, "path": "rotation"}}]}]}
+    import tempfile, os
+    fd, path = tempfile.mkstemp(suffix=".gltf")
+    try:
+        os.write(fd, json.dumps(doc).encode())
+        os.close(fd)
+        assert formats._gltf_skinned_animation_indices(path) == set()
+    finally:
+        os.remove(path)
+
+
+def test_skinned_animation_indices_is_empty_for_a_missing_or_unreadable_file():
+    assert formats._gltf_skinned_animation_indices("/no/such/file.gltf") == set()
+
+
+def test_gltf_animation_clips_marks_skinned_clips_using_the_path(tmp_path):
+    doc = {
+        "asset": {"version": "2.0"},
+        "nodes": [{"name": "Hips"}, {"name": "Prop"}],
+        "skins": [{"joints": [0]}],
+        "animations": [
+            {"name": "Walk", "channels": [{"target": {"node": 0, "path": "rotation"}}]},
+            {"name": "Spin", "channels": [{"target": {"node": 1, "path": "rotation"}}]},
+        ],
+    }
+    p = tmp_path / "rig.gltf"
+    _write_gltf_doc(p, doc)
+    clips = formats._gltf_animation_clips(_FakeImporter(clips=(("Walk", 0.0, 2.0), ("Spin", 0.0, 1.0))), str(p))
+    assert clips[0]["skinned"] is True
+    assert clips[1]["skinned"] is False
+
+
+def test_gltf_animation_clips_without_a_path_assumes_nothing_is_skinned():
+    clips = formats._gltf_animation_clips(_FakeImporter())
+    assert all(c["skinned"] is False for c in clips)

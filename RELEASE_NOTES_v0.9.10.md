@@ -42,7 +42,10 @@
   VTK's own glTF importer (no skinning or keyframe math of our own). Export now works for an embedded clip too,
   writing GIF/WebP/MP4/PNG frames the same way turntable and explode exports do — the shaded view only; a
   path-traced export of an embedded clip isn't supported (there's a notice if the path-traced view is on when
-  you export). Models without embedded animation are unaffected; this doesn't touch FBX, USD or any other format.
+  you export). A clip that animates a rigged/skinned character is listed but greyed out instead: VTK's glTF
+  importer can move the bones but can't re-skin the mesh to follow them, a real limitation of the library, so
+  rather than silently previewing nothing we flag those clips up front. Models without embedded animation are
+  unaffected; this doesn't touch FBX, USD or any other format.
 
 ## Fixed
 
