@@ -40,7 +40,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Texture audit and mesh diagnostics:** oversized or non-power-of-two textures, holes, non-manifold edges, flipped faces and more.
 - **Measurements and cross-section** for checking real-world scale.
 
-![cross](images/Cutaway3.jpg)
+![cross](images/scale.webp)
   
 - **Review notes and pins:** write notes on a model, pin them to points on its parts, resolve them, and export an HTML report with a picture of each pin's view. Notes sit in a small JSON file beside the model, never inside it. See the [guide](GUIDE.md#review-notes-and-pins).
 - **LOD preview** to see how a model looks at a fraction of its faces.
