@@ -49,7 +49,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **MatCap shading** with five ZBrush-style procedural materials, a live MatCap editor and **split compare** against normal shading.
 
 <p align="center">
-  <img src="images/france.jpg" alt="MatCap shading with split compare" width="85%">
+  <img src="images/MatcapAnim.webp" alt="MatCap shading with split compare" width="85%">
   <br>
   <sub><i>MatCap shading with split compare against normal shading</i></sub>
 </p>
