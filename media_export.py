@@ -450,6 +450,90 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
     return out_path
 
 
+def export_gltf_animation(viewer, clip_index: int, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
+    """Grab a picture at evenly spaced times across one embedded glTF/GLB animation clip (posed by VTK's own glTF
+    importer, the same way the Animation tab's preview does it), and write the result. The camera does not move.
+
+    opts: fmt ('gif' | 'webp' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), aspect, transparent.
+    out_path: the file to write (a folder for 'png'). Returns the path written. The model's pose is put back afterwards.
+    Shaded view only: path-traced export of an embedded clip isn't supported (every frame would need a full scene
+    rebuild, since the clip deforms the mesh itself rather than just moving parts the way explode does)."""
+    clips = viewer.gltf_animation_clips()
+    if not (0 <= clip_index < len(clips)):
+        raise RuntimeError("This embedded animation is no longer available.")
+    duration = float(clips[clip_index]["duration"])
+    fmt = opts.get("fmt", "gif")
+    n = max(2, int(opts.get("frames", 72)))
+    fps = float(opts.get("fps", 24))
+    ffmpeg = ""
+    if fmt == "webp" and not webp_supported():
+        raise RuntimeError("This Qt cannot write WebP pictures. Choose GIF, MP4 or PNG frames.")
+    if fmt == "mp4":
+        ffmpeg = T.find_ffmpeg()
+        if not ffmpeg:
+            raise RuntimeError("MP4 needs ffmpeg, which was not found. Install ffmpeg (or set GLEEK_FFMPEG to its path), "
+                               "or choose GIF or PNG frames.")
+    app = QApplication.instance()
+    ratio = T.aspect_ratio(opts.get("aspect")) if not isinstance(opts.get("aspect"), (tuple, list)) else tuple(opts["aspect"])
+    was_transparent = bool(getattr(viewer, "shot_transparent", False))
+    want_transparent = bool(opts.get("transparent", was_transparent)) and fmt in ("png", "webp")
+    viewer.shot_transparent = want_transparent
+    if bool(getattr(viewer, "pt_on", False)):
+        viewer.message.emit("Exporting the shaded view; the path-traced view isn't supported for embedded animations yet")
+    tmpdir = tempfile.mkdtemp(prefix="gleek_gltfanim_") if fmt not in ("gif", "webp") else ""
+    frames, stills, size = [], [], None
+    try:
+        for i in range(n):
+            if cancelled and cancelled():
+                raise Cancelled()
+            t = duration * i / max(1, n - 1)
+            viewer.preview_gltf_animation(clip_index, t)
+            if app is not None:
+                app.processEvents()
+            img = viewer.grab_image()
+            if img is None or img.isNull():
+                raise RuntimeError("the viewport could not be captured")
+            img = crop_image(img, ratio)
+            if size is None:
+                size = T.fit_long_side(img.width(), img.height(), int(opts.get("long_side", 0)), make_even=True)
+            if (img.width(), img.height()) != size:
+                img = img.scaled(size[0], size[1], Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            if fmt == "gif":
+                frames.append(qimage_to_array(img))
+            elif fmt == "webp":
+                stills.append(encode_webp_still(img))
+            else:
+                img.save(os.path.join(tmpdir, f"frame_{i:04d}.png"), "PNG")
+            if progress:
+                progress(i + 1, n)
+    finally:
+        viewer.shot_transparent = was_transparent
+        viewer.end_gltf_preview()
+    try:
+        if fmt == "gif":
+            data = T.encode_gif(frames, fps)
+            with open(out_path, "wb") as fh:
+                fh.write(data)
+        elif fmt == "webp":
+            with open(out_path, "wb") as fh:
+                fh.write(T.encode_webp_anim(stills, size, fps))
+        elif fmt == "mp4":
+            cmd = T.ffmpeg_args(ffmpeg, os.path.join(tmpdir, "frame_%04d.png"), fps, out_path)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, creationflags=flags)
+            if r.returncode != 0:
+                raise RuntimeError("ffmpeg failed: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1])
+        else:
+            os.makedirs(out_path, exist_ok=True)
+            stem = Path(out_path).name
+            for i in range(n):
+                shutil.copyfile(os.path.join(tmpdir, f"frame_{i:04d}.png"), os.path.join(out_path, f"{stem}_{i:04d}.png"))
+    finally:
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+    return out_path
+
+
 def run_export(viewer, opts: dict):
     """Ask for a file name (or a folder for PNG frames), then export with a progress bar. Called by the Animation tab's Export button."""
     name = Path(viewer.path).stem if getattr(viewer, "path", "") else "animation"
@@ -485,6 +569,57 @@ def run_export(viewer, opts: dict):
 
     try:
         export_animation(viewer, opts, out, progress, bar.wasCanceled)
+        viewer.message.emit(f"Saved {out}")
+    except Cancelled:
+        viewer.message.emit("Animation export cancelled")
+    except Exception as e:
+        QMessageBox.warning(viewer, "Export animation", str(e))
+    finally:
+        bar.close()
+
+
+def run_gltf_export(viewer, clip_index: int, opts: dict):
+    """Ask for a file name (or a folder for PNG frames), then export one embedded glTF/GLB animation clip with a
+    progress bar. Called by the Animation tab's Export button when an "Embedded: ..." clip is chosen."""
+    from exporters import safe_name
+    clips = viewer.gltf_animation_clips()
+    if not (0 <= clip_index < len(clips)):
+        viewer.message.emit("That embedded animation is no longer available")
+        return
+    stem = Path(viewer.path).stem if getattr(viewer, "path", "") else "animation"
+    name = f"{stem}_{safe_name(clips[clip_index]['name'], f'clip{clip_index + 1}')}"
+    start = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation) or str(Path.home())
+    if opts["fmt"] == "png":
+        folder = QFileDialog.getExistingDirectory(viewer, "Folder for the frames", start)
+        if not folder:
+            return
+        out = os.path.join(folder, name)
+    else:
+        ext = opts["fmt"]
+        kinds = {"gif": "GIF animation (*.gif)", "webp": "Animated WebP (*.webp)", "mp4": "MP4 video (*.mp4)"}
+        out, _ = QFileDialog.getSaveFileName(viewer, "Save animation", os.path.join(start, f"{name}.{ext}"), kinds[ext])
+        if not out:
+            return
+        if not out.lower().endswith("." + ext):
+            out += "." + ext
+    bar = QProgressDialog("Rendering frames…", "Cancel", 0, opts["frames"], viewer)
+    bar.setWindowTitle("Export animation")
+    bar.setWindowModality(Qt.WindowModal)
+    bar.setMinimumDuration(0)
+
+    t0 = time.perf_counter()
+
+    def progress(i, n):
+        bar.setValue(i)
+        if i < n:
+            left = (time.perf_counter() - t0) / max(1, i) * (n - i)
+            bar.setLabelText(f"Rendering frame {i} of {n}…" + (f"  about {T.format_duration(left)} left" if i >= 2 and left >= 5 else ""))
+        else:
+            bar.setLabelText("Writing the file…")
+        QApplication.processEvents()
+
+    try:
+        export_gltf_animation(viewer, clip_index, opts, out, progress, bar.wasCanceled)
         viewer.message.emit(f"Saved {out}")
     except Cancelled:
         viewer.message.emit("Animation export cancelled")

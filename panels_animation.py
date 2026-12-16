@@ -375,8 +375,8 @@ class AnimationPanel(QWidget):
             self.ex_fit.setEnabled(False)
         self.turn.setEnabled(kind != "explode" and not gltf)
         self.direction.setEnabled(kind != "explode" and not gltf)
-        self.export_btn.setEnabled(not gltf)
-        self.export_btn.setToolTip("Embedded animations preview here but can't be exported yet." if gltf else "")
+        self.export_btn.setToolTip("Exports the shaded view only; the path-traced view isn't supported for embedded animations yet."
+                                   if gltf else "")
 
     def _preset_changed(self, *_):
         if self._loading:
@@ -510,25 +510,28 @@ class AnimationPanel(QWidget):
     def _update(self, *_):
         if self.pv_slider.maximum() != self.frames.value():
             self.pv_slider.setMaximum(self.frames.value())
-        kind = self.preset.currentData()
-        if self._is_gltf_kind(kind):
-            clips = self._gltf_clips()
-            i = int(kind.split(":", 1)[1]) if isinstance(kind, str) else -1
-            dur = clips[i]["duration"] if 0 <= i < len(clips) else 0.0
-            self.info.setText(f"{dur:.2f} seconds, embedded in the file. Preview only here -- it can't be exported yet.")
-            if self._play_timer.isActive():
-                self._play_timer.setInterval(max(30, int(1000 / max(1, self.frames.value() / max(dur, 0.05)))))
-            if self.pv_slider.value() > 0:
-                self._preview()
-            return
-        secs = self.frames.value() / float(self.fps.value())
-        note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
         alpha_ok = self.fmt.currentData() in ("png", "webp")
         self.transparent.setEnabled(alpha_ok)                 # GIF and MP4 cannot hold transparency: they show the background
         self.transparent.setToolTip("" if alpha_ok else "GIF and MP4 cannot hold transparency, so they are drawn with the background")
         self.transparent.blockSignals(True)
         self.transparent.setChecked(self._transparent_choice and alpha_ok)
         self.transparent.blockSignals(False)
+        kind = self.preset.currentData()
+        if self._is_gltf_kind(kind):
+            clips = self._gltf_clips()
+            i = int(kind.split(":", 1)[1]) if isinstance(kind, str) else -1
+            dur = clips[i]["duration"] if 0 <= i < len(clips) else 0.0
+            self.info.setText(f"{dur:.2f} seconds, embedded in the file ({self.frames.value()} frames). "
+                              "Export renders the shaded view only.")
+            if self._play_timer.isActive():
+                self._play_timer.setInterval(max(30, int(1000 / max(1, self.frames.value() / max(dur, 0.05)))))
+            if not self._loading:
+                self._save_timer.start()
+            if self.pv_slider.value() > 0:
+                self._preview()
+            return
+        secs = self.frames.value() / float(self.fps.value())
+        note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
         self.info.setText(f"{secs:.1f} seconds long ({self.frames.value()} frames).{note}{self.estimate_text()}{self.gif_text()}")
         self._pt_sec.setVisible(self._pt_on())                # the quality choices only matter while the path-traced view is on
         self._sync_guide()
@@ -647,8 +650,12 @@ class AnimationPanel(QWidget):
         if not self.viewer.actors:
             self.viewer.message.emit("Open a model first")
             return
-        if self._is_gltf_kind():
-            self.viewer.message.emit("Embedded animations preview here but can't be exported yet")
+        kind = self.preset.currentData()
+        if self._is_gltf_kind(kind):
+            clip_index = int(kind.split(":", 1)[1])
+            self.end_preview()
+            self._save()
+            media_export.run_gltf_export(self.viewer, clip_index, self.values())
             return
         self.end_preview()
         self._save()
