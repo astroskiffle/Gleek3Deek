@@ -2,10 +2,13 @@
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import numpy as np
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QPushButton, QSlider, QTabWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFileDialog, QPushButton, QSlider, QTabWidget
 from PySide6.QtWidgets import QScrollArea, QDoubleSpinBox, QSpinBox
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 from PySide6.QtWidgets import QColorDialog, QMenu, QProgressBar
@@ -86,6 +89,8 @@ class MaterialsPanel(QWidget):
         super().__init__(parent)
         self.viewer = viewer
         self._textures: list = []
+        self._tex_import_applied: list = []          # undo list for "Import texture…" (see texture_ai.apply_texture)
+        self._tex_import_actors_id = None             # id(viewer.actors) the undo list above applies to
         self.setWindowTitle("Materials & parts")
         self.setMinimumSize(300, 300)
         root = QVBoxLayout(self)
@@ -213,15 +218,37 @@ class MaterialsPanel(QWidget):
         self.tex_ai.setEnabled(False)
         self.tex_ai.clicked.connect(self._edit_texture_ai)
 
+        imp_row = QHBoxLayout()
+        self.tex_import = QPushButton("Import texture…")
+        self.tex_import.setToolTip("Replace the selected texture with a picture from disk, on every part that uses it. "
+                                   "Your model file is never changed; this only changes what Gleek3Deek shows (and what "
+                                   "a later export of the model would include).")
+        self.tex_import.setEnabled(False)
+        self.tex_import.clicked.connect(self._import_texture)
+        self.tex_import_revert = QPushButton("Revert import")
+        self.tex_import_revert.setToolTip("Put back the texture(s) the last import replaced.")
+        self.tex_import_revert.setEnabled(False)
+        self.tex_import_revert.clicked.connect(self._revert_import)
+        imp_row.addWidget(self.tex_import, 1)
+        imp_row.addWidget(self.tex_import_revert)
+
         def _tex_selected():
-            self.tex_ai.setEnabled(0 <= self.tex_list.currentRow() < len(self._textures))
+            sel = 0 <= self.tex_list.currentRow() < len(self._textures)
+            self.tex_ai.setEnabled(sel)
+            self.tex_import.setEnabled(sel)
         self.tex_list.itemSelectionChanged.connect(_tex_selected)
         tl.addWidget(self.tex_ai)
+        tl.addLayout(imp_row)
         self.tex_up = QPushButton("Upscale textures…")
         self.tex_up.setToolTip("Upscale several of this model's textures with an upscale model from ComfyUI. "
                                "Results are saved as new files; your originals are never changed.")
         self.tex_up.clicked.connect(self._upscale_textures)
         tl.addWidget(self.tex_up)
+        self.tex_export = QPushButton("Export textures…")
+        self.tex_export.setToolTip("Save every texture in the list above as a full-resolution PNG file in a folder "
+                                   "you choose, named by its role. Nothing already there is ever overwritten.")
+        self.tex_export.clicked.connect(self._export_textures)
+        tl.addWidget(self.tex_export)
         self.tex_trellis = QPushButton("Texture with TRELLIS.2…")
         self.tex_trellis.setToolTip("Paint a base colour map and a metallic / roughness map on a part that has UVs but no "
                                     "texture (or a poor one), from a reference image, with TRELLIS.2 in ComfyUI. The UVs "
@@ -755,6 +782,9 @@ class MaterialsPanel(QWidget):
     def _parts_tex_sync(self):
         """Rebuild the parts list and the Textures tab (also after Generate UVs or a bake changes what a part shows)."""
         v = self.viewer
+        if self._tex_import_applied and getattr(self, "_tex_import_actors_id", None) != id(v.actors):
+            self._tex_import_applied = []             # a different model is showing now: the old undo no longer applies
+            self.tex_import_revert.setEnabled(False)
         row = self.parts.currentRow()
         self.parts.blockSignals(True)
         entries = []
@@ -1213,6 +1243,37 @@ class MaterialsPanel(QWidget):
         dlg.setAttribute(Qt.WA_DeleteOnClose)               # Qt owns it (parent = this panel); it stays open while you work
         dlg.show()
 
+    def _import_texture(self):
+        row = self.tex_list.currentRow()
+        if not (0 <= row < len(self._textures)):
+            return
+        e = self._textures[row]
+        folder = os.path.dirname(getattr(self.viewer, "path", "") or "") or str(Path.home())
+        fn, _f = QFileDialog.getOpenFileName(self, f"Picture to use for {e['role']}", folder,
+                                             "Images (*.png *.jpg *.jpeg *.bmp *.tga *.webp *.tif *.tiff)")
+        if not fn:
+            return
+        from texture_ai import apply_texture, image_file_to_array
+        arr = image_file_to_array(fn)
+        if arr is None:
+            self.viewer.message.emit(f"Could not read {os.path.basename(fn)} as a picture")
+            return
+        self._tex_import_applied.extend(apply_texture(self.viewer, e, arr))
+        self._tex_import_actors_id = id(self.viewer.actors)
+        self.tex_import_revert.setEnabled(True)
+        self.refresh()
+        self.viewer.message.emit(f"{e['role']}: replaced with {os.path.basename(fn)} ({arr.shape[1]}×{arr.shape[0]})")
+
+    def _revert_import(self):
+        if not self._tex_import_applied:
+            return
+        from texture_ai import revert_texture
+        revert_texture(self.viewer, self._tex_import_applied)
+        self._tex_import_applied = []
+        self.tex_import_revert.setEnabled(False)
+        self.refresh()
+        self.viewer.message.emit("Imported texture(s) reverted")
+
     def _texture_trellis(self):
         if not self.viewer.actors:
             self.viewer.message.emit("Open a model first")
@@ -1230,6 +1291,29 @@ class MaterialsPanel(QWidget):
         dlg = BatchUpscaleDialog(self, self.viewer, list(self._textures))
         dlg.setAttribute(Qt.WA_DeleteOnClose)
         dlg.show()
+
+    def _export_textures(self):
+        if not self._textures:
+            self.viewer.message.emit("This model has no textures to export")
+            return
+        path = getattr(self.viewer, "path", None)
+        stem = Path(path).stem if path else "model"
+        default = os.path.join(os.path.dirname(path), stem + "_textures") if path else os.path.join(
+            QStandardPaths.writableLocation(QStandardPaths.PicturesLocation) or str(Path.home()), "textures")
+        folder = QFileDialog.getExistingDirectory(self, "Folder for the exported textures", default)
+        if not folder:
+            return
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as ex:
+            self.viewer.message.emit(f"Could not use that folder: {ex}")
+            return
+        from texture_ai import export_textures
+        saved, failed = export_textures(self._textures, folder)
+        msg = f"Saved {len(saved)} texture{'s' if len(saved) != 1 else ''} to {folder}" if saved else "No textures were saved"
+        if failed:
+            msg += ". Problems: " + "; ".join(failed)
+        self.viewer.message.emit(msg)
 
     def _open_texture(self, item):
         row = self.tex_list.row(item)

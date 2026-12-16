@@ -15,6 +15,13 @@
   model straight into presentation mode — `--present` works in either order with the file path, and is the one
   `-`-looking option that doesn't send the launch to the read-only command-line mode the way every other one does.
 
+- **Export and import textures (Materials > Textures tab), no ComfyUI needed.** "Export textures…" saves every
+  texture in the list as a full-resolution PNG in a folder you choose, named by its role and size (existing files
+  are never overwritten). "Import texture…" replaces the selected texture with a picture from disk, on every part
+  that uses it, in the right slot (base colour, normal, occlusion/roughness/metallic or emissive); "Revert import"
+  puts it back. Neither touches your model file — only what Gleek3Deek shows, and what a later Export / convert of
+  the model would include.
+
 ## Fixed
 
 - **`Ctrl+Q` (Quit) now works in presentation mode.** Qt only honours a menu action's keyboard shortcut while its

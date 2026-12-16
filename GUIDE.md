@@ -293,6 +293,8 @@ Press **V** to cycle the view through **Shaded**, **Albedo**, **Normals** and **
 - Lists the distinct textures with a thumbnail, size and how many parts use them. Base colour is always shown; occlusion/roughness/metallic, normal and emissive maps appear when the file provides them (glTF/GLB does).
 - Double-click one for a large preview, with **R, G, B and A** buttons to look at a single channel. This is handy for checking a roughness map or whether a texture hides stray transparency.
 - **Edit with AI…** sends the selected texture to ComfyUI and shows the result next to the original; **Upscale textures…** enlarges several at once. Both need a ComfyUI server, see [AI actions and texture editing](#ai-actions-and-texture-editing).
+- **Import texture…** replaces the selected texture with a picture from disk, on every part that uses it (and knows which slot it belongs in — base colour, normal, occlusion/roughness/metallic or emissive). **Revert import** puts the old one back. Nothing is written to your model file; this only changes what Gleek3Deek shows, and what a later **Export / convert** of the model would include.
+- **Export textures…** saves every texture in the list as a full-resolution PNG in a folder of your choice, named by its role and size (`base_colour_2048x2048.png` and so on). Existing files are never overwritten.
 
 ## Review notes and pins
 
@@ -601,6 +603,10 @@ These tools use the same ComfyUI server as the AI panel (set its address on the 
 - **Warnings:** a texture is flagged when 10% or more of its triangles have a low texel density (more pixels would help), and a note appears when 25% or more are stretched in UV space. Upscaling adds pixels but cannot fix UV stretching; repair the UVs first.
 - **Normal maps** are renormalised after upscaling so their vectors stay unit length.
 - Results are saved as new files in an `<model>_upscaled` folder beside the model and never overwrite the originals. Tick **Also show them on the model in the view** to apply them; **Revert the view** restores the originals. The files stay saved.
+
+**Import texture… / Export textures… (Textures tab).** Unlike the tools above, these need no ComfyUI server — they just read and write plain picture files.
+- **Import texture…** select a texture, choose a picture from disk, and it replaces that texture on every part that uses it, in the right slot (base colour, normal, occlusion/roughness/metallic or emissive). **Revert import** puts the old one back. The model file on disk is never changed; the replacement shows in the viewer and is included if you then use **Export / convert**.
+- **Export textures…** saves every texture in the list as a full-resolution PNG in a folder of your choice (defaults to `<model>_textures` beside the model), named by role and size. Existing files are never overwritten.
 
 **Texture with TRELLIS.2… (Textures tab).** Paints a base colour map and a metallic / roughness map on a part that already has UVs, from a reference image.
 - Needs ComfyUI running **on this computer** with the [ComfyUI-Trellis2](https://github.com/visualbruno/ComfyUI-Trellis2) nodes and a TRELLIS.2 model (the loader downloads it on the first run, several GB). It uses the "Mesh Texturing" workflow of that node pack, and needs a GPU with enough memory (it was tested on 8 GB with the FP8 model).

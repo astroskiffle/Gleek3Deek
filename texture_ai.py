@@ -7,6 +7,10 @@ touched: Apply only changes what the viewer shows, and Save always writes a new 
 
 ActionEditDialog is where an action is created from a workflow file or changed. Both the AI panel (Actions tab) and
 the texture dialog use it.
+
+export_textures() and image_file_to_array() back the plain (no ComfyUI) "Export textures…" and "Import texture…"
+buttons on the same tab: export writes every texture to a full-resolution PNG, import reads a picture from disk and
+puts it on the model with apply_texture(), the same slot-routing and undo the AI tools above use.
 """
 from __future__ import annotations
 
@@ -89,6 +93,45 @@ def qimage_to_rgb(img: QImage) -> np.ndarray:
     w, h, bpl = img.width(), img.height(), img.bytesPerLine()
     raw = np.frombuffer(img.constBits(), np.uint8, count=bpl * h).reshape(h, bpl)
     return np.ascontiguousarray(raw[:, :w * 3].reshape(h, w, 3)).copy()
+
+
+def role_slug(role: str) -> str:
+    """A texture role label ('Occlusion / roughness / metallic') as a plain file-name stem ('occlusion_roughness_metallic')."""
+    return re.sub(r"[^A-Za-z0-9]+", "_", role).strip("_").lower()
+
+
+def image_file_to_array(path: str):
+    """An image file from disk as a top-down uint8 array (H, W, C): RGBA if the file has alpha, RGB otherwise.
+    None if the file can't be read as an image. Unlike qimage_to_rgb, alpha is kept (a user-supplied base colour
+    or emissive map may rely on it for cutout transparency)."""
+    img = QImage(path)
+    if img.isNull():
+        return None
+    c = 4 if img.hasAlphaChannel() else 3
+    img = img.convertToFormat(QImage.Format_RGBA8888 if c == 4 else QImage.Format_RGB888)
+    w, h, bpl = img.width(), img.height(), img.bytesPerLine()
+    raw = np.frombuffer(img.constBits(), np.uint8, count=bpl * h).reshape(h, bpl)
+    return np.ascontiguousarray(raw[:, :w * c].reshape(h, w, c)).copy()
+
+
+def export_textures(entries: list, folder: str) -> tuple:
+    """Save every (texture, role) entry, as the Textures tab lists them, as a full-resolution PNG in `folder`, named
+    by its role and size. Nothing already in the folder is ever overwritten (see comfy_actions.unique_path).
+    Returns (saved file names, ['role: problem', ...] for entries that could not be read or written)."""
+    from analysis import texture_to_array
+    saved, failed = [], []
+    for e in entries:
+        arr = texture_to_array(e["tex"], 1 << 30)
+        if arr is None:
+            failed.append(f"{e['role']}: pixels can't be read")
+            continue
+        img = array_to_qimage(arr)
+        path = ca.unique_path(folder, f"{role_slug(e['role'])}_{img.width()}x{img.height()}.png")
+        if not img.save(path, "PNG"):
+            failed.append(f"{e['role']}: could not write {os.path.basename(path)}")
+            continue
+        saved.append(os.path.basename(path))
+    return saved, failed
 
 
 def to_send_png(arr: np.ndarray, max_side: int) -> tuple:
@@ -826,7 +869,7 @@ class TextureAIDialog(QDialog):
         path = getattr(self.viewer, "path", None)
         folder = os.path.dirname(path) if path else (QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)
                                                      or str(Path.home()))
-        stem = (Path(path).stem if path else "texture") + "_" + re.sub(r"[^A-Za-z0-9]+", "_", self.entry["role"]).strip("_").lower()
+        stem = (Path(path).stem if path else "texture") + "_" + role_slug(self.entry["role"])
         fn, _ = QFileDialog.getSaveFileName(self, "Save the picture as a new file", os.path.join(folder, stem + "_ai.png"),
                                             "PNG image (*.png)")
         if not fn:
@@ -1081,8 +1124,7 @@ class BatchUpscaleDialog(QDialog):
         arr = ca.keep_alpha(rgb, self.cur_orig)
         out = array_to_qimage(arr)
         out.setText("Comment", f"{PROVENANCE}: upscaled with {self.model.currentText()}")
-        slot = re.sub(r"[^A-Za-z0-9]+", "_", e["role"]).strip("_").lower()
-        path = ca.unique_path(self.folder.text().strip(), f"{slot}_{out.width()}x{out.height()}.png")
+        path = ca.unique_path(self.folder.text().strip(), f"{role_slug(e['role'])}_{out.width()}x{out.height()}.png")
         if not out.save(path, "PNG"):
             self.failed_list.append(f"{e['role']}: could not write {os.path.basename(path)}")
             return self._next()
