@@ -8,10 +8,12 @@ from __future__ import annotations
 import json
 
 from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDockWidget, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QVBoxLayout, QWidget, QFrame)
 
 import media_export
+import theme
 import turntable as T
 from panels_widgets import CollapsibleSection
 
@@ -363,6 +365,7 @@ class AnimationPanel(QWidget):
                 idx = self.preset.count() - 1
                 item = self.preset.model().item(idx)
                 item.setEnabled(False)
+                item.setForeground(QColor(theme.DISABLED))    # a disabled item keeps the combo's normal (light) text colour otherwise
                 self.preset.setItemData(idx, "This clip moves a skeleton. Gleek3Deek's preview (via VTK's glTF "
                                         "importer) can only play back plain node animation, not re-skin a rigged "
                                         "mesh to follow its bones.", Qt.ToolTipRole)
