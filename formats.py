@@ -20,7 +20,7 @@ import numpy as np
 import scene_nodes
 from cad_materials import CAD_FACTS_NAME, SEW_MAX_FACES, pack_facts, sew_ladder, unpack_facts
 from vtkmodules.util import numpy_support
-from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
+from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, reference, vtkDoubleArray, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter
 from vtkmodules.vtkCommonMath import vtkMatrix4x4
@@ -3061,7 +3061,44 @@ def _import_actors(path: str, ext: str) -> list:
             attach_obj_material_maps(out, path, imp)
         except Exception:
             pass
+    if ext in (".gltf", ".glb") and out:
+        _attach_gltf_animation(out, imp, rw, ren)
     return out
+
+
+def _gltf_animation_clips(imp) -> list:
+    """The embedded animations a glTF/GLB importer found: [{"name", "duration"}, ...] (possibly empty)."""
+    clips = []
+    try:
+        n = int(imp.GetNumberOfAnimations())
+    except Exception:
+        return clips
+    for i in range(n):
+        try:
+            name = str(imp.GetAnimationName(i) or "") or f"Animation {i + 1}"
+            time_range = [0.0, 0.0]
+            time_steps = vtkDoubleArray()
+            ok = imp.GetTemporalInformation(i, time_range, reference(0), time_steps)
+            duration = max(0.0, float(time_range[1]) - float(time_range[0])) if ok else 0.0
+            clips.append({"name": name, "start": float(time_range[0]) if ok else 0.0, "duration": duration})
+        except Exception:
+            continue
+    return clips
+
+
+def _attach_gltf_animation(out: list, imp, rw, ren) -> None:
+    """If the file carries embedded animations, keep the importer alive (on the first actor, like `missing_textures`)
+    so the Animation tab can scrub and play them later with vtkImporter.UpdateAtTimeValue(). Static geometry (the
+    normal case) costs nothing extra: this only runs, and only keeps anything, when clips are actually found."""
+    try:
+        clips = _gltf_animation_clips(imp)
+    except Exception:
+        clips = []
+    if not clips:
+        return
+    out[0]._gltf_anim_clips = clips
+    out[0]._gltf_anim_rig = (imp, rw, ren)             # kept alive only as long as these actors are (prevents GC)
+    out[0]._gltf_anim_actors = list(out)               # every actor this importer owns: StaticOn/Off must cover them all
 
 
 def load_scene(path: str) -> list:

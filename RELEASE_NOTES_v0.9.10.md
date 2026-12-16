@@ -36,6 +36,12 @@
   shows the part's current texture next to the picked one first, so a wrong pick is caught before it reaches the
   model. Apply or Cancel; "Revert import" still works afterwards as before.
 
+- **Preview embedded glTF/GLB animations (Scene panel → Animation tab).** A file that carries its own animation
+  clips (a walk cycle, a mechanism, a door) now lists each one as "Embedded: *name*" in the Animation dropdown;
+  choosing one scrubs and plays it with the tab's existing Preview slider and Play button, posed by VTK's own glTF
+  importer (no skinning or keyframe math of our own). Preview only for now — Export is disabled for an embedded
+  clip. Models without embedded animation are unaffected; this doesn't touch FBX, USD or any other format.
+
 ## Fixed
 
 - **`Ctrl+Q` (Quit) now works in presentation mode.** Qt only honours a menu action's keyboard shortcut while its

@@ -58,6 +58,7 @@ from viewer_pathtrace import PathTraceMixin
 from viewer_analysis import AnalysisMixin
 from viewer_maps import MapsMixin
 from viewer_capture import CaptureMixin
+from viewer_gltfanim import GltfAnimationMixin
 from settings_util import setting_bool
 
 
@@ -65,7 +66,7 @@ from settings_util import setting_bool
 _QtBase = QWidget if isinstance(QWidget, type) else object
 
 
-class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, PathTraceMixin, AnalysisMixin, MapsMixin, CaptureMixin, _QtBase):
+class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, ExplodeMixin, SharpMixin, BloomMixin, CompareMixin, SplitMixin, CameraMixin, EnvironmentMixin, AoMixin, SceneMixin, UvMixin, UvGenMixin, MeasureMixin, PinsMixin, PathTraceMixin, AnalysisMixin, MapsMixin, CaptureMixin, GltfAnimationMixin, _QtBase):
     closed = Signal()
 
     step = Signal(int)                    # -1 previous model, +1 next model
@@ -384,6 +385,8 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         for a in self.actors:
             self.renderer.RemoveActor(a)
         self.actors = []
+        self._gltf_anim_live = False                  # the old model's importer/actors are gone with it
+        self._gltf_anim_clip_index = None
         self.explode = 0.0
         self._explode_split_choice = "auto"          # the split-into-pieces box starts automatic for every model
         self._explode_cache = None

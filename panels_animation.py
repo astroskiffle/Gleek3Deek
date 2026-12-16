@@ -342,6 +342,12 @@ class AnimationPanel(QWidget):
         except Exception:
             return False
 
+    def _gltf_clips(self) -> list:
+        try:
+            return self.viewer.gltf_animation_clips()
+        except Exception:
+            return []
+
     def _rebuild_preset(self):
         can = self._can_explode()
         self.preset.blockSignals(True)
@@ -349,19 +355,28 @@ class AnimationPanel(QWidget):
         for key, label in PRESETS:
             if key == "turn" or can:
                 self.preset.addItem(label, key)
+        for i, clip in enumerate(self._gltf_clips()):
+            self.preset.addItem(f"Embedded: {clip['name']}", f"gltf:{i}")
         want = self._pref_preset if self.preset.findData(self._pref_preset) >= 0 else "turn"
         self.preset.setCurrentIndex(max(0, self.preset.findData(want)))
         self.preset.blockSignals(False)
 
+    def _is_gltf_kind(self, kind=None) -> bool:
+        kind = self.preset.currentData() if kind is None else kind
+        return isinstance(kind, str) and kind.startswith("gltf:")
+
     def _preset_enable(self):
         kind = self.preset.currentData()
+        gltf = self._is_gltf_kind(kind)
         ex = kind in ("explode", "both")
         for w in self._ex_rows:
             w.setEnabled(ex)
         if ex and self.ex_zoom.isChecked():
             self.ex_fit.setEnabled(False)
-        self.turn.setEnabled(kind != "explode")
-        self.direction.setEnabled(kind != "explode")
+        self.turn.setEnabled(kind != "explode" and not gltf)
+        self.direction.setEnabled(kind != "explode" and not gltf)
+        self.export_btn.setEnabled(not gltf)
+        self.export_btn.setToolTip("Embedded animations preview here but can't be exported yet." if gltf else "")
 
     def _preset_changed(self, *_):
         if self._loading:
@@ -369,6 +384,9 @@ class AnimationPanel(QWidget):
         kind = self.preset.currentData()
         self._pref_preset = kind
         self._preset_enable()
+        if self._is_gltf_kind(kind):
+            self._update()
+            return
         if kind == "explode":
             self.turn.setValue(0)
         elif kind == "turn":
@@ -492,6 +510,17 @@ class AnimationPanel(QWidget):
     def _update(self, *_):
         if self.pv_slider.maximum() != self.frames.value():
             self.pv_slider.setMaximum(self.frames.value())
+        kind = self.preset.currentData()
+        if self._is_gltf_kind(kind):
+            clips = self._gltf_clips()
+            i = int(kind.split(":", 1)[1]) if isinstance(kind, str) else -1
+            dur = clips[i]["duration"] if 0 <= i < len(clips) else 0.0
+            self.info.setText(f"{dur:.2f} seconds, embedded in the file. Preview only here -- it can't be exported yet.")
+            if self._play_timer.isActive():
+                self._play_timer.setInterval(max(30, int(1000 / max(1, self.frames.value() / max(dur, 0.05)))))
+            if self.pv_slider.value() > 0:
+                self._preview()
+            return
         secs = self.frames.value() / float(self.fps.value())
         note = "  GIF frame rates are rounded to hundredths of a second." if self.fmt.currentData() == "gif" else ""
         alpha_ok = self.fmt.currentData() in ("png", "webp")
@@ -537,9 +566,14 @@ class AnimationPanel(QWidget):
 
     def _preview(self, *_):
         i = self.pv_slider.value()
+        kind = self.preset.currentData()
         try:
             if i <= 0 or not self.viewer.actors:
                 self.end_preview()
+                return
+            if self._is_gltf_kind(kind):
+                self.pv_text.setText(f"{i} / {self.frames.value()}")
+                self._preview_gltf(kind, i)
                 return
             if self._pv is None:
                 self._pv = media_export.AnimationPreview(self.viewer)
@@ -558,6 +592,16 @@ class AnimationPanel(QWidget):
             self._set_slider(0)
             self.pv_text.setText("n/a")
 
+    def _preview_gltf(self, kind: str, i: int):
+        clips = self._gltf_clips()
+        idx = int(kind.split(":", 1)[1])
+        if not (0 <= idx < len(clips)):
+            self.end_preview()
+            return
+        n = max(1, self.frames.value())
+        t = clips[idx]["duration"] * (i - 1) / max(1, n - 1)
+        self.viewer.preview_gltf_animation(idx, t)
+
     def end_preview(self):
         """Put the viewport back as it was before the preview, and stop playing."""
         self._stop_play()
@@ -567,11 +611,15 @@ class AnimationPanel(QWidget):
         except Exception:
             pass
         self._pv = None
+        try:
+            self.viewer.end_gltf_preview()
+        except Exception:
+            pass
         self._set_slider(0)
 
     def _interaction(self):
         """The person grabbed the viewport: the preview must not fight them, so the view goes back first."""
-        if self._pv is not None:
+        if self._pv is not None or self.pv_slider.value() > 0:
             self.end_preview()
 
     # ----- playing ------------------------------------------------------------------------------------------------
@@ -598,6 +646,9 @@ class AnimationPanel(QWidget):
     def _export(self):
         if not self.viewer.actors:
             self.viewer.message.emit("Open a model first")
+            return
+        if self._is_gltf_kind():
+            self.viewer.message.emit("Embedded animations preview here but can't be exported yet")
             return
         self.end_preview()
         self._save()
