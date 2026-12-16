@@ -212,6 +212,41 @@ class NavigationMixin:
             m.addSeparator()
             m.addAction("Clear this list", lambda: self.settings.setValue("recent_folders", []))
 
+    # ----- recent files (models opened, as opposed to folders visited) ----------------------------
+    def _recent_files_list(self) -> list:
+        v = self.settings.value("recent_files", [])
+        if isinstance(v, str):
+            v = [v] if v else []
+        return [str(p) for p in (v or [])]
+
+    def _note_recent_file(self, path: str):
+        self.settings.setValue("recent_files", push_recent(self._recent_files_list(), path))
+
+    def _open_recent_file(self, path: str):
+        """Open a recently-opened model; one that has moved or gone gets a message, like a missing recent folder."""
+        if not os.path.isfile(path):
+            self.statusBar().showMessage(f"File not found: {path}  (was it moved or deleted?)", 8000)
+            return
+        folder = os.path.dirname(path)
+        if os.path.normcase(os.path.normpath(folder)) != os.path.normcase(os.path.normpath(self._current_folder())):
+            self.goto_folder(folder)
+        self.open_asset(path)
+        self.gallery.select_path(path)
+
+    def _build_recent_files_menu(self):
+        m = self.recent_files_menu
+        m.clear()
+        items = self._recent_files_list()
+        for p in items:
+            a = m.addAction(os.path.basename(p) or p, lambda _=False, p=p: self._open_recent_file(p))
+            a.setToolTip(p)
+            a.setEnabled(os.path.isfile(p))
+        if not items:
+            m.addAction("(none yet)").setEnabled(False)
+        else:
+            m.addSeparator()
+            m.addAction("Clear this list", lambda: self.settings.setValue("recent_files", []))
+
     def _tree_double(self, idx):
         path = self.fs.filePath(idx)
         if os.path.isfile(path):

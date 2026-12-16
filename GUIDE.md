@@ -16,7 +16,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
   - [Searching sub-folders, Show in Explorer and Duplicate here](#searching-sub-folders-show-in-explorer-and-duplicate-here)
   - [Renaming folders](#renaming-folders)
   - [Deleting folders](#deleting-folders)
-  - [Favourite and recent folders](#favourite-and-recent-folders)
+  - [Favourite and recent folders, and recent files](#favourite-and-recent-folders-and-recent-files)
   - [Tags, colour labels, ratings and smart folders](#tags-colour-labels-ratings-and-smart-folders)
 - **Viewing**
   - [Side panels (a collapsible drawer on the right)](#side-panels-a-collapsible-drawer-on-the-right)
@@ -91,7 +91,7 @@ python main.py
 | Sort | Drop-down: name, date, size or type |
 | Card size | Slider at the right of the toolbar (remembered) |
 | Rate, colour-label or tag the selected files | `Ctrl+1`…`5` (`Ctrl+0` clears), right-click → **Colour label**, `Ctrl+T` (see *Tags, colour labels, ratings and smart folders*) |
-| Favourite and recent folders | **Go** menu, or right-click a folder in the tree or the file list |
+| Favourite and recent folders, and recent files | **Go** menu, or right-click a folder in the tree or the file list |
 | Select several files | `Ctrl` / `Shift` + click |
 
 **Viewer**
@@ -225,11 +225,12 @@ In the thumbnail and details views, right-click a folder tile or row → **Renam
 
 In the thumbnail and details views, right-click a folder tile or row → **Delete folder…**, or select it and press **Delete**. A box tells you how many files and folders are inside and asks first (Cancel is the default). The folder and everything in it go to the **Recycle Bin / Trash**, never straight to permanent deletion: if the Recycle Bin cannot take it, the folder stays and you are told. Drive roots and your home folder are never offered. Any favourites inside the deleted folder are removed from your favourites, and a second pane that was showing it goes up to its parent. The folder tree has no delete command. With files and folders selected together, **Delete** removes only the files, as before.
 
-## Favourite and recent folders
+## Favourite and recent folders, and recent files
 
 - **Favourites:** right-click a folder in the tree, or a folder tile or row in the thumbnail or details view → **Add to favourites** (a favourite shows **Remove from favourites** instead), or **Go → Favourites → Add this folder to favourites**. A favourite gets a small yellow star on its icon in the tree, is listed in **Go → Favourites** and appears in a **★ Favourites** list above the tree (the list is hidden while you have none). Click one to jump to it. Right-click a favourite (in the list or in the tree) → **Remove from favourites**, or use **Go → Favourites → Remove a favourite**. Only the shortcut is removed; the folder itself is never touched. Up to 20, remembered in the library file (so they move with it). Folders use the same colours in the folder tree and the file list: a favourite is a **gold folder icon with a yellow star**, any other folder is greyish blue, and in the file list a favourite folder shows (a star before its name in the details view), in both panes, and it updates at once when you add or remove a favourite.
 - **Recent folders:** **Go → Recent folders** lists the last 10 folders you opened, newest first, remembered next time, with **Clear this list**.
-- A favourite or recent folder that cannot be found (an unplugged drive, say) is greyed out and shows a message instead of failing.
+- **Recent files:** **Go → Recent files** lists the last 10 models you opened (by file name; hover for the full path), newest first. Choosing one switches to its folder if needed and opens it. Separate from recent folders, so you can jump straight back to a specific model without re-finding it in the gallery.
+- A favourite, recent folder or recent file that cannot be found (an unplugged drive, a moved or deleted file) is greyed out and shows a message instead of failing.
 
 ## Tags, colour labels, ratings and smart folders
 

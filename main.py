@@ -497,6 +497,8 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.fav_menu.aboutToShow.connect(self._build_fav_menu)
         self.recent_menu = gm.addMenu("&Recent folders")
         self.recent_menu.aboutToShow.connect(self._build_recent_menu)
+        self.recent_files_menu = gm.addMenu("Recent &files")
+        self.recent_files_menu.aboutToShow.connect(self._build_recent_files_menu)
         self._refresh_favourites()
         vm = mb.addMenu("&View")
         self.viewer.fill_view_menu(vm)

@@ -85,7 +85,8 @@ def resolve_library_path(base_dir: str, fallback_dir: str, override: str = "") -
 
 
 def push_recent(items, path: str, limit: int = MAX_RECENT) -> list:
-    """The recent-folders list after opening `path`: newest first, no duplicates, at most `limit` entries."""
+    """A recent-items list (folders, or model files) after opening `path`: newest first, no duplicates, at most
+    `limit` entries."""
     path = os.path.normpath(path)
     same = os.path.normcase(path)
     out = [path] + [p for p in items if os.path.normcase(os.path.normpath(p)) != same]

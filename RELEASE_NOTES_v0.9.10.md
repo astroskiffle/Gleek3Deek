@@ -22,6 +22,11 @@
   puts it back. Neither touches your model file — only what Gleek3Deek shows, and what a later Export / convert of
   the model would include.
 
+- **Recent files (Go menu), alongside recent folders.** `Go → Recent files` lists the last 10 models you opened,
+  newest first, so you can jump straight back to a specific model without re-finding it in the gallery. Choosing one
+  switches folder if needed and opens it; one that has moved or been deleted is greyed out with a message, like a
+  missing recent folder.
+
 ## Fixed
 
 - **`Ctrl+Q` (Quit) now works in presentation mode.** Qt only honours a menu action's keyboard shortcut while its

@@ -55,6 +55,7 @@ class ViewerOpsMixin:
             self._link.paused = True                  # the new model's own front view should not drag the other pane
         try:
             self.viewer.show_model(actors, os.path.basename(path), path)
+            self._note_recent_file(path)
             self._say_missing_textures(actors)
         except Exception as e:
             self.viewer.show_error(f"Render failed:\n{e}")
