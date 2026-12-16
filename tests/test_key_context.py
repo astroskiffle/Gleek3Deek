@@ -112,6 +112,22 @@ def test_escape_exits_presentation_before_anything_else():
     assert log == ["toggled"]                             # nothing else was touched
 
 
+def test_present_flag_parsed_out_of_the_launch_args():
+    m = pytest.importorskip("main")
+    assert m._parse_launch_args(["model.obj", "--present"]) == (True, ["model.obj"])
+    assert m._parse_launch_args(["--present", "model.obj"]) == (True, ["model.obj"])
+    assert m._parse_launch_args(["model.obj"]) == (False, ["model.obj"])
+    assert m._parse_launch_args([]) == (False, [])
+
+
+def test_present_alone_does_not_fall_through_to_the_cli():
+    m = pytest.importorskip("main")
+    _present, other_args = m._parse_launch_args(["model.obj", "--present"])
+    assert not any(a.startswith("-") and not a.startswith("-psn") for a in other_args)   # -> GUI, not cli.run()
+    _present, other_args = m._parse_launch_args(["model.obj", "--present", "--verbose"])
+    assert any(a.startswith("-") and not a.startswith("-psn") for a in other_args)        # a real option still does
+
+
 def test_views_frame_the_selection_but_r_shows_the_model():
     vtk = pytest.importorskip("vtkmodules.vtkRenderingCore")
     if type(vtk).__name__ == "MagicMock" or not hasattr(vtk, "vtkRenderer"):

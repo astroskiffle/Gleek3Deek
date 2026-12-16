@@ -11,4 +11,6 @@
   anything else Esc would normally back out of), and it's also in the Panels menu for discoverability. Your
   normal panel layout, folder-tree preference and window size are never touched by turning it on or off — it's a
   pure overlay on top of whatever you had open, restored exactly as it was. `Gleek3Deek.exe` only; the console
-  build (`Gleek3Deekc.exe`) has no window to present.
+  build (`Gleek3Deekc.exe`) has no window to present. `Gleek3Deek.exe path\to\model.ext --present` opens that
+  model straight into presentation mode — `--present` works in either order with the file path, and is the one
+  `-`-looking option that doesn't send the launch to the read-only command-line mode the way every other one does.

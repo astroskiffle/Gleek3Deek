@@ -7,7 +7,8 @@ Gleek3Deek - ultra-light native 3D asset manager + viewer.
     pip install assimp-py      # in-process FBX / 3DS / LWO / DAE / etc. via Assimp
     pip install cadquery       # STEP/STP fallback if VTK has no OpenCASCADE module
 
-    python main.py [optional_folder_or_file]
+    python main.py [optional_folder_or_file] [--present]
+    # --present: open straight into presentation mode (F11) -- just the model, full screen, no chrome
 """
 
 from __future__ import annotations
@@ -621,6 +622,13 @@ def _install_crash_handler():
     sys.excepthook = hook
 
 
+def _parse_launch_args(argv: list) -> tuple:
+    """Pull '--present' (open straight into presentation mode) out of the GUI's launch args, so that on its own
+    it never sends the launch to the read-only command-line mode the way every other '-' option does.
+    Returns (present, other_args)."""
+    return "--present" in argv, [a for a in argv if a != "--present"]
+
+
 def main():
     try:                                                 # native crashes (access violations) leave a stack in the log
         import faulthandler
@@ -640,16 +648,19 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         from selftest import run as selftest_run         # checks the viewer on real models, writes a report
         sys.exit(selftest_run(sys.argv[2:]))
-    if any(a.startswith("-") and not a.startswith("-psn") for a in sys.argv[1:]):
-        from cli import run                       # any option selects the read-only command-line mode
+    present, other_args = _parse_launch_args(sys.argv[1:])
+    if any(a.startswith("-") and not a.startswith("-psn") for a in other_args):
+        from cli import run                       # any (other) option selects the read-only command-line mode
         sys.exit(run(sys.argv[1:]))
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     _install_crash_handler()
     app.setStyleSheet(DARK_QSS)
-    start = sys.argv[1] if len(sys.argv) > 1 else None
+    start = other_args[0] if other_args else None
     win = MainWindow(start)
     win.show()
+    if present:
+        win.toggle_presentation_mode()         # a no-op if there's no model open to present (toggle_presentation_mode's own guard)
     sys.exit(app.exec())
 
 

@@ -118,6 +118,7 @@ Everything the viewer does is in the menu bar as well as on keys: **View** (how 
 | Model info panel | `I` (or **View → Model info**; remembered) |
 | Scene settings panel | `Shift+G` (or **Panels → Scene**) |
 | Hide/show the whole side panel | `Ctrl+B` (or the arrow on the right edge) |
+| Presentation mode: just the model, full screen, no menu/status bar/folder tree/panels | `F11` (or **Panels → Presentation mode**). Esc leaves it, before anything else Esc would back out of; every other key command keeps working while it is on. `Gleek3Deek.exe path\to\model.ext --present` opens straight into it |
 | Cycle material view: shaded, albedo, normals, emissive (when the model has an emissive map) | `V` |
 | Reference sheet for AI 3D tools (Meshy, Tripo, Rodin, Luma) | `Shift+F12` (or **Tools → Reference sheet…**) |
 | Control maps for AI image tools (depth, normal, Canny, lines, part IDs) | `Ctrl+F12` (or **Tools → Control maps for AI image tools…**) |
