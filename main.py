@@ -424,6 +424,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
             ("Ctrl+L", v.cycle_lighting_preset),
             ("I", v.toggle_info),
             ("G", v.toggle_grid), ("F", v.fit_view), ("Home", v.fit_model), ("Shift+F", v.fit_model), ("H", v.toggle_turntable),
+            ("F11", self.toggle_presentation_mode),
             ("V", v.cycle_view_channel), ("D", v.toggle_split), ("Shift+D", v.cycle_split_style), ("Shift+U", v.toggle_uv_view), ("Shift+M", v.open_materials_panel), ("Shift+R", v.toggle_measure_mode),
             ("Shift+W", v.toggle_edges), ("Shift+G", v.open_scene_panel),
             ("Esc", self._escape),
@@ -525,6 +526,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.act_left.setShortcut(QKeySequence("Ctrl+Shift+B"))
         self.act_left.triggered.connect(self._set_left_open)
         pm.addAction(self.act_left)
+        self.act_present = pm.addAction("Presentation mode: just the model, full screen\tF11", self.toggle_presentation_mode)
         pm.addSeparator()
         self._panel_actions = {}
         for key, title, _factory in self.DOCK_SPECS:       # same left-to-right order as the tabs

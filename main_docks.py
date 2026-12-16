@@ -70,6 +70,7 @@ class DocksMixin:
         self._drawer_anim = None
         self._drawer_animate_ok = False
         self._docks_added = False
+        self._presenting = False                              # F11 presentation mode: see toggle_presentation_mode
         self._group_docks()
         geo = self.settings.value("window_geometry")
         if geo:
@@ -239,6 +240,7 @@ class DocksMixin:
             act.setChecked(checked)
             act.blockSignals(False)
             act.setEnabled(in_viewer)
+        self.act_present.setEnabled(in_viewer or self._presenting)
 
     def _set_drawer_pref(self, on: bool):
         self._drawer_pref = bool(on)
@@ -276,6 +278,37 @@ class DocksMixin:
         if self._in_viewer():
             self._set_drawer_pref(not bool(self._drawer_open))
 
+    # ----- presentation mode (F11): just the model, full-screen, no menu/status bar/folder tree/panels --
+    #       only the viewer's own key commands still work. None of this is saved as the user's normal
+    #       window or panel layout -- see the _presenting guard in _save_layout.
+    def toggle_presentation_mode(self):
+        if not self._presenting and not self._in_viewer():
+            return                                             # nothing to present in the gallery
+        (self._enter_presentation if not self._presenting else self._exit_presentation)()
+
+    def _enter_presentation(self):
+        self._presenting = True
+        self.menuBar().setVisible(False)
+        self.statusBar().setVisible(False)
+        self.left_panel.setVisible(False)
+        self.left_btn.setVisible(False)
+        self.drawer_btn.setVisible(False)
+        if self._drawer_open:
+            self._collapse_drawer(False)                       # keeps _drawer_pref; just hides the docks for now
+        for dock in self.docks.values():
+            if dock.isFloating():
+                dock.hide()
+        self.showFullScreen()
+
+    def _exit_presentation(self):
+        self._presenting = False
+        self.showNormal()
+        self.menuBar().setVisible(True)
+        self.statusBar().setVisible(True)
+        self._apply_left()                                     # back to whatever the user's own prefs say
+        self._apply_drawer(False)
+        self._layout_changed()                                 # one real save now that geometry is normal again
+
     def _set_panel_open(self, key: str, on: bool):
         dock = self.docks.get(key)
         if dock is None:
@@ -307,6 +340,8 @@ class DocksMixin:
         self._layout_timer.start(600)
 
     def _save_layout(self):
+        if self._presenting:
+            return                        # presentation mode hides/resizes everything; none of it is the real layout
         shown = [d for d in self.docks.values() if not d.isHidden() and not d.isFloating()]
         if shown and self._drawer_open:
             self._drawer_width = max(280, max(d.width() for d in shown))

@@ -47,6 +47,71 @@ def test_escape_leaves_measure_before_closing():
     assert log[-1] == "close"
 
 
+def _presentation_app(in_viewer=True, drawer_open=True):
+    """A stand-in MainWindow with just enough of DocksMixin's world for toggle_presentation_mode."""
+    log = []
+    dock = types.SimpleNamespace(isFloating=lambda: False, hide=lambda: log.append("dock_hide"))
+    float_dock = types.SimpleNamespace(isFloating=lambda: True, hide=lambda: log.append("float_hide"))
+    return types.SimpleNamespace(
+        _presenting=False, _drawer_open=drawer_open, _in_viewer=lambda: in_viewer,
+        docks={"materials": dock, "notes": float_dock},
+        menuBar=lambda: types.SimpleNamespace(setVisible=lambda on: log.append(("menu", on))),
+        statusBar=lambda: types.SimpleNamespace(setVisible=lambda on: log.append(("status", on))),
+        left_panel=types.SimpleNamespace(setVisible=lambda on: log.append(("left_panel", on))),
+        left_btn=types.SimpleNamespace(setVisible=lambda on: log.append(("left_btn", on))),
+        drawer_btn=types.SimpleNamespace(setVisible=lambda on: log.append(("drawer_btn", on))),
+        showFullScreen=lambda: log.append("fullscreen"), showNormal=lambda: log.append("normal"),
+        _collapse_drawer=lambda animate: log.append(("collapse", animate)),
+        _apply_left=lambda: log.append("apply_left"), _apply_drawer=lambda animate: log.append(("apply_drawer", animate)),
+        _layout_changed=lambda: log.append("layout_changed"),
+    ), log
+
+
+def test_presentation_mode_hides_chrome_then_restores_it():
+    md = pytest.importorskip("main_docks")
+    app, log = _presentation_app()
+    app._enter_presentation = lambda: md.DocksMixin._enter_presentation(app)
+    app._exit_presentation = lambda: md.DocksMixin._exit_presentation(app)
+    md.DocksMixin.toggle_presentation_mode(app)
+    assert app._presenting is True
+    assert ("menu", False) in log and ("status", False) in log
+    assert ("left_panel", False) in log and ("left_btn", False) in log and ("drawer_btn", False) in log
+    assert ("collapse", False) in log                  # the open drawer is tucked away, not left dangling
+    assert "float_hide" in log and "dock_hide" not in log      # only the floating panel needs a direct hide
+    assert "fullscreen" in log
+    log.clear()
+    md.DocksMixin.toggle_presentation_mode(app)
+    assert app._presenting is False
+    assert "normal" in log and "apply_left" in log and ("apply_drawer", False) in log
+    assert ("menu", True) in log and ("status", True) in log
+    assert "layout_changed" in log                      # one real save now that the window is back to normal
+
+
+def test_presentation_mode_does_nothing_in_the_gallery():
+    md = pytest.importorskip("main_docks")
+    app, log = _presentation_app(in_viewer=False)
+    md.DocksMixin.toggle_presentation_mode(app)
+    assert app._presenting is False and log == []
+
+
+def test_save_layout_skipped_while_presenting():
+    md = pytest.importorskip("main_docks")
+    app = types.SimpleNamespace(_presenting=True)
+    md.DocksMixin._save_layout(app)                      # would blow up touching .docks/.settings if it didn't return early
+
+
+def test_escape_exits_presentation_before_anything_else():
+    mv = pytest.importorskip("main_viewer")
+    cls = next(c for c in vars(mv).values() if isinstance(c, type) and hasattr(c, "_escape"))
+    log = []
+    viewer = types.SimpleNamespace(measure_on=True, pt_on=True, pin_mode=True)   # every other mode also "on"
+    app = types.SimpleNamespace(viewer=viewer, _presenting=True,
+                                toggle_presentation_mode=lambda: log.append("toggled"),
+                                stack=types.SimpleNamespace(currentWidget=lambda: viewer))
+    cls._escape(app)
+    assert log == ["toggled"]                             # nothing else was touched
+
+
 def test_views_frame_the_selection_but_r_shows_the_model():
     vtk = pytest.importorskip("vtkmodules.vtkRenderingCore")
     if type(vtk).__name__ == "MagicMock" or not hasattr(vtk, "vtkRenderer"):

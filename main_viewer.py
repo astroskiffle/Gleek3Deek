@@ -209,8 +209,12 @@ class ViewerOpsMixin:
             self.viewer.show_error(msg)
 
     def _escape(self):
-        """Esc backs out one level: measure mode first, then pin placement (modes you entered), then the part selection, then the viewer."""
+        """Esc backs out one level: presentation mode first, then measure mode, then pin placement
+        (modes you entered), then the part selection, then the viewer."""
         v = self.viewer
+        if getattr(self, "_presenting", False):
+            self.toggle_presentation_mode()
+            return
         if self.stack.currentWidget() is v and getattr(v, "pt_on", False):
             v.set_pathtrace(False)
             return
@@ -228,6 +232,8 @@ class ViewerOpsMixin:
         self.close_viewer()
 
     def close_viewer(self):
+        if getattr(self, "_presenting", False):
+            self._exit_presentation()     # safety net: never leave the window fullscreen/stripped with no model shown
         self.token += 1                  # invalidate in-flight loads
         self.stop_compare()
         self.viewer.clear_scene()
