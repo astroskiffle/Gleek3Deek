@@ -1,6 +1,8 @@
 # Gleek3Deek v0.9.10
 
-(In progress. Entries are added here as each change is made.)
+Presentation mode for clean full-screen viewing, texture export and import with a before/after preview, hand-tuned
+per-part materials, a recent-files list, and preview/export for a model's own embedded glTF/GLB animations —
+including flagging clips that animate a skeleton VTK can't re-skin.
 
 ## Added
 
