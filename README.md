@@ -72,7 +72,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **Measurements and cross-section** for checking real-world scale.
 
 <p align="center">
-  <img src="images/measure2.webp" alt="Measurements and cross-section" width="85%">
+  <img src="images/Measure2.webp" alt="Measurements and cross-section" width="85%">
   <br>
   <sub><i>Measurements and cross-section for checking real-world scale</i></sub>
 </p>
