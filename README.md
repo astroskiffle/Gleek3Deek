@@ -38,6 +38,12 @@ You have a folder full of models from a dozen sources and you want to *see* them
 
 ### 📁 Browse and organise
 
+<p align="center">
+  <img src="images/dualpane.webp" alt="File Manager Dual Pane" width="85%">
+  <br>
+  <sub><i>File Manager: single/dual pane and preview</i></sub>
+</p>
+
 - **Folder tree + thumbnail gallery** with real rendered thumbnails, cached on disk so revisiting a folder is instant.
 - **Star ratings, colour labels and tags**, plus **smart folders** (saved searches such as `tag:prop rating:>=4`). Stored in one small JSON file next to the app, never inside your model files.
 - **Favourite and recent folders**, search, sort, card-size slider, and rename / copy / move / delete from the gallery.
