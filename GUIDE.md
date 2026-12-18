@@ -53,7 +53,7 @@ The full details behind the [README](README.md): controls, every panel and tool,
 
 ## Quick start (from source)
 
-You need **Python 3.10 – 3.12** (3.9 and 3.13 may work depending on the VTK wheel available for your platform).
+You need **Python 3.10 – 3.13** (3.9 may also work, depending on the VTK wheel available for your platform).
 
 **Windows:** double-click `run.bat`
 
@@ -859,7 +859,7 @@ Any file whose thumbnail can't be generated keeps the generic cube icon. Thumbna
 
 ## Building the Windows .exe
 
-**On your own PC:** double-click `build_exe.bat`. The result is a folder, `dist\Gleek3Deek\`, with `Gleek3Deek.exe` and `Gleek3Deekc.exe` in it (keep the whole folder together; zip the folder to share it). It starts at once. `build_exe.bat onefile` makes a single `dist\Gleek3Deek.exe` instead, which unpacks itself to a temporary folder on every start (about 3 seconds on the PC it was measured on). The build deletes everything in `dist` first, so copy out anything you want to keep; it keeps the ray tracer and MCP add-ons (`extras`) and the library file for the same kind of build. It needs Python 3.10–3.12 and an internet connection for the first build. The GitHub workflow below still builds the single file.
+**On your own PC:** double-click `build_exe.bat`. The result is a folder, `dist\Gleek3Deek\`, with `Gleek3Deek.exe` and `Gleek3Deekc.exe` in it (keep the whole folder together; zip the folder to share it). It starts at once. `build_exe.bat onefile` makes a single `dist\Gleek3Deek.exe` instead, which unpacks itself to a temporary folder on every start (about 3 seconds on the PC it was measured on). The build deletes everything in `dist` first, so copy out anything you want to keep; it keeps the ray tracer and MCP add-ons (`extras`) and the library file for the same kind of build. It needs Python 3.10–3.13 and an internet connection for the first build. The GitHub workflow below still builds the single file.
 
 **Automatically on GitHub:** the workflow in `.github/workflows/build-windows.yml` builds the exe on a Windows runner. Publish a release by pushing a version tag:
 
@@ -874,7 +874,7 @@ The `.exe` is large (VTK and Qt are bundled). USD and the CAD formats (STEP, IGE
 
 ## Troubleshooting
 
-- **App won't start / install fails:** check `python --version`. Use Python 3.10–3.12 if a package can't be found for your version.
+- **App won't start / install fails:** check `python --version`. Use Python 3.10–3.13 if a package can't be found for your version.
 - **FBX / DAE / LWO won't open:** make sure `assimp-py` installed (`pip install assimp-py` inside `.venv`). The error box shows the exact reason.
 - **A compressed GLB says to install a decoder:** run `pip install DracoPy meshoptimizer` inside `.venv` (use the one the message names).
 - **STEP, IGES or BREP files won't open:** run `pip install cadquery` in the source install. In the packaged program, run `install_formats_exe.bat cad`.

@@ -11,7 +11,7 @@ No Electron, no web view: just Python, Qt and VTK.
 
 [![Tests](https://github.com/astroskiffle/Gleek3Deek/actions/workflows/tests.yml/badge.svg)](https://github.com/astroskiffle/Gleek3Deek/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/astroskiffle/Gleek3Deek)](https://github.com/astroskiffle/Gleek3Deek/releases)
-[![Python 3.10–3.12](https://img.shields.io/badge/python-3.10--3.12-blue.svg)](#run-from-source)
+[![Python 3.10–3.13](https://img.shields.io/badge/python-3.10--3.13-blue.svg)](#run-from-source)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [**Download**](#download-windows-no-python-needed) ·
@@ -156,7 +156,7 @@ All add-ons need **Python 3.13 from python.org** (not the Microsoft Store copy).
 
 ## Run from source
 
-You need **Python 3.10 – 3.12**.
+You need **Python 3.10 – 3.13**.
 
 | Platform | Command |
 |---|---|
