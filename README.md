@@ -62,7 +62,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **UV inspection** with a layout view that flags overlaps, flipped and out-of-bounds UVs.
 
 <p align="center">
-  <img src="images/heatmap.jpg" alt="UV inspection heatmaps" width="85%">
+  <img src="images/heatmap.webp" alt="UV inspection heatmaps" width="85%">
   <br>
   <sub><i>UV inspection: heatmaps for overlaps, flipped and out-of-bounds UVs</i></sub>
 </p>
