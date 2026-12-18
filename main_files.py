@@ -267,6 +267,15 @@ class FileActionsMixin:
             self.act_undo.setText("Undo\tCtrl+Z")
             self.act_undo.setEnabled(False)
 
+    def _update_edit_actions(self):
+        """Cut/Copy need a selection; Paste needs something file-shaped on the clipboard -- same gates as the
+        gallery's own right-click menu (gallery.py's _context_menu), kept in sync here for the Edit menu."""
+        has_selection = bool(self.gallery.selected_files())
+        self.act_cut.setEnabled(has_selection)
+        self.act_copy.setEnabled(has_selection)
+        mime = QApplication.clipboard().mimeData()
+        self.act_paste.setEnabled(bool(mime is not None and mime.hasUrls()))
+
     def _undo_last(self):
         if _measure_undoable(self):
             self.viewer.measure_undo_point()
