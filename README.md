@@ -96,7 +96,7 @@ You have a folder full of models from a dozen sources and you want to *see* them
 - **AI render via ComfyUI:** send a depth, normal, Canny, line or part-ID map of the current view to your own ComfyUI server (SDXL Turbo, ControlNet and so on) and get a picture back, from the AI panel (`Ctrl+Shift+F12`) or the command line. Nothing is bundled and nothing leaves your network.
 
 <p align="center">
-  <img src="examples/comfyui_car2.png" alt="AI render via ComfyUI" width="85%">
+  <img src="examples/comfyui_car2.webp" alt="AI render via ComfyUI" width="85%">
   <br>
   <sub><i>AI render via ComfyUI, driven by a map of the current view</i></sub>
 </p>
