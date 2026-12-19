@@ -126,6 +126,7 @@ QToolTip { background:@PANEL@; color:@TEXT_2@; border:1px solid @BORDER_HI@; }
 QMenu { background:@PANEL@; border:1px solid @BORDER@; color:@TEXT@; padding:4px; }
 QMenu::item { padding:5px 24px 5px 12px; border-radius:4px; }
 QMenu::item:selected { background:@SELECT_EDGE@; }
+QMenu::item:disabled { color:@DISABLED@; }
 QMenu::separator { height:1px; background:@BORDER@; margin:4px 8px; }
 #galleryBar { background:@WELL@; border-bottom:1px solid @DEEP@; }
 QLineEdit, QComboBox { background:@PANEL@; border:1px solid @BORDER@; border-radius:6px; padding:4px 8px; color:@TEXT@; }
