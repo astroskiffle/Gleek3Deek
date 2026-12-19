@@ -4,6 +4,11 @@
 
 ## Added
 
+- **Click an arm of the axes gizmo to snap to that view.** The little X/Y/Z compass in the bottom-left corner (`A` to
+  toggle it) was only ever a passive orientation indicator. Clicking one of its arms now jumps the camera to the
+  matching standard view -- front, back, left, right, top or bottom -- exactly as if you'd pressed that view's number
+  key, so the gizmo doubles as a quick mouse-driven way to snap the view without leaving the keyboard shortcuts in
+  the dark.
 - **Cut, Copy and Paste in the Edit menu.** `Ctrl+X` / `Ctrl+C` / `Ctrl+V` and the gallery's right-click menu already
   did this; the Edit menu now lists the same three actions too, so they're reachable by mouse and discoverable by a
   screen reader without needing the right-click menu or the shortcuts. Cut and Copy are enabled only while a file is

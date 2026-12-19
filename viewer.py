@@ -487,6 +487,15 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
             # W = wireframe, P = pick, E/Q = exit, ...) must never reach the scene: they changed the
             # ground grid and could alter other props.
             return True
+        # Clicking an arm of the axes gizmo (bottom-left corner) snaps to that standard view, the same
+        # as pressing its number key. Takes priority over part-pick/pin clicks in that one small corner.
+        if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton and self.axes_on and self.actors:
+            dpr = self.vtk_widget.devicePixelRatioF()
+            _w, h = self._view_px()
+            name = self._gizmo_pick(ev.position().x() * dpr, h - ev.position().y() * dpr)
+            if name is not None:
+                self.set_view(name)
+                return True
         if (self.part_wire_on or self.parts_pick_on) and not self.measure_on and self.actors and not self.split_on:
             # a click without a drag chooses the part under the cursor (drags still orbit, pan and zoom)
             if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:

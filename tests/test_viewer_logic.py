@@ -431,6 +431,35 @@ def test_an_unknown_view_name_means_front():
     assert np.allclose(d / np.linalg.norm(d), [0.0, 0.0, 1.0], atol=1e-9)
 
 
+# ---------- clicking the axes gizmo (snaps to a standard view, like its number key) --------------------------------
+# The geometry -- projecting each candidate view direction through the gizmo's own little renderer and finding the
+# nearest one to the click -- needs a real vtkOrientationMarkerWidget/vtkRenderer and was checked by hand against
+# real VTK (both up axes, several camera angles, all six arms resolved correctly). These cover the guard clauses,
+# which a stand-in Viewer can exercise safely.
+@needs_stubs
+def test_gizmo_pick_is_none_with_the_gizmo_hidden():
+    v = _model(make_viewer("Y"))
+    v.axes_on = False
+    v._axes_widget = MagicMock()
+    assert v._gizmo_pick(10, 10) is None
+
+
+@needs_stubs
+def test_gizmo_pick_is_none_without_a_model():
+    v = make_viewer("Y")                 # no actors loaded
+    v.axes_on = True
+    v._axes_widget = MagicMock()
+    assert v._gizmo_pick(10, 10) is None
+
+
+@needs_stubs
+def test_gizmo_pick_is_none_when_the_widget_was_never_built():
+    v = _model(make_viewer("Y"))
+    v.axes_on = True
+    v._axes_widget = None
+    assert v._gizmo_pick(10, 10) is None
+
+
 # ---------- emissive glow -----------------------------------------------------------------------------------------
 def _with_emissive(v, has=True):
     v.actors = [MagicMock(), MagicMock()]

@@ -347,6 +347,38 @@ class SceneMixin:
         if self._axes_widget is not None:
             self._axes_widget.SetEnabled(1 if want else 0)
 
+    def _gizmo_pick(self, px: float, py: float):
+        """Which standard view name a click at window pixel (px, py) (VTK's own bottom-left-origin,
+        device-pixel convention -- see click_choose_part's x * dpr, h - y * dpr) lands on in the axes
+        gizmo, or None if the gizmo isn't showing or the click missed it. vtkAxesActor exposes no
+        per-arm sub-actor to pick against (it isn't an assembly), so this compares screen positions
+        instead: each candidate direction is the same front/back/left/right/top/bottom vector set_view
+        uses, projected through the gizmo's own little renderer (which always mirrors the main camera's
+        orientation), and whichever lands closest to the click wins."""
+        w = self._axes_widget
+        if w is None or not self.axes_on or not self.actors:
+            return None
+        try:
+            ww, wh = self._view_px()
+            vx0, vy0, vx1, vy1 = w.GetViewport()
+            gx0, gy0, gx1, gy1 = vx0 * ww, vy0 * wh, vx1 * ww, vy1 * wh
+            if not (gx0 <= px <= gx1 and gy0 <= py <= gy1):
+                return None
+            lx, ly = px - gx0, py - gy0
+            gr = w.GetRenderer()
+            u, f, r = self._axes_vectors()
+            best, best_d2 = None, None
+            for name, d in (("front", f), ("back", -f), ("right", r), ("left", -r), ("top", u), ("bottom", -u)):
+                gr.SetWorldPoint(float(d[0]), float(d[1]), float(d[2]), 1.0)
+                gr.WorldToDisplay()
+                gx, gy = gr.GetDisplayPoint()[:2]
+                d2 = (gx - lx) ** 2 + (gy - ly) ** 2
+                if best_d2 is None or d2 < best_d2:
+                    best, best_d2 = name, d2
+            return best
+        except Exception:
+            return None
+
     def set_axes(self, on: bool):
         self.axes_on = bool(on)
         self.settings.setValue("axes_on", "true" if on else "false")
