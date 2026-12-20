@@ -1,15 +1,15 @@
-"""Gleek3Deek dialogs: export, UV generation, colour baking, tags, transfer and batch rename.
+"""Gleek3Deek dialogs: export, UV generation, colour baking, tags, transfer, batch rename and library cleanup.
 """
 from __future__ import annotations
 
 import html
 import os
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QPushButton, QSlider
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QSpinBox
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QSpinBox
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QListView, QListWidget, QVBoxLayout
+from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QListView, QListWidget, QStackedWidget, QVBoxLayout
 from analysis import EXPORT_FORMATS
 
 
@@ -508,3 +508,278 @@ class BatchRenameDialog(QDialog):
 
     def pairs(self) -> list:
         return [(it.src, it.dst) for it in self.items if it.changed and not it.problem]
+
+
+class _VBox:
+    """A bare QWidget with its own QVBoxLayout, handed out as `.widget` for QStackedWidget.addWidget() and used
+    directly (`.addWidget`/`.addLayout`) like the layout it wraps -- saves repeating that boilerplate per page."""
+
+    def __init__(self):
+        from PySide6.QtWidgets import QWidget
+        self.widget = QWidget()
+        self._lay = QVBoxLayout(self.widget)
+
+    def addWidget(self, w, stretch: int = 0):
+        self._lay.addWidget(w, stretch)
+
+    def addLayout(self, lay):
+        self._lay.addLayout(lay)
+
+
+class _LibraryScanWorker(QThread):
+    """Looks for library entries whose file is gone, searching the given folders by content for ones that just moved.
+    Read-only: nothing is written here. Runs off the UI thread because hashing a real folder tree can take seconds."""
+    done = Signal(dict, dict)
+    failed = Signal(str)
+
+    def __init__(self, library_path: str, roots: list):
+        super().__init__()
+        self.library_path, self.roots = library_path, roots
+
+    def run(self):
+        try:
+            import mcp_core
+            import mcp_library_write as libwrite
+            cfg = mcp_core.Config(roots=self.roots, out=os.path.dirname(os.path.abspath(self.library_path)),
+                                  library=self.library_path, allow_library_write=True)
+            relink = libwrite.relink_library(cfg, dry_run=True, limit=200)
+            prune = libwrite.prune_library(cfg, dry_run=True, limit=200)
+            self.done.emit(relink, prune)
+        except Exception as e:                                    # never let a thread die silently
+            self.failed.emit(str(e))
+
+
+def _library_row_label(e: dict) -> str:
+    name = os.path.basename(e["was"])
+    folder = os.path.basename(os.path.dirname(e["was"]))
+    bits = [f"{name}  ({folder})"]
+    if e.get("tags"):
+        bits.append("tags: " + ", ".join(e["tags"]))
+    return "   —   ".join(bits)
+
+
+class LibraryCleanupDialog(QDialog):
+    """Finds library entries (tags, colour, rating) whose file is gone: re-attaches ones found elsewhere by content,
+    and offers to forget the rest. Mirrors exactly what the MCP server's gleek_relink_library/gleek_prune_library
+    tools do (same functions, same backup-before-write discipline) -- this just gives a person at the keyboard the
+    same housekeeping without going through an AI assistant."""
+
+    def __init__(self, parent, library_path: str, roots: list):
+        super().__init__(parent)
+        self.setWindowTitle("Clean up library")
+        self.setMinimumWidth(560)
+        self.library_path = library_path
+        self._worker = None
+        self._relink_preview = None
+        self._prune_preview = None
+        self._applied = False
+
+        outer = QVBoxLayout(self)
+        self.stack = QStackedWidget()
+        outer.addWidget(self.stack)
+
+        # ----- page 0: choose where to search for moved files -------------------------------------------
+        pick = _VBox()
+        note = QLabel("Checks every tagged, coloured or rated file in this library for one that's missing, and "
+                      "searches the folders below for a copy with the same content (so a file that was only moved "
+                      "or renamed keeps its tags). Nothing changes until you review the results and apply them.")
+        note.setWordWrap(True)
+        pick.addWidget(note)
+        pick.addWidget(QLabel("Search these folders:"))
+        self.roots_list = QListWidget()
+        for r in roots:
+            self.roots_list.addItem(r)
+        pick.addWidget(self.roots_list, 1)
+        row = QHBoxLayout()
+        add_btn = QPushButton("Add folder…")
+        add_btn.clicked.connect(self._add_root)
+        rm_btn = QPushButton("Remove")
+        rm_btn.clicked.connect(self._remove_root)
+        row.addWidget(add_btn)
+        row.addWidget(rm_btn)
+        row.addStretch(1)
+        pick.addLayout(row)
+        lib_note = QLabel(f"Library file: {library_path}")
+        lib_note.setObjectName("barLabel")
+        lib_note.setWordWrap(True)
+        pick.addWidget(lib_note)
+        pick_box = QDialogButtonBox(QDialogButtonBox.Cancel)
+        pick_box.rejected.connect(self.reject)
+        self.scan_btn = QPushButton("Scan")
+        self.scan_btn.setDefault(True)
+        self.scan_btn.clicked.connect(self._start_scan)
+        pick_box.addButton(self.scan_btn, QDialogButtonBox.ActionRole)
+        pick.addWidget(pick_box)
+        self.stack.addWidget(pick.widget)
+
+        # ----- page 1: review what was found -------------------------------------------------------------
+        results = _VBox()
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        results.addWidget(self.summary)
+        self.moves_box, self.moves_list = self._section("Will re-link (found elsewhere, tags kept)")
+        results.addWidget(self.moves_box)
+        self.ambi_box, self.ambi_list = self._section("Ambiguous — left alone (more than one match; needs your choice)")
+        results.addWidget(self.ambi_box)
+        self.drop_box, self.drop_list = self._section("No longer found anywhere — will remove their tags")
+        results.addWidget(self.drop_box)
+        res_box = QDialogButtonBox(QDialogButtonBox.Cancel)
+        res_box.rejected.connect(self.reject)
+        back_btn = QPushButton("Back")
+        back_btn.clicked.connect(lambda: self.stack.setCurrentIndex(0))
+        res_box.addButton(back_btn, QDialogButtonBox.ResetRole)
+        self.apply_btn = QPushButton("Apply")
+        self.apply_btn.clicked.connect(self._apply)
+        res_box.addButton(self.apply_btn, QDialogButtonBox.AcceptRole)
+        results.addWidget(res_box)
+        self.stack.addWidget(results.widget)
+
+        # ----- page 2: done -------------------------------------------------------------------------------
+        done_page = _VBox()
+        self.done_label = QLabel()
+        self.done_label.setWordWrap(True)
+        done_page.addWidget(self.done_label)
+        done_box = QDialogButtonBox(QDialogButtonBox.Close)
+        done_box.rejected.connect(self.accept)                   # Close maps to RejectRole; treat it as a plain close
+        done_page.addWidget(done_box)
+        self.stack.addWidget(done_page.widget)
+
+    # ----- page 0: folders ------------------------------------------------------------------------------
+    def _add_root(self):
+        d = QFileDialog.getExistingDirectory(self, "Add a folder to search")
+        if d and not any(os.path.normcase(self.roots_list.item(i).text()) == os.path.normcase(d)
+                         for i in range(self.roots_list.count())):
+            self.roots_list.addItem(d)
+
+    def _remove_root(self):
+        for item in self.roots_list.selectedItems():
+            self.roots_list.takeItem(self.roots_list.row(item))
+
+    def roots(self) -> list:
+        return [self.roots_list.item(i).text() for i in range(self.roots_list.count())]
+
+    # ----- scanning ---------------------------------------------------------------------------------------
+    def _start_scan(self):
+        roots = self.roots()
+        if not roots:
+            QMessageBox.information(self, "Clean up library", "Add at least one folder to search.")
+            return
+        self.progress = QProgressDialog("Checking the library and searching for moved files…", "", 0, 0, self)
+        self.progress.setCancelButton(None)
+        self.progress.setWindowModality(Qt.WindowModal)
+        self.progress.setMinimumDuration(0)
+        self.progress.show()
+        self._worker = _LibraryScanWorker(self.library_path, roots)
+        self._worker.done.connect(self._scan_done)
+        self._worker.failed.connect(self._scan_failed)
+        self._worker.start()
+
+    def _scan_failed(self, msg: str):
+        self.progress.close()
+        QMessageBox.warning(self, "Clean up library", f"The scan could not finish: {msg}")
+
+    def _scan_done(self, relink: dict, prune: dict):
+        self.progress.close()
+        self._relink_preview, self._prune_preview = relink, prune
+        moves = relink.get("moves", [])
+        ambiguous = relink.get("ambiguous", [])
+        drops = prune.get("entries", [])
+        self._fill(self.moves_list, moves, lambda e: _library_row_label(e) + f"   →   {os.path.basename(e['now'])}")
+        self.moves_box.setVisible(bool(moves))
+        self._fill(self.ambi_list, ambiguous, _library_row_label)
+        self.ambi_box.setVisible(bool(ambiguous))
+        self._fill(self.drop_list, drops, _library_row_label)
+        self.drop_box.setVisible(bool(drops))
+        if not moves and not drops and not ambiguous:
+            self.summary.setText("Nothing to clean up: every tagged, coloured or rated file was found.")
+        else:
+            bits = []
+            if moves:
+                bits.append(f"{len(moves)} file{'s' if len(moves) != 1 else ''} to re-link")
+            if drops:
+                bits.append(f"{len(drops)} entr{'ies' if len(drops) != 1 else 'y'} to forget")
+            if ambiguous:
+                bits.append(f"{len(ambiguous)} ambiguous (left alone)")
+            self.summary.setText("Found: " + ", ".join(bits) + ". A backup of the library is made before anything changes.")
+        truncated = relink.get("truncated") or prune.get("truncated")
+        if truncated:
+            self.summary.setText(self.summary.text() + " (Showing the first 200 of each; run again after applying these.)")
+        self.apply_btn.setEnabled(bool(moves or drops))
+        self.stack.setCurrentIndex(1)
+
+    # ----- results ------------------------------------------------------------------------------------------
+    def _section(self, title: str):
+        box = QGroupBox(title)
+        lay = QVBoxLayout(box)
+        lst = QListWidget()
+        lst.setMaximumHeight(140)
+        lay.addWidget(lst)
+        return box, lst
+
+    def _fill(self, widget: QListWidget, rows: list, label_fn):
+        widget.clear()
+        for e in rows:
+            widget.addItem(label_fn(e))
+
+    # ----- apply ---------------------------------------------------------------------------------------------
+    def _apply(self):
+        roots = self.roots()
+        self.progress = QProgressDialog("Updating the library…", "", 0, 0, self)
+        self.progress.setCancelButton(None)
+        self.progress.setWindowModality(Qt.WindowModal)
+        self.progress.setMinimumDuration(0)
+        self.progress.show()
+        self._apply_worker = _LibraryApplyWorker(self.library_path, roots)
+        self._apply_worker.done.connect(self._apply_done)
+        self._apply_worker.failed.connect(self._apply_failed)
+        self._apply_worker.start()
+
+    def _apply_failed(self, msg: str):
+        self.progress.close()
+        QMessageBox.warning(self, "Clean up library", f"Nothing was changed: {msg}")
+
+    def _apply_done(self, relinked: int, forgotten: int, backups: list):
+        self.progress.close()
+        self._applied = True
+        bits = []
+        if relinked:
+            bits.append(f"{relinked} file{'s' if relinked != 1 else ''} re-linked")
+        if forgotten:
+            bits.append(f"{forgotten} entr{'ies' if forgotten != 1 else 'y'} forgotten")
+        text = ("The library was updated: " + ", ".join(bits) + "." if bits else "Nothing was changed.")
+        if backups:
+            text += " A copy of the library from before this change is in " + backups[0] + "."
+        self.done_label.setText(text)
+        self.stack.setCurrentIndex(2)
+
+    def applied(self) -> bool:
+        return self._applied
+
+
+class _LibraryApplyWorker(QThread):
+    """Applies the already-previewed re-links and prunes for real: re-attaches files found elsewhere by content, then
+    forgets entries for files that are gone for good. Same backup-before-write discipline as the MCP server's tools
+    (gleek_relink_library / gleek_prune_library) -- in fact, the very same functions."""
+    done = Signal(int, int, list)
+    failed = Signal(str)
+
+    def __init__(self, library_path: str, roots: list):
+        super().__init__()
+        self.library_path, self.roots = library_path, roots
+
+    def run(self):
+        try:
+            import mcp_core
+            import mcp_library_write as libwrite
+            cfg = mcp_core.Config(roots=self.roots, out=os.path.dirname(os.path.abspath(self.library_path)),
+                                  library=self.library_path, allow_library_write=True)
+            backups = []
+            relink = libwrite.relink_library(cfg, dry_run=False, limit=200)
+            if relink.get("backup"):
+                backups.append(relink["backup"])
+            prune = libwrite.prune_library(cfg, dry_run=False, limit=200)
+            if prune.get("backup"):
+                backups.append(prune["backup"])
+            self.done.emit(relink.get("applied", 0), prune.get("applied", 0), backups)
+        except Exception as e:                                    # never let a thread die silently
+            self.failed.emit(str(e))

@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMessageBox, QWidgetAction
-from panels import TagsDialog
+from panels import LibraryCleanupDialog, TagsDialog
 from gallery import TagColumnList, close_popup_menus, color_dot_icon
 from library import COLORS, parse_query, query_is_empty, split_tags
 
@@ -110,6 +110,7 @@ class LibraryMixin:
                          lambda _=False, n=n: self._show_query(f"rating:>={n}", f"{n}★" + (" and up" if n < 5 else "")))
         m.addSeparator()
         m.addAction("Library file…", self._library_location)
+        m.addAction("Clean up library…", self._clean_up_library)
 
     def _save_smart(self):
         query = self.search.text().strip()
@@ -154,6 +155,26 @@ class LibraryMixin:
         else:
             self.library.move_to(old)
             QMessageBox.warning(self, "Library file", self.library.error or "That location could not be used.")
+
+    def _clean_up_library(self):
+        """Look for library entries (tags, colour, rating) whose file is gone, offer to re-attach ones found
+        elsewhere by content, and to forget the rest. Same functions (and the same backup-before-write discipline)
+        the MCP server's gleek_relink_library/gleek_prune_library tools use."""
+        lib_dir = os.path.dirname(os.path.abspath(self.library.path))
+        roots = [lib_dir] + self.library.fav_paths()
+        seen, deduped = set(), []
+        for r in roots:
+            if os.path.isdir(r) and os.path.normcase(r) not in seen:
+                seen.add(os.path.normcase(r))
+                deduped.append(r)
+        dlg = LibraryCleanupDialog(self, self.library.path, deduped)
+        dlg.exec()
+        if dlg.applied():
+            self.library.load()
+            self._refresh_favourites()
+            for g in self._galleries:
+                g._rebuild()
+            self._library_saved()
 
     # ----- contact sheet
     def _contact_sheet(self):

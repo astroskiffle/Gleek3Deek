@@ -14,6 +14,7 @@ from panels_dialogs import (
     BakeDialog,
     BatchRenameDialog,
     ExportDialog,
+    LibraryCleanupDialog,
     TagsDialog,
     TransferDialog,
     UVGenDialog)

@@ -71,6 +71,17 @@
   library's tag list grows, and a long scrolling menu is slower to scan than a few columns side by side -- the same
   newspaper-column layout the Edit Tags dialog's "Existing tags" picker already uses. New shared `TagColumnList`
   widget (`gallery.py`), embedded via `QWidgetAction` the same way the Rating submenu's star-picker already is.
+- **"Clean up library..." (library pull-down).** Checks every tagged, coloured or rated file in the library for one
+  that's gone missing, searches a chosen set of folders (defaulting to the library's own folder plus its favourite
+  folders) for a file with the same content, and previews what it found before anything changes: files that moved
+  or got renamed outside the app are re-linked (their tags/colour/rating follow them), several matches are left
+  alone as ambiguous, and entries for files that are gone for good can be forgotten. A backup of the library is
+  made first, same as every other library-changing operation. This is the exact same logic (and the same
+  `mcp_library_write.py` functions, `relink_library`/`prune_library`) already exposed to an AI assistant as the
+  `gleek_relink_library`/`gleek_prune_library` MCP tools -- now available directly from the app, for someone who
+  wants to tidy up their own library without going through an assistant. New `LibraryCleanupDialog`
+  (`panels_dialogs.py`), which runs the scan and the apply step on a background thread so a large folder scan
+  doesn't freeze the window.
 
 ## Fixed
 
