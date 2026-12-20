@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMessageBox
 from panels import TagsDialog
+from gallery import color_dot_icon
 from library import COLORS, parse_query, query_is_empty, split_tags
 
 
@@ -89,8 +90,9 @@ class LibraryMixin:
             tm.addAction(f"{t}  ({n})", lambda _=False, t=t: self._show_query(f'tag:"{t}"', f"Tag: {t}"))
         tm.setEnabled(bool(tags))
         cm = m.addMenu("Browse by colour")
-        for k, label, _hex in COLORS:
-            cm.addAction(label, lambda _=False, k=k, lb=label: self._show_query(f"color:{k}", f"{lb} label"))
+        for k, label, hexv in COLORS:
+            cm.addAction(color_dot_icon(hexv), label,
+                         lambda _=False, k=k, lb=label: self._show_query(f"color:{k}", f"{lb} label"))
         rm = m.addMenu("Browse by rating")
         for n in (5, 4, 3, 2, 1):
             rm.addAction("★" * n + ("  and up" if n < 5 else ""),

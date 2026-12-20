@@ -53,6 +53,32 @@ def test_browse_by_tag_menu_is_alphabetical_not_by_frequency(app, tmp_path, monk
 
 
 @needs_qt
+def test_browse_by_colour_menu_shows_a_swatch_icon_per_colour(app, tmp_path, monkeypatch):
+    """Colour stays in its fixed spectrum order (not alphabetical, not by frequency -- see gallery.py's
+    color_dot_icon docstring for why), but each entry now carries a small colour-matched icon as a visual cue,
+    the same way the gallery's own colour menus already did."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    import main
+    if not isinstance(main.QMainWindow, type):
+        pytest.skip("no Qt")
+    import library
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    w = main.MainWindow(None)
+    try:
+        w.show()
+        w.goto_folder(str(lib_dir))
+        w._build_library_menu()
+        colour_menu = next(a.menu() for a in w.library_menu.actions() if a.text() == "Browse by colour")
+        acts = colour_menu.actions()
+        assert [a.text() for a in acts] == [label for _k, label, _hex in library.COLORS]
+        assert all(not a.icon().isNull() for a in acts)
+    finally:
+        w.close()
+        w.deleteLater()
+
+
+@needs_qt
 def test_select_matching_tag_submenu_is_alphabetical_not_by_frequency(app, tmp_path):
     import gallery
     from PySide6.QtWidgets import QMenu

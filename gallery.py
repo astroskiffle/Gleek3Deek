@@ -66,6 +66,27 @@ class LoadTask(QRunnable):
 # Icons
 # ---------------------------------------------------------------------------
 _icon_cache: dict[str, QIcon] = {}
+_color_dot_cache: dict[str, QIcon] = {}
+
+
+def color_dot_icon(hex_color: str) -> QIcon:
+    """A small filled circle in `hex_color`, for a colour-label menu action -- a visual cue beside the name, rather
+    than colouring the name's own text (pale colours like yellow are hard to read as text, on any background)."""
+    if hex_color in _color_dot_cache:
+        return _color_dot_cache[hex_color]
+    S = 32
+    pm = QPixmap(S, S)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    col = QColor(hex_color)
+    p.setBrush(QBrush(col))
+    p.setPen(QPen(col.darker(160), 2))
+    p.drawEllipse(QRectF(3, 3, S - 6, S - 6))
+    p.end()
+    icon = QIcon(pm)
+    _color_dot_cache[hex_color] = icon
+    return icon
 
 
 def fav_key(path: str) -> str:
@@ -1525,10 +1546,8 @@ class Gallery(QListWidget):
         cm = menu.addMenu("Colour label")
         for k, label, hexc in COLORS:
             n = count("color", k)
-            a = cm.addAction(f"{label}  ({n})", lambda _=False, k=k: self.select_matching("color", k, label))
-            px = QPixmap(14, 14)
-            px.fill(QColor(hexc))
-            a.setIcon(QIcon(px))
+            a = cm.addAction(color_dot_icon(hexc), f"{label}  ({n})",
+                             lambda _=False, k=k: self.select_matching("color", k, label))
             a.setEnabled(n > 0)
         n = count("color", "")
         cm.addAction(f"No colour  ({n})", lambda _=False: self.select_matching("color", "", "no colour")).setEnabled(n > 0)
@@ -1646,10 +1665,8 @@ class Gallery(QListWidget):
                 rm.addAction("No rating\tCtrl+0", lambda _=False, t=targets: self.set_rating_selected(0, t))
                 cm = menu.addMenu("Colour label")
                 for k, label, hexc in COLORS:
-                    a = cm.addAction(label, lambda _=False, k=k, t=targets: self.set_color_selected(k, t))
-                    px = QPixmap(14, 14)
-                    px.fill(QColor(hexc))
-                    a.setIcon(QIcon(px))
+                    cm.addAction(color_dot_icon(hexc), label,
+                                 lambda _=False, k=k, t=targets: self.set_color_selected(k, t))
                 cm.addAction("No colour", lambda _=False, t=targets: self.set_color_selected("", t))
                 menu.addAction("Tags…\tCtrl+T", lambda _=False, t=targets: self._tags_key(t))
             if not is_dir:

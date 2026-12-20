@@ -61,6 +61,11 @@
   tag is never dropped just because its name comes late in the alphabet -- but the shortlist shown is now sorted
   A-Z, which is far easier to scan for a tag you already know by name and doesn't reshuffle every time a usage
   count changes. Matches the "Existing tags" picker in the Edit Tags dialog, which already sorted this way.
+- **"Browse by colour" (library pull-down) now shows a small colour-matched swatch next to each entry.** Colour
+  stays in its fixed spectrum order (red/orange/yellow/green/blue/purple/gray) -- it's a small closed set, not a
+  growing name-based vocabulary like tags, so alphabetising it would only scramble the familiar rainbow order for
+  no scanning benefit. The gallery's own colour menus ("select all with...", "set colour") already had a swatch
+  icon; this brings the library pull-down's menu in line and both now share one `color_dot_icon()` helper.
 
 ## Fixed
 
