@@ -27,3 +27,10 @@
   - Pill colours come from the app's existing dark-theme palette (`theme.py`) -- neutral/muted, not per-tag
     colours -- so they never compete visually with the separate colour-label dots/stripe, which keep their own
     distinct spectrum (red/orange/yellow/green/blue/purple/gray).
+
+## Removed
+
+- **The preview pane no longer updates just from moving the mouse over a thumbnail.** It now only follows the
+  real selection (a left-click, or arrow-key navigation), the same way it already did before v0.9.12 added
+  hover preview. Space quick-look is unaffected -- it still shows the current selection in the preview panel
+  without needing to click the panel's own toolbar button first.

@@ -1,5 +1,7 @@
-"""Eagle-style hover preview and Space quick-look: the preview panel shows whatever's under the mouse (or the
-current selection on Space), without ever changing which files are actually selected."""
+"""Space quick-look: the preview panel shows the current selection without having to click its toolbar button
+first. The preview panel otherwise only follows the real selection (a left-click, or keyboard navigation) --
+there used to also be an Eagle-style hover preview that showed whatever was under the mouse, but that was removed
+since it meant the panel changed on mouse movement the user didn't intend as a selection."""
 import os
 
 import pytest
@@ -40,34 +42,14 @@ def _item_pos(g, name):
 
 
 @needs_qt
-def test_file_at_identifies_the_model_under_a_point(app, tmp_path):
-    g = _gallery(app, tmp_path, "a.obj", "b.obj")
-    assert g._file_at(_item_pos(g, "a.obj")).endswith("a.obj")
-    assert g._file_at(_item_pos(g, "b.obj")).endswith("b.obj")
-    assert g._file_at(g.rect().bottomRight()) == ""   # nothing there
-    g.close()
-
-
-@needs_qt
-def test_hovering_a_different_file_emits_hover_changed_and_leaving_clears_it(app, tmp_path):
-    from PySide6.QtCore import QEvent, QPointF, Qt
-    from PySide6.QtGui import QMouseEvent
-    g = _gallery(app, tmp_path, "a.obj", "b.obj")
-    seen = []
-    g.hover_changed.connect(seen.append)
-
-    def move_to(pos):
-        ev = QMouseEvent(QEvent.MouseMove, QPointF(pos), QPointF(pos), Qt.NoButton, Qt.NoButton, Qt.NoModifier)
-        g.mouseMoveEvent(ev)
-
-    move_to(_item_pos(g, "a.obj"))
-    move_to(_item_pos(g, "a.obj"))                      # staying on the same file: no duplicate signal
-    move_to(_item_pos(g, "b.obj"))
-    assert len(seen) == 2
-    assert seen[0].endswith("a.obj") and seen[1].endswith("b.obj")
-    g.leaveEvent(QEvent(QEvent.Leave))
-    assert seen[-1] == ""                               # leaving reverts to "nothing hovered"
-    assert g.selectedItems() == []                       # hovering never selected anything
+def test_gallery_has_no_hover_preview_machinery(app, tmp_path):
+    """Regression test: hover-driven preview (and the mouse tracking, hover_changed signal and _file_at helper
+    it depended on) was deliberately removed, so the preview panel only reacts to an actual selection change."""
+    g = _gallery(app, tmp_path, "a.obj")
+    assert not hasattr(g, "hover_changed")
+    assert not hasattr(g, "_file_at")
+    assert not hasattr(g, "_hover_path")
+    assert g.hasMouseTracking() is False
     g.close()
 
 
@@ -85,7 +67,7 @@ def test_space_shortcut_emits_quicklook_requested(app, tmp_path):
 
 
 @needs_qt
-def test_preview_hover_shows_the_hovered_file_without_touching_selection(app, tmp_path, monkeypatch):
+def test_preview_follows_the_selection_and_main_window_has_no_hover_preview(app, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     import main
     if not isinstance(main.QMainWindow, type):
@@ -98,18 +80,18 @@ def test_preview_hover_shows_the_hovered_file_without_touching_selection(app, tm
     w = main.MainWindow(None)
     try:
         w.show()
+        assert not hasattr(w, "_preview_hover")        # the hover-driven preview was removed, not just disconnected
         w.preview_btn.setChecked(True)
         w.goto_folder(str(tmp_path / "lib"))
         app.processEvents()
         it_a = next(w.gallery.item(i) for i in range(w.gallery.count()) if w.gallery.item(i).data(0x0100)[0].endswith("a.obj"))
-        w.gallery.setCurrentItem(it_a)
+        it_b = next(w.gallery.item(i) for i in range(w.gallery.count()) if w.gallery.item(i).data(0x0100)[0].endswith("b.obj"))
+        w.gallery.setCurrentItem(it_a)                 # selecting a file (what a left-click does) ...
         app.processEvents()
-        assert w.preview.current().endswith("a.obj")
-        w._preview_hover(w.gallery, str(b))                           # hovering b shows b...
+        assert w.preview.current().endswith("a.obj")   # ... updates the preview panel
+        w.gallery.setCurrentItem(it_b)
+        app.processEvents()
         assert w.preview.current().endswith("b.obj")
-        assert w.gallery._current_file().endswith("a.obj")            # ...but a is still the actual selection
-        w._preview_hover(w.gallery, "")                                # the mouse left: back to the real selection
-        assert w.preview.current().endswith("a.obj")
     finally:
         w.close()
         w.deleteLater()
