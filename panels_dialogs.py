@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QSpinBo
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QListView, QListWidget, QStackedWidget, QVBoxLayout
 from analysis import EXPORT_FORMATS
+from tag_pills import PillItemDelegate, TagPillEdit
 
 
 class ExportDialog(QDialog):
@@ -312,10 +313,8 @@ class TagsDialog(QDialog):
         self.setMinimumWidth(360)
         lay = QVBoxLayout(self)
         what = "this file" if count == 1 else f"all {count} selected files"
-        lay.addWidget(QLabel(f"Tags for {what} (separate with commas):"))
-        self.edit = QLineEdit(", ".join(shared))
-        self.edit.setPlaceholderText("rock, hard surface, wip …")
-        self.edit.setClearButtonEnabled(True)
+        lay.addWidget(QLabel(f"Tags for {what}:"))
+        self.edit = TagPillEdit(shared)
         lay.addWidget(self.edit)
         if count > 1:
             note = QLabel("Only tags shared by every selected file are shown. Other tags on each file are kept.")
@@ -323,7 +322,7 @@ class TagsDialog(QDialog):
             note.setObjectName("barLabel")
             lay.addWidget(note)
         if known:
-            lay.addWidget(QLabel("Existing tags (double-click to add):"))
+            lay.addWidget(QLabel("Existing tags (click to add):"))
             # Alphabetical by name (the count is still shown per tag) rather than most-used-first: a name you
             # already know is faster to scan for than a rank that shifts as usage counts change elsewhere.
             known = sorted(known, key=lambda tn: tn[0].lower())
@@ -335,6 +334,8 @@ class TagsDialog(QDialog):
             self.known.setWrapping(True)
             self.known.setResizeMode(QListView.ResizeMode.Adjust)
             self.known.setUniformItemSizes(True)
+            self.known.setItemDelegate(PillItemDelegate(self.known))     # pill-badge look; layout above is untouched
+            self.known.setSpacing(2)
             for t, n in known:
                 self.known.addItem(f"{t}   ({n})")
                 item = self.known.item(self.known.count() - 1)
@@ -344,23 +345,20 @@ class TagsDialog(QDialog):
             col_w = fm.horizontalAdvance("some longer tag") + 24          # a reasonable column width; longer
             row_h = (self.known.sizeHintForRow(0) if self.known.count() else fm.height() + 12)  # tags elide with …
             self.known.setGridSize(QSize(col_w, row_h))
-            self.known.itemDoubleClicked.connect(self._add_known)
+            self.known.itemClicked.connect(self._add_known)
             lay.addWidget(self.known, 1)
         box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         lay.addWidget(box)
-        self.edit.setFocus()
+        self.edit.entry.setFocus()
 
     def _add_known(self, item):
-        t = item.data(Qt.UserRole)
-        have = [x.strip() for x in self.edit.text().split(",") if x.strip()]
-        if t.lower() not in [h.lower() for h in have]:
-            have.append(t)
-        self.edit.setText(", ".join(have))
+        self.edit._add(item.data(Qt.UserRole))
+        self.edit._relayout()
 
     def tags(self) -> list:
-        return [x for x in self.edit.text().split(",")]
+        return self.edit.tags()
 
 
 

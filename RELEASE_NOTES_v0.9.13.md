@@ -1,0 +1,23 @@
+# Gleek3Deek v0.9.13
+
+(In progress. Entries are added here as each change is made.)
+
+## Added
+
+- **Tags are now shown as rounded pill badges, not plain text, everywhere they appear.** Matches the pill/chip
+  style used by commercial DAM (digital asset manager) apps. New shared `tag_pills.py`:
+  - **The Edit Tags dialog's tag field is now a proper tokenized pill input**, replacing the old plain
+    comma-separated text box. Type a tag and press Enter (or a comma) to commit it as a pill; Backspace on an
+    empty box removes the last pill; each pill has its own small × to remove it directly. Pasting "a, b, c" still
+    adds three separate tags. Tags are de-duplicated case-insensitively, same as before.
+  - **The "Existing tags" picker (Edit Tags dialog) and the tag-browsing menus ("Browse by tag", the gallery's
+    "select all with..." Tag submenu) now paint their entries as pills** instead of plain row text -- the
+    column-wrap, no-scroll layout those menus were built around earlier is completely unchanged; only how each
+    cell is painted changed, via a new `PillItemDelegate`.
+  - **The Details (list) view's Tags column now shows each tag as its own pill**, left to right, instead of one
+    long comma-joined string that gets cut off with "…" when it's too long to fit. When there isn't room for
+    every tag, a final "+N" chip shows how many more there are, the same way a lot of DAM/file-manager tag
+    columns handle overflow.
+  - Pill colours come from the app's existing dark-theme palette (`theme.py`) -- neutral/muted, not per-tag
+    colours -- so they never compete visually with the separate colour-label dots/stripe, which keep their own
+    distinct spectrum (red/orange/yellow/green/blue/purple/gray).

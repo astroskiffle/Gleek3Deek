@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QHeaderView, QStyle, QStyledItemDelegate
 
 import filetypes
 from formats import human_size
+from tag_pills import draw_pill, layout_pills_in_width, pill_size
 
 ROLE_COLS = Qt.UserRole + 4          # the row's text cells after the name: (type, size, modified, rating, tags)
 ROLE_COLOR_ = Qt.UserRole + 2        # the colour label (the same number as gallery.ROLE_COLOR)
@@ -143,12 +144,31 @@ class DetailsDelegate(QStyledItemDelegate):
             w = h.sectionSize(i) - 12
             if w <= 0 or not text:
                 continue
+            x0i = h.sectionViewportPosition(i) + 6
+            if i == 5:
+                # Tags: discrete pill badges instead of one elided ", "-joined string, with a final "+N" chip for
+                # whatever doesn't fit -- drawn in their normal (not selection-tinted) colours even on a selected or
+                # highlighted row, the same way the colour-label stripe and the row's alternating shade don't change
+                # the star rating's colour either: a pill is a distinct badge, not row text, so it stays legible
+                # against either background rather than blending into pal.highlight().
+                tags_list = [t for t in text.split(", ") if t]
+                fitting, remaining = layout_pills_in_width(fm, tags_list, w, spacing=4)
+                x = x0i
+                for t in fitting:
+                    pw = pill_size(fm, t).width()
+                    draw_pill(painter, QRect(x, rect.top() + 2, pw, rect.height() - 4), t)
+                    x += pw + 4
+                if remaining:
+                    label = f"+{remaining}"
+                    draw_pill(painter, QRect(x, rect.top() + 2, pill_size(fm, label).width(), rect.height() - 4),
+                             label)
+                continue
             align = Qt.AlignRight if i == 2 else Qt.AlignLeft          # sizes line up on the right
             if i == 4 and not selected:
                 painter.setPen(QColor("#e0b020"))
             elif i == 4:
                 painter.setPen(pal.highlightedText().color())
-            painter.drawText(QRect(h.sectionViewportPosition(i) + 6, rect.top(), w, rect.height()),
+            painter.drawText(QRect(x0i, rect.top(), w, rect.height()),
                              Qt.AlignVCenter | align, fm.elidedText(text, Qt.ElideRight, w))
             if i == 4:
                 painter.setPen(pal.highlightedText().color() if selected else pal.text().color())

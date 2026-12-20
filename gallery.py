@@ -28,6 +28,7 @@ from vtkmodules.vtkRenderingCore import (
 import fileops
 import filetypes
 import gallery_details
+from tag_pills import PillItemDelegate
 from turn import IDENTITY, TurnStore, apply_to_actors, encode as turn_encode
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, USD, VRML, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
@@ -543,10 +544,12 @@ class TagColumnList(QListWidget):
     """A tag picker for a Tag submenu: fills one column top to bottom, then wraps into a new column, rather than
     making the menu scroll -- the same newspaper-column layout panels_dialogs.py's TagsDialog already uses for its
     "Existing tags" picker, for the same reason (a 40-60 item list, the usual cap on these menus, is often taller
-    than the screen). Click a tag to choose it; `chosen(tag)` fires, same as a QAction's triggered would, and the
-    caller is expected to close the menu chain itself afterwards (QApplication.activePopupWidget(), the same trick
-    the Rating submenu's star-picker already uses -- a QWidgetAction's embedded widget doesn't auto-close a menu
-    the way a plain QAction does)."""
+    than the screen). Each tag is painted as a rounded-rect pill badge (tag_pills.PillItemDelegate) rather than plain
+    row text -- only the paint changes, the grid/column-wrap layout and its no-scroll sizing are untouched. Click a
+    tag to choose it; `chosen(tag)` fires, same as a QAction's triggered would, and the caller is expected to close
+    the menu chain itself afterwards (QApplication.activePopupWidget(), the same trick the Rating submenu's
+    star-picker already uses -- a QWidgetAction's embedded widget doesn't auto-close a menu the way a plain
+    QAction does)."""
     chosen = Signal(str)
 
     def __init__(self, tags: list, max_height: int = 420, max_width: int = 820):
@@ -560,6 +563,8 @@ class TagColumnList(QListWidget):
         # feedback a click gets before the menu closes, since a QListWidget doesn't highlight on hover by itself.
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setItemDelegate(PillItemDelegate(self))             # pill-badge look; the grid/column-wrap layout above
+        self.setSpacing(2)                                       # is untouched -- only how each cell is painted
         for t, n in tags:
             self.addItem(f"{t}  ({n})")
             item = self.item(self.count() - 1)
