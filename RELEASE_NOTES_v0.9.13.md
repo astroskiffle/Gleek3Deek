@@ -18,6 +18,10 @@
     long comma-joined string that gets cut off with "…" when it's too long to fit. When there isn't room for
     every tag, a final "+N" chip shows how many more there are, the same way a lot of DAM/file-manager tag
     columns handle overflow.
+  - **The preview pane's Library section also shows each tag as a small pill chip** instead of one comma-joined
+    line, matching the style used everywhere else. This one is plain HTML (the preview pane's info panel is rich
+    text, not a widget tree) rather than the shared `tag_pills.py` drawing code, so it's a thinner, single-line
+    chip -- it reads as a lightweight label next to Rating and Colour rather than a button.
   - Pill colours come from the app's existing dark-theme palette (`theme.py`) -- neutral/muted, not per-tag
     colours -- so they never compete visually with the separate colour-label dots/stripe, which keep their own
     distinct spectrum (red/orange/yellow/green/blue/purple/gray).

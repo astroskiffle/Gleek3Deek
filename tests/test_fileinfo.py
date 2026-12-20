@@ -80,10 +80,24 @@ def test_info_html_has_type_properties_library_and_relations(tmp_path):
     meta = {"rating": 4, "color": "green", "tags": ["car", "hero & co"]}
     h = preview.info_html(str(p), meta, {"facts": ["1 thing"], "uses": [], "used_by": ["b.mtl"]})
     for needle in ("Lightwave Object", "Assimp", "PROPERTIES", "10 bytes", "LIBRARY", "★★★★", "Green",
-                   "car, hero &amp; co", "CONTENTS", "1 thing", "RELATED FILES", "Used by", "b.mtl"):
+                   "CONTENTS", "1 thing", "RELATED FILES", "Used by", "b.mtl"):
         assert needle in h, needle
+    # tags are pill-styled chips, one per tag, not one comma-joined string
+    assert ">car<" in h and ">hero &amp; co<" in h
+    assert "car, hero" not in h
     none = preview.info_html(str(p), None, None)
     assert "not rated" in none and "Reading the file" in none
+
+
+def test_info_html_tags_chip_uses_theme_colours(tmp_path):
+    p = tmp_path / "a.obj"
+    p.write_bytes(b"x")
+    import preview
+    import theme
+    h = preview.info_html(str(p), {"tags": ["car"]}, {"facts": [], "uses": [], "used_by": []})
+    assert theme.RAISED_2 in h and theme.BORDER_HI in h and theme.TEXT_2 in h
+    none = preview.info_html(str(p), {"tags": []}, {"facts": [], "uses": [], "used_by": []})
+    assert "none" in none and theme.RAISED_2 not in none
 
 
 @needs_qt

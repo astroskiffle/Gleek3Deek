@@ -14,11 +14,22 @@ from PySide6.QtWidgets import (QLabel, QPlainTextEdit, QSplitter, QStackedWidget
 
 import fileinfo
 import filetypes
+import theme
 from formats import ALL_EXTS, asset_ext, human_size
 from library import COLORS
 
 DIM = "#8a929c"
 MAX_LIST = 8
+
+
+def _tag_chip(text: str) -> str:
+    """One tag as a small pill-styled HTML chip -- thinner than the delegate-painted pills used in the gallery
+    and the tag-editing dialog, since here it sits inline in a single-line info-panel row rather than its own
+    widget. Plain inline CSS so it renders the same in Qt's rich-text engine as it would in a browser; Qt simply
+    ignores border-radius if an older build doesn't support it, leaving a flat but still distinct chip."""
+    return (f"<span style='background-color:{theme.RAISED_2}; border:1px solid {theme.BORDER_HI}; "
+            f"color:{theme.TEXT_2}; border-radius:7px; padding:0px 6px; margin-right:4px; "
+            f"white-space:nowrap'>{html.escape(text)}</span>")
 
 
 class _Signals(QObject):
@@ -78,7 +89,7 @@ def info_html(path: str, meta: dict | None, report: dict | None, picture_lines: 
     cname = next(((lab, hexc) for key, lab, hexc in COLORS if key == colour), None)
     lib.append(("Colour", f"<span style='color:{cname[1]}'>●</span> {e(cname[0])}" if cname
                 else f"<span style='color:{DIM}'>none</span>"))
-    lib.append(("Tags", e(", ".join(tags)) if tags else f"<span style='color:{DIM}'>none</span>"))
+    lib.append(("Tags", "".join(_tag_chip(t) for t in tags) if tags else f"<span style='color:{DIM}'>none</span>"))
     section("Library", lib)
 
     rep = report or {}
