@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMessageBox, QWidgetAction
 from panels import TagsDialog
-from gallery import color_dot_icon
+from gallery import TagColumnList, close_popup_menus, color_dot_icon
 from library import COLORS, parse_query, query_is_empty, split_tags
 
 
@@ -36,6 +36,10 @@ class LibraryMixin:
                 g._rebuild()
             self.statusBar().showMessage(f"Tags updated for {len(paths)} file{'s' if len(paths) != 1 else ''}", 6000)
         self._library_saved()
+
+    def _tag_chosen_from_menu(self, t: str):
+        close_popup_menus()
+        self._show_query(f'tag:"{t}"', f"Tag: {t}")
 
     def _show_query(self, query: str, title: str, select: str = ""):
         """A smart-folder view: every library file that matches the saved search, from any folder."""
@@ -85,9 +89,16 @@ class LibraryMixin:
         tags = lib.all_tags()
         # Most-used first picks which 60 make the cut (so a heavily-used tag is never dropped just because its name
         # comes late in the alphabet), but alphabetical is far easier to scan for a tag you already know by name and
-        # doesn't reshuffle every time usage counts change -- the same reasoning TagsDialog already uses.
-        for t, n in sorted(tags[:60], key=lambda tn: tn[0].lower()):
-            tm.addAction(f"{t}  ({n})", lambda _=False, t=t: self._show_query(f'tag:"{t}"', f"Tag: {t}"))
+        # doesn't reshuffle every time usage counts change -- the same reasoning TagsDialog already uses. That list
+        # (up to 60 entries) is shown in newspaper-style columns rather than one long scrolling menu, for the same
+        # reason TagsDialog's own "Existing tags" picker does.
+        shortlist = sorted(tags[:60], key=lambda tn: tn[0].lower())
+        if shortlist:
+            lst = TagColumnList(shortlist)
+            lst.chosen.connect(self._tag_chosen_from_menu)
+            wa = QWidgetAction(tm)
+            wa.setDefaultWidget(lst)
+            tm.addAction(wa)
         tm.setEnabled(bool(tags))
         cm = m.addMenu("Browse by colour")
         for k, label, hexv in COLORS:

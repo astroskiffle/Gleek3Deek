@@ -66,6 +66,11 @@
   growing name-based vocabulary like tags, so alphabetising it would only scramble the familiar rainbow order for
   no scanning benefit. The gallery's own colour menus ("select all with...", "set colour") already had a swatch
   icon; this brings the library pull-down's menu in line and both now share one `color_dot_icon()` helper.
+- **"Browse by tag" and the gallery's "select all with..." Tag submenu now wrap into columns instead of scrolling
+  when the list is long.** The cap on these menus (60 / 40 tags) can still be taller than a lot of screens once a
+  library's tag list grows, and a long scrolling menu is slower to scan than a few columns side by side -- the same
+  newspaper-column layout the Edit Tags dialog's "Existing tags" picker already uses. New shared `TagColumnList`
+  widget (`gallery.py`), embedded via `QWidgetAction` the same way the Rating submenu's star-picker already is.
 
 ## Fixed
 

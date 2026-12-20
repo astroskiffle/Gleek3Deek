@@ -44,7 +44,8 @@ def test_browse_by_tag_menu_is_alphabetical_not_by_frequency(app, tmp_path, monk
             w.library.set_tags(str(lib_dir / name), tags)
         w._build_library_menu()
         tag_menu = next(a.menu() for a in w.library_menu.actions() if a.text() == "Browse by tag")
-        labels = [a.text().split("  (")[0] for a in tag_menu.actions()]
+        lst = tag_menu.actions()[0].defaultWidget()      # the tag picker is one QWidgetAction, not per-tag QActions
+        labels = [lst.item(i).text().split("  (")[0] for i in range(lst.count())]
         assert labels == sorted(labels, key=str.lower)
         assert set(labels) == {"apple", "vehicle", "zebra"}
     finally:
@@ -98,8 +99,33 @@ def test_select_matching_tag_submenu_is_alphabetical_not_by_frequency(app, tmp_p
     menu = QMenu()
     g.fill_select_menu(menu)
     tag_menu = next(a.menu() for a in menu.actions() if a.text() == "Tag")
-    labels = [a.text().split("  (")[0] for a in tag_menu.actions()
-              if a.text() and not a.text().startswith("Untagged")]
+    # The "Untagged" entry is a plain QAction; the tag picker itself is the one QWidgetAction after it.
+    lst = next(a.defaultWidget() for a in tag_menu.actions() if a.defaultWidget() is not None)
+    labels = [lst.item(i).text().split("  (")[0] for i in range(lst.count())]
     assert labels == sorted(labels, key=str.lower)
     assert set(labels) == {"apple", "vehicle", "zebra"}
     g.close()
+
+
+@needs_qt
+def test_tag_column_list_wraps_into_columns_instead_of_scrolling(app):
+    import gallery
+    tags = [(f"tag{i:02d}", i) for i in range(50)]
+    lst = gallery.TagColumnList(tags, max_height=200)
+    assert lst.count() == 50
+    assert lst.height() <= 200
+    # 50 rows could never fit in a 200px-tall single column, so it must have wrapped into more than one
+    assert lst.width() > lst.gridSize().width()
+    assert lst.horizontalScrollBarPolicy() == gallery.Qt.ScrollBarAlwaysOff
+    assert lst.verticalScrollBarPolicy() == gallery.Qt.ScrollBarAlwaysOff
+
+
+@needs_qt
+def test_tag_column_list_choosing_a_tag_emits_its_name(app):
+    import gallery
+    lst = gallery.TagColumnList([("brass", 3), ("aluminium", 1)])
+    seen = []
+    lst.chosen.connect(seen.append)
+    item = next(lst.item(i) for i in range(lst.count()) if lst.item(i).data(gallery.Qt.UserRole) == "brass")
+    lst.itemClicked.emit(item)
+    assert seen == ["brass"]

@@ -539,6 +539,51 @@ def _setting_int(settings, key: str, default: int) -> int:
         return default
 
 
+class TagColumnList(QListWidget):
+    """A tag picker for a Tag submenu: fills one column top to bottom, then wraps into a new column, rather than
+    making the menu scroll -- the same newspaper-column layout panels_dialogs.py's TagsDialog already uses for its
+    "Existing tags" picker, for the same reason (a 40-60 item list, the usual cap on these menus, is often taller
+    than the screen). Click a tag to choose it; `chosen(tag)` fires, same as a QAction's triggered would, and the
+    caller is expected to close the menu chain itself afterwards (QApplication.activePopupWidget(), the same trick
+    the Rating submenu's star-picker already uses -- a QWidgetAction's embedded widget doesn't auto-close a menu
+    the way a plain QAction does)."""
+    chosen = Signal(str)
+
+    def __init__(self, tags: list, max_height: int = 420, max_width: int = 820):
+        super().__init__()
+        self.setFlow(QListView.Flow.TopToBottom)
+        self.setWrapping(True)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setUniformItemSizes(True)
+        self.setFrameShape(QFrame.NoFrame)
+        # Selection is left on (the default), same as TagsDialog's own "Existing tags" list -- it's the only visual
+        # feedback a click gets before the menu closes, since a QListWidget doesn't highlight on hover by itself.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        for t, n in tags:
+            self.addItem(f"{t}  ({n})")
+            item = self.item(self.count() - 1)
+            item.setData(Qt.UserRole, t)
+            item.setToolTip(f"{t} ({n})")                   # the full tag, in case a column elides it
+        fm = self.fontMetrics()
+        col_w = fm.horizontalAdvance("some longer tag") + 24   # a reasonable column width; longer tags elide with …
+        row_h = self.sizeHintForRow(0) if self.count() else fm.height() + 12
+        self.setGridSize(QSize(col_w, row_h))
+        rows = max(1, min(self.count(), max_height // max(row_h, 1)))
+        cols = max(1, -(-self.count() // rows)) if self.count() else 1
+        self.setFixedSize(min(max_width, cols * col_w + 8), min(max_height, rows * row_h + 8))
+        self.itemClicked.connect(lambda item: self.chosen.emit(item.data(Qt.UserRole)))
+
+
+def close_popup_menus():
+    """Close the whole chain of open menus (a submenu and its parents), the way choosing a plain QAction would --
+    needed after acting on a widget embedded in a menu via QWidgetAction, which doesn't close anything by itself."""
+    w = QApplication.activePopupWidget()
+    while w is not None:
+        w.close()
+        w = QApplication.activePopupWidget()
+
+
 class StarRow(QWidget):
     """Five yellow stars in a menu: hover to preview, click to choose (menu text cannot be coloured)."""
     chosen = Signal(int)
@@ -1301,11 +1346,12 @@ class Gallery(QListWidget):
             self.metadata_changed.emit()
 
     def _rate_from_menu(self, n: int, targets):
-        w = QApplication.activePopupWidget()          # close the menus first, then apply
-        while w is not None:
-            w.close()
-            w = QApplication.activePopupWidget()
+        close_popup_menus()                            # close the menus first, then apply
         self.set_rating_selected(n, targets)
+
+    def _tag_chosen_from_menu(self, t: str):
+        close_popup_menus()
+        self.select_matching("tag", t, f"tag “{t}”")
 
     def _tags_key(self, paths=None):
         paths = paths or self._targets()
@@ -1573,8 +1619,12 @@ class Gallery(QListWidget):
         # Most-used first picks which 40 make the cut, then the shortlist is shown alphabetically -- easier to scan
         # for a tag you already know by name, and the menu doesn't reshuffle every time a usage count changes.
         shortlist = sorted(tags.values(), key=lambda v: (-v[1], v[0].lower()))[:40]
-        for t, n in sorted(shortlist, key=lambda tn: tn[0].lower()):
-            tm.addAction(f"{t}  ({n})", lambda _=False, t=t: self.select_matching("tag", t, f"tag “{t}”"))
+        if shortlist:
+            lst = TagColumnList(sorted(shortlist, key=lambda tn: tn[0].lower()))
+            lst.chosen.connect(self._tag_chosen_from_menu)
+            wa = QWidgetAction(tm)
+            wa.setDefaultWidget(lst)
+            tm.addAction(wa)
         menu.addSeparator()
         menu.addAction("Invert selection\tCtrl+I", self.invert_selection)
 
