@@ -23,13 +23,15 @@ MAX_LIST = 8
 
 
 def _tag_chip(text: str) -> str:
-    """One tag as a small pill-styled HTML chip -- thinner than the delegate-painted pills used in the gallery
-    and the tag-editing dialog, since here it sits inline in a single-line info-panel row rather than its own
-    widget. Plain inline CSS so it renders the same in Qt's rich-text engine as it would in a browser; Qt simply
-    ignores border-radius if an older build doesn't support it, leaving a flat but still distinct chip."""
-    return (f"<span style='background-color:{theme.RAISED_2}; border:1px solid {theme.BORDER_HI}; "
-            f"color:{theme.TEXT_2}; border-radius:7px; padding:0px 6px; margin-right:4px; "
-            f"white-space:nowrap'>{html.escape(text)}</span>")
+    """One tag as a small shaded chip -- thinner than the delegate-painted pills used in the gallery and the
+    tag-editing dialog, since here it sits inline in a single-line info-panel row rather than its own widget.
+    Qt's rich-text engine (QTextBrowser) only reliably honours "background-color" and "color" on an inline
+    span -- border, border-radius, padding and margin are silently dropped, which is why an earlier version of
+    this (styled with all of those) rendered as plain unshaded, ungapped text. So the shading comes from
+    background-color alone, the "padding" is literal &nbsp; characters rather than CSS padding, and chips are
+    kept apart (so two backgrounds never visually run together) by a plain, unshaded space between them rather
+    than a margin."""
+    return f"<span style='background-color:{theme.BORDER_HI}; color:{theme.TEXT_2}'>&nbsp;{html.escape(text)}&nbsp;</span>"
 
 
 class _Signals(QObject):
@@ -89,7 +91,7 @@ def info_html(path: str, meta: dict | None, report: dict | None, picture_lines: 
     cname = next(((lab, hexc) for key, lab, hexc in COLORS if key == colour), None)
     lib.append(("Colour", f"<span style='color:{cname[1]}'>●</span> {e(cname[0])}" if cname
                 else f"<span style='color:{DIM}'>none</span>"))
-    lib.append(("Tags", "".join(_tag_chip(t) for t in tags) if tags else f"<span style='color:{DIM}'>none</span>"))
+    lib.append(("Tags", " ".join(_tag_chip(t) for t in tags) if tags else f"<span style='color:{DIM}'>none</span>"))
     section("Library", lib)
 
     rep = report or {}

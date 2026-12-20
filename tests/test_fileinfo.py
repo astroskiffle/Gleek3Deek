@@ -82,8 +82,8 @@ def test_info_html_has_type_properties_library_and_relations(tmp_path):
     for needle in ("Lightwave Object", "Assimp", "PROPERTIES", "10 bytes", "LIBRARY", "★★★★", "Green",
                    "CONTENTS", "1 thing", "RELATED FILES", "Used by", "b.mtl"):
         assert needle in h, needle
-    # tags are pill-styled chips, one per tag, not one comma-joined string
-    assert ">car<" in h and ">hero &amp; co<" in h
+    # tags are shaded chips, one per tag, not one comma-joined string
+    assert "car&nbsp;" in h and "hero &amp; co&nbsp;" in h
     assert "car, hero" not in h
     none = preview.info_html(str(p), None, None)
     assert "not rated" in none and "Reading the file" in none
@@ -95,9 +95,22 @@ def test_info_html_tags_chip_uses_theme_colours(tmp_path):
     import preview
     import theme
     h = preview.info_html(str(p), {"tags": ["car"]}, {"facts": [], "uses": [], "used_by": []})
-    assert theme.RAISED_2 in h and theme.BORDER_HI in h and theme.TEXT_2 in h
+    assert theme.BORDER_HI in h and theme.TEXT_2 in h
     none = preview.info_html(str(p), {"tags": []}, {"facts": [], "uses": [], "used_by": []})
-    assert "none" in none and theme.RAISED_2 not in none
+    assert "none" in none and theme.BORDER_HI not in none
+
+
+def test_info_html_tag_chips_are_kept_apart_so_they_cannot_visually_merge(tmp_path):
+    """Regression test for the first attempt at this: it relied on CSS margin-right between adjacent <span>
+    chips to separate them, but Qt's rich-text engine ignores margin on inline spans, so the tags rendered as
+    one squashed, unreadable run with no gap at all. The fix is a literal, unstyled space between chips (so two
+    shaded backgrounds never touch) rather than CSS spacing."""
+    p = tmp_path / "a.obj"
+    p.write_bytes(b"x")
+    import preview
+    h = preview.info_html(str(p), {"tags": ["car", "scifi"]}, {"facts": [], "uses": [], "used_by": []})
+    assert "</span> <span" in h          # an unstyled space sits between two chip spans
+    assert "</span><span" not in h       # never directly adjacent
 
 
 @needs_qt
