@@ -2,6 +2,15 @@
 
 (In progress. Entries are added here as each change is made.)
 
+## Added
+
+- **`gleek_merge_tags` (MCP, needs `--allow-library-write`).** Renames one tag to another across every tagged model
+  in one call, instead of editing files one at a time with `gleek_set_metadata`: a one-shot fix for tag spellings
+  that drifted apart over a library's lifetime (e.g. "wood"/"Wood"/"timber" merged into one canonical tag). Where a
+  file already has the new tag too, the old one is simply dropped there rather than duplicated. Previews by default
+  (`dry_run`); a real change gets the same backup-and-audit-log treatment as `gleek_set_metadata` and never touches
+  a model file.
+
 ## Fixed
 
 - **Exported GLB/OBJ files lost glass transparency and double-sided materials.** The viewport and the Mitsuba

@@ -219,3 +219,80 @@ def test_prune_does_nothing_when_the_search_did_not_finish(world, monkeypatch):
     with pytest.raises(ToolError, match="did not finish"):
         W.prune_library(cfg, dry_run=False)
     assert libp.read_bytes() == before
+
+
+def test_merge_tags_off_by_default(world):
+    cfg, root, libp, _ = world
+    cfg.allow_library_write = False
+    with pytest.raises(ToolError, match="allow-library-write"):
+        W.merge_tags(cfg, "furniture", "wood")
+
+
+def test_merge_tags_preview_changes_nothing(world):
+    cfg, root, libp, _ = world
+    before = libp.read_bytes()
+    r = W.merge_tags(cfg, "FURNITURE", "wood")                          # matched without regard to case
+    assert r["dry_run"] and r["files_with_tag"] == 1 and r["to_change"] == 1
+    row = r["changes"][0]
+    assert row["before"] == ["furniture"] and row["after"] == ["wood"]
+    assert libp.read_bytes() == before
+    assert os.listdir(cfg.out) == []                                    # no backup or log for a preview
+
+
+def test_merge_tags_applies_renames_across_files_and_backs_up(world):
+    cfg, root, libp, _ = world
+    W.set_metadata(cfg, [{"path": str(root / "table.fbx"), "set_tags": ["furniture", "oak"]}], dry_run=False)
+    old = libp.read_bytes()
+    r = W.merge_tags(cfg, "furniture", "wood", dry_run=False)
+    assert r["applied"] == 2
+    d = read_lib(libp)["files"]
+    assert d["models/chair.glb"]["tags"] == ["wood"]
+    assert d["models/table.fbx"]["tags"] == ["wood", "oak"]             # table already had "furniture": renamed in place
+    assert open(r["backup"], "rb").read() == old
+    line = json.loads(open(r["audit_log"], encoding="utf-8").read().splitlines()[-1])
+    assert line["tool"] == "gleek_merge_tags" and len(line["changes"]) == 2
+    A.LIB_CACHE.clear()
+    assert A.find_models(cfg, query="tag:wood")["total"] == 2
+
+
+def test_merge_tags_drops_the_old_tag_when_the_new_one_is_already_there(world):
+    cfg, root, libp, _ = world
+    W.set_metadata(cfg, [{"path": str(root / "chair.glb"), "add_tags": ["wood"]}], dry_run=False)  # now ["furniture", "wood"]
+    r = W.merge_tags(cfg, "furniture", "wood", dry_run=False)
+    assert r["applied"] == 1
+    assert read_lib(libp)["files"]["models/chair.glb"]["tags"] == ["wood"]      # no duplicate
+
+
+def test_merge_tags_case_only_fix_does_not_reorder(world):
+    cfg, root, libp, _ = world
+    W.set_metadata(cfg, [{"path": str(root / "chair.glb"), "set_tags": ["old", "furniture"]}], dry_run=False)
+    r = W.merge_tags(cfg, "FURNITURE", "Furniture", dry_run=False)
+    assert r["applied"] == 1
+    assert read_lib(libp)["files"]["models/chair.glb"]["tags"] == ["old", "Furniture"]           # position kept
+
+
+def test_merge_tags_nothing_to_change_when_no_file_has_the_tag(world):
+    cfg, root, libp, _ = world
+    r = W.merge_tags(cfg, "nonexistent", "wood", dry_run=False)
+    assert r["to_change"] == 0 and "applied" not in r and os.listdir(cfg.out) == []
+
+
+@pytest.mark.parametrize("old, new, why", [
+    ("", "wood", "real tag"),
+    ("furniture", "", "must not be empty"),
+    ("furniture", "   ", "must not be empty"),
+])
+def test_merge_tags_bad_requests_are_refused_and_change_nothing(world, old, new, why):
+    cfg, root, libp, _ = world
+    before = libp.read_bytes()
+    with pytest.raises(ToolError, match=why):
+        W.merge_tags(cfg, old, new, dry_run=False)
+    assert libp.read_bytes() == before
+
+
+def test_merge_tags_validates_dry_run_and_limit(world):
+    cfg, root, libp, _ = world
+    with pytest.raises(ToolError, match="dry_run"):
+        W.merge_tags(cfg, "furniture", "wood", dry_run="no")
+    with pytest.raises(ToolError, match="limit"):
+        W.merge_tags(cfg, "furniture", "wood", limit=0)

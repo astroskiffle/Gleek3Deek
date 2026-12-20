@@ -55,6 +55,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_set_metadata` | `--allow-library-write` | Sets rating and colour, adds, removes or replaces tags, for up to 100 models per call. |
 | `gleek_relink_library` | `--allow-library-write` | Re-attaches the labels of files that were moved or renamed outside the app, matched by content. |
 | `gleek_prune_library` | `--allow-library-write` | Forgets the labels of files that are gone for good. Files that moved are kept. |
+| `gleek_merge_tags` | `--allow-library-write` | Renames one tag to another across every file at once, for tag spellings that drifted apart over time. Where a file already has the new tag too, the old one is just dropped there. |
 | `gleek_tidy_renders` | `--allow-tidy-out` | Removes empty folders from the output folder. |
 | `gleek_visual_index_build` | `--allow-visual-index` | Renders a thumbnail for every not-yet-indexed model and embeds it with a local image model, so `gleek_visual_search` can find it later. Thumbnails are removed again; only the embedding vectors are kept, in a sidecar file next to the library. Call again on a big library to keep going. |
 

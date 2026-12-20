@@ -58,9 +58,11 @@ INSTRUCTIONS = (
     "(read it before searching by tag); gleek_model_files shows the textures and other files a model needs and which are missing; "
     "gleek_check_folder reports missing files, possibly unused files, duplicates and labels whose file has gone; gleek_batch_inspect audits many "
     "models into one ranked table, gleek_contact_sheet draws many models in one picture, gleek_search_notes searches every model's review notes. Those only read. "
-    "gleek_set_metadata, gleek_relink_library and gleek_prune_library change the library (tags, colours, ratings, and which file a label belongs to) and work only "
-    "if the person started the server with --allow-library-write; they preview first (dry_run), and unless the person asked you to apply "
-    "tags, suggest them with gleek_add_note (\"Suggested tags: ...\") instead. They never touch a model file. gleek_tidy_renders (only with --allow-tidy-out) removes empty folders from the output folder, previewing first. "
+    "gleek_set_metadata, gleek_relink_library, gleek_prune_library and gleek_merge_tags change the library (tags, colours, ratings, and "
+    "which file a label belongs to) and work only if the person started the server with --allow-library-write; they preview first "
+    "(dry_run), and unless the person asked you to apply tags, suggest them with gleek_add_note (\"Suggested tags: ...\") instead. "
+    "gleek_merge_tags renames one tag to another across every file at once, for tag spellings that drifted apart over time. They never "
+    "touch a model file. gleek_tidy_renders (only with --allow-tidy-out) removes empty folders from the output folder, previewing first. "
     "gleek_visual_search finds models by what their thumbnail looks like ('mossy rock', 'red toy bicycle') instead of by name or tag, using a "
     "local index; gleek_visual_index_build makes or extends that index (only with --allow-visual-index) and needs the optional torch and "
     "open-clip-torch packages. Paths must be absolute and inside the folders the user allowed. "
@@ -239,6 +241,16 @@ def build_server(cfg: core.Config):
         which labels are forgotten. Same backup and audit log as gleek_set_metadata; only the library file changes and no model file is
         touched or deleted."""
         return libwrite.prune_library(cfg, dry_run, folder, limit)
+
+    @app.tool()
+    @_safe
+    def gleek_merge_tags(old: Annotated[str, "The existing tag to replace, matched without regard to case"],
+                         new: Annotated[str, "The tag it becomes"], dry_run: bool = True, limit: int = 100) -> dict:
+        """Rename tag `old` to `new` on every file that has it in one call, instead of editing files one at a time with
+        gleek_set_metadata. Where a file already has `new` too, `old` is simply dropped there rather than duplicating it.
+        Only available with --allow-library-write. Previews by default. Same backup and audit log as gleek_set_metadata;
+        it never touches a model file. Read gleek_library_info first to see the exact tag spellings in use."""
+        return libwrite.merge_tags(cfg, old, new, dry_run, limit)
 
     @app.tool()
     @_safe

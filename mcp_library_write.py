@@ -220,6 +220,68 @@ def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None,
     return out
 
 
+def _plan_merge(lib, old_t: str, new_t: str) -> list:
+    """Every file with tag `old_t` (matched without regard to case), with the tag replaced by `new_t` in place; if the
+    file already has `new_t` too (or the rename collides with another tag once cased alike), the duplicate is dropped
+    rather than kept twice. Order is otherwise preserved, so a pure case-fix (e.g. "WOOD" -> "Wood") never shows as a
+    reorder. Nothing here is written to the library."""
+    old_l = old_t.lower()
+    plan = []
+    for e in lib.files.values():
+        if not any(t.lower() == old_l for t in e["tags"]):
+            continue
+        before = list(e["tags"])
+        after, seen = [], set()
+        for t in before:
+            rep = new_t if t.lower() == old_l else t
+            rl = rep.lower()
+            if rl in seen:
+                continue
+            seen.add(rl)
+            after.append(rep)
+        plan.append({"path": lib.abspath(e["p"]), "before": before, "after": after, "changed": after != before})
+    return plan
+
+
+def merge_tags(cfg: Config, old: str, new: str, dry_run: bool = True, limit: int = 100) -> dict:
+    """Rename tag `old` to `new` on every file that has it (case-insensitive match on `old`); where a file already
+    has `new` too, `old` is simply dropped there instead of duplicating it. A one-shot fix for tag spellings that
+    drifted apart over time (e.g. "wood"/"Wood"/"timber" -> one canonical tag)."""
+    _need_on(cfg)
+    if not isinstance(dry_run, bool):
+        raise ToolError("dry_run must be true or false")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= assets.MAX_PAGE:
+        raise ToolError(f"limit must be a whole number from 1 to {assets.MAX_PAGE}")
+    if not isinstance(old, str) or not isinstance(new, str):
+        raise ToolError("old and new must be text")
+    old_t, new_t = lib_mod.clean_tag(old), lib_mod.clean_tag(new)
+    if not old_t:
+        raise ToolError("old must name a real tag")
+    if not new_t:
+        raise ToolError("new must not be empty; use gleek_set_metadata's remove_tags to delete a tag instead")
+    lib = _open(cfg)
+    plan = _plan_merge(lib, old_t, new_t)
+    todo = [r for r in plan if r["changed"]]
+    out = {"ok": True, "dry_run": dry_run, "library": lib.path, "old": old_t, "new": new_t, "files_with_tag": len(plan),
+           "to_change": len(todo), "changes": todo[:limit], "truncated": len(todo) > limit}
+    if dry_run:
+        out["note"] = (f'preview only: nothing was changed. Every file tagged "{old_t}" (any case) will have it replaced by '
+                       f'"{new_t}"; where a file already has "{new_t}" too, "{old_t}" is simply dropped there instead of '
+                       "duplicating it. Repeat the call with dry_run=false to apply it.")
+        return out
+    if not todo:
+        out["note"] = f'nothing to change: no file has the tag "{old_t}".'
+        return out
+    out.update(_backup_and_log(cfg, lib, "gleek_merge_tags", todo))
+    for r in todo:
+        lib.set_tags(r["path"], r["after"])
+    _save(lib)
+    out["applied"] = len(todo)
+    out["note"] = ("the library was updated; a copy of the old one is in the backup folder, and the app keeps its own .bak beside the "
+                   "library. A running app may need the library reopened (or a restart) to show the change.")
+    return out
+
+
 def prune_library(cfg: Config, dry_run: bool = True, folder: str | None = None, limit: int = 100) -> dict:
     """Forget the labels of files that are gone for good: no file of the same content anywhere in the allowed folders. Entries that
     can be re-attached, that are ambiguous, or that have no fingerprint to check are always kept. Only the library file changes."""
