@@ -1519,8 +1519,12 @@ class Gallery(QListWidget):
             for t in m.get("tags") or []:
                 tags.setdefault(t.lower(), [t, 0])[1] += 1
         tm = menu.addMenu("Tag")
+        n = count("untagged")
+        tm.addAction(f"Untagged  ({n})", lambda _=False: self.select_matching("untagged", None, "untagged")).setEnabled(n > 0)
         if not tags:
             tm.addAction("(no tags on these files)").setEnabled(False)
+        else:
+            tm.addSeparator()
         for t, n in sorted(tags.values(), key=lambda v: (-v[1], v[0].lower()))[:40]:
             tm.addAction(f"{t}  ({n})", lambda _=False, t=t: self.select_matching("tag", t, f"tag “{t}”"))
         menu.addSeparator()

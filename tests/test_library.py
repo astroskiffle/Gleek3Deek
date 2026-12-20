@@ -154,6 +154,22 @@ def test_query_parsing_and_matching():
     assert matches(parse_query("tre"), "a.glb", {"tags": ["tree"]})     # bare words also match tags
 
 
+def test_tag_none_means_no_tags_at_all():
+    """'tag:none'/'tag:no' is a special value (mirrors 'color:none'), not a literal tag named 'none' or 'no'."""
+    for kw in ("none", "no", "NONE"):
+        q = parse_query(f"tag:{kw}")
+        assert q["untagged"] is True and q["tags"] == [] and not L.query_is_empty(q) and L.query_uses_metadata(q)
+        assert matches(q, "x", None) and matches(q, "x", {"tags": []})
+        assert not matches(q, "x", {"tags": ["wood"]})
+    # a negated '-tag:none' is not special-cased: it is a literal (unlikely) tag name, same as any other -tag:
+    q = parse_query("-tag:none")
+    assert q["untagged"] is False and q["not_tags"] == ["none"]
+    # combining with other terms still works, same as color:none does
+    q = parse_query("rock tag:none")
+    assert q["words"] == ["rock"] and q["untagged"] is True
+    assert matches(q, "rock.glb", {"tags": []}) and not matches(q, "rock.glb", {"tags": ["x"]})
+
+
 def test_resolve_library_path(tmp_path):
     base, fb = tmp_path / "app", tmp_path / "data"
     base.mkdir()
@@ -221,13 +237,15 @@ def test_meta_matches_choices():
     assert meta_matches(m, "color", "red") and not meta_matches(m, "color", "blue")
     assert meta_matches(m, "rating_min", 4) and meta_matches(m, "rating_min", 1) and not meta_matches(m, "rating_min", 5)
     assert not meta_matches(m, "unrated")
+    assert not meta_matches(m, "untagged")
     assert meta_matches(m, "tag", "chair") and meta_matches(m, "tag", " WOOD ") and not meta_matches(m, "tag", "metal")
 
 
 def test_meta_matches_files_without_metadata():
     from library import meta_matches
     for m in (None, {"tags": [], "color": "", "rating": 0}):
-        assert meta_matches(m, "color", "") and meta_matches(m, "unrated")
+        assert meta_matches(m, "color", "") and meta_matches(m, "unrated") and meta_matches(m, "untagged")
         assert not meta_matches(m, "rating_min", 1) and not meta_matches(m, "tag", "x")
         assert not meta_matches(m, "color", "red")
     assert not meta_matches({"tags": [], "color": "", "rating": 0}, "nonsense")
+    assert not meta_matches({"tags": ["wood"], "color": "", "rating": 0}, "untagged")

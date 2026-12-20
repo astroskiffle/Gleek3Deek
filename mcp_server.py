@@ -179,7 +179,8 @@ def build_server(cfg: core.Config):
     @app.tool()
     @_safe
     def gleek_find_models(
-            query: Annotated[str, "Words match the file name and tags; tag:name, -tag:name, color:red, rating:>=3 as in the app's search box"] = "",
+            query: Annotated[str, "Words match the file name and tags; tag:name, -tag:name, tag:none (no tags at all), color:red, "
+                                   "color:none, rating:>=3 as in the app's search box"] = "",
             folder: Annotated[str | None, "An allowed folder to search (all allowed folders when left out)"] = None,
             smart_folder: Annotated[str | None, "Name of a saved search (see gleek_library_info); its query is added to `query`"] = None,
             scope: Literal["allowed", "favourites"] = "allowed",

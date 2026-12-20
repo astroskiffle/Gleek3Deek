@@ -37,6 +37,12 @@
   itself and decides. It never writes a tag directly: the expected next step is posting what was decided as a note
   with `gleek_add_note` ("Suggested tags: ..."), the same pattern already documented for `gleek_set_metadata`, so
   the person can accept, edit or ignore it. Read-only towards the library.
+- **"Untagged" is now a searchable, selectable choice, not just "unrated".** `tag:none`/`tag:no` in the search box
+  (GUI, smart folders, and `gleek_find_models`'s `query`) now means "files with no tags at all" -- the same special
+  value `color:none` already was, just for tags. The gallery's right-click "select all with..." menu's Tag submenu
+  now starts with an "Untagged (n)" entry with a live count, the same way the Rating submenu already had "Unrated
+  (n)". Closes the one gap an Eagle (DAM) feature comparison flagged: finding files nobody has tagged yet, in one
+  click, library-wide.
 
 ## Fixed
 

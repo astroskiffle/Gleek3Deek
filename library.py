@@ -100,7 +100,8 @@ _RATING = re.compile(r"^(>=|<=|>|<|=)?\s*(\d)(\+)?$")
 
 def meta_matches(meta: dict | None, kind: str, value=None) -> bool:
     """Does a file's metadata (tags, colour, rating) fit a 'select all with ...' choice?
-    kind: 'color' (value = a colour key, or '' for no colour), 'rating_min' (value = stars), 'unrated', 'tag' (value = tag)."""
+    kind: 'color' (value = a colour key, or '' for no colour), 'rating_min' (value = stars), 'unrated', 'tag'
+    (value = tag), 'untagged' (no value)."""
     m = meta or {"tags": [], "color": "", "rating": 0}
     if kind == "color":
         return (m.get("color") or "") == (value or "")
@@ -108,6 +109,8 @@ def meta_matches(meta: dict | None, kind: str, value=None) -> bool:
         return int(m.get("rating") or 0) >= int(value or 0) and int(m.get("rating") or 0) > 0
     if kind == "unrated":
         return int(m.get("rating") or 0) == 0
+    if kind == "untagged":
+        return len(m.get("tags") or []) == 0
     if kind == "tag":
         want = clean_tag(value).lower()
         return any(str(t).lower() == want for t in m.get("tags") or [])
@@ -115,15 +118,19 @@ def meta_matches(meta: dict | None, kind: str, value=None) -> bool:
 
 
 def parse_query(text: str) -> dict:
-    """'rock tag:"hard surface" -tag:old color:red rating:>=3' -> a dict of terms. Unknown pieces are words
-    (matched against the file name)."""
-    q = {"words": [], "tags": [], "not_tags": [], "colors": [], "rating": None}
+    """'rock tag:"hard surface" -tag:old color:red rating:>=3 tag:none' -> a dict of terms. Unknown pieces are words
+    (matched against the file name). 'tag:none'/'tag:no' (not negated) means "no tags at all", the same way
+    'color:none'/'color:no' already means "no colour" - it is a special value, not a literal tag named "none"."""
+    q = {"words": [], "tags": [], "not_tags": [], "colors": [], "rating": None, "untagged": False}
     for m in _TERM.finditer(text or ""):
         neg, kind, val, hash_, hval, quoted, word = m.groups()
         if kind:
             kind, val = kind.lower(), val.strip('"').strip()
             if kind == "tag":
-                (q["not_tags"] if neg else q["tags"]).append(val.lower())
+                if not neg and val.lower() in ("none", "no"):
+                    q["untagged"] = True
+                else:
+                    (q["not_tags"] if neg else q["tags"]).append(val.lower())
             elif kind in ("color", "colour"):
                 c = normalise_color(val)
                 if c or val.lower() in ("none", "no"):
@@ -144,11 +151,11 @@ def parse_query(text: str) -> dict:
 
 
 def query_is_empty(q: dict) -> bool:
-    return not (q["words"] or q["tags"] or q["not_tags"] or q["colors"] or q["rating"])
+    return not (q["words"] or q["tags"] or q["not_tags"] or q["colors"] or q["rating"] or q["untagged"])
 
 
 def query_uses_metadata(q: dict) -> bool:
-    return bool(q["tags"] or q["not_tags"] or q["colors"] or q["rating"])
+    return bool(q["tags"] or q["not_tags"] or q["colors"] or q["rating"] or q["untagged"])
 
 
 def _cmp(op: str, a: int, b: int) -> bool:
@@ -169,6 +176,8 @@ def matches(q: dict, name: str, meta: dict | None) -> bool:
     for t in q["not_tags"]:
         if t in tags:
             return False
+    if q["untagged"] and tags:
+        return False
     if q["colors"] and (meta.get("color", "") or "") not in q["colors"]:
         return False
     if q["rating"] is not None and not _cmp(q["rating"][0], int(meta.get("rating", 0) or 0), q["rating"][1]):

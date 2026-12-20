@@ -67,6 +67,7 @@ def test_find_by_tag_colour_rating_and_words(world):
     assert names(A.find_models(cfg, query="-tag:furniture tag:light")) == ["lamp.obj"]
     assert names(A.find_models(cfg, query="rock")) == ["rock.stl"]
     assert names(A.find_models(cfg, query="wood")) == ["chair.glb"]    # words also match tags
+    assert names(A.find_models(cfg, query="tag:none")) == ["rock.stl"]    # rock.stl has no library entry at all
 
 
 def test_find_by_smart_folder_extension_size_and_scope(world):
