@@ -263,6 +263,7 @@ def build_or_update(models: list, index: VisualIndex, embedder: Embedder, render
             break
         if progress:
             progress(i, len(todo), path)
+        thumb = None
         try:
             thumb = render_thumb(path)
             if not thumb or not os.path.isfile(thumb):
@@ -273,5 +274,16 @@ def build_or_update(models: list, index: VisualIndex, embedder: Embedder, render
             embedded += 1
         except Exception:
             failed += 1
+        finally:
+            # The thumbnail is scratch: only its embedding vector is kept (in `index`). Removing it here, rather than
+            # leaving it for the caller's out-folder to go empty on its own, is what actually makes that happen --
+            # a folder that still holds every rendered PNG never goes empty, so it never gets cleaned up. Never the
+            # model itself, though: render_thumb is a render step in real use, but a stand-in (or a future caller)
+            # could plausibly hand back the model's own path unchanged, and that must never be removed.
+            if thumb and os.path.abspath(thumb) != os.path.abspath(path):
+                try:
+                    os.remove(thumb)
+                except OSError:
+                    pass
     return {"candidates": len(models), "pending_before": len(todo), "embedded": embedded, "failed": failed,
             "stopped_early": stopped_early, "total_in_index": len(index.entries)}

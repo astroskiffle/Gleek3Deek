@@ -290,6 +290,51 @@ def test_build_or_update_only_embeds_pending_models(tmp_path):
     assert "new1" in idx.entries
 
 
+def test_build_or_update_deletes_the_thumbnail_after_embedding(tmp_path, monkeypatch):
+    """Regression: the thumbnail is scratch -- render_thumb's caller (gleek_visual_index_build) only kept the
+    embedding vector, but nothing ever removed the rendered PNG itself, so its output folder never went empty and
+    every batch call left its thumbnails behind for good."""
+    import os
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    thumb = tmp_path / "mossy_rock.png"
+    thumb.write_bytes(b"not a real picture, just a stand-in file")
+    models = [("/models/mossy_rock.glb", "new1")]
+
+    stats = vi.build_or_update(models, idx, FakeEmbedder(), render_thumb=lambda p: str(thumb))
+    assert stats["embedded"] == 1
+    assert not thumb.exists()                          # the thumbnail is gone once it's been embedded...
+    assert "new1" in idx.entries                        # ...but its vector is kept
+
+
+def test_build_or_update_deletes_the_thumbnail_even_when_embedding_fails(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    thumb = tmp_path / "broken.png"
+    thumb.write_bytes(b"stand-in file")
+    models = [("/models/broken.glb", "broken")]
+
+    class ExplodingEmbedder:
+        def embed_image(self, path):
+            raise RuntimeError("boom")
+
+    stats = vi.build_or_update(models, idx, ExplodingEmbedder(), render_thumb=lambda p: str(thumb))
+    assert stats["failed"] == 1
+    assert not thumb.exists()                           # still cleaned up, even though the embed itself blew up
+
+
+def test_build_or_update_never_deletes_the_model_itself(tmp_path):
+    """A render_thumb that hands back the model's own path unchanged (real code never does, but a caller could)
+    must never have that file removed -- only a thumbnail distinct from the model is scratch."""
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    model = tmp_path / "widget.glb"
+    model.write_bytes(b"the actual model, not a thumbnail")
+    models = [(str(model), "widget")]
+
+    stats = vi.build_or_update(models, idx, FakeEmbedder(), render_thumb=lambda p: p)
+    assert stats["embedded"] == 1
+    assert model.exists()                                # still there
+    assert "widget" in idx.entries
+
+
 def test_build_or_update_counts_render_failures(tmp_path):
     idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
     thumb = tmp_path / "ok.png"

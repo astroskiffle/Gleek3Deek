@@ -59,6 +59,14 @@
 
 ## Fixed
 
+- **`gleek_visual_index_build` left every rendered thumbnail behind on disk forever.** Each build call rendered a
+  screenshot per model into a scratch folder in the output directory, embedded it, and then only tried to remove
+  the *folder* if it happened to be empty -- but nothing ever removed the thumbnail files themselves, so the folder
+  was never actually empty and `visual_index_thumbs_*` folders accumulated on every call that embedded anything
+  (confirmed: 27 such folders after one afternoon's index rebuild). `build_or_update` now deletes each thumbnail
+  right after it's embedded (or after a failed embed attempt), whether called from the MCP tool or the CLI, with a
+  guard that never deletes the model file itself in the (real code never does this, but a caller safely could)
+  case where "the thumbnail" is the model's own path.
 - **Exported GLB/OBJ files lost glass transparency and double-sided materials.** The viewport and the Mitsuba
   path tracer both already render a part's glass/cutout transparency (via a shader effect) and double-sided
   lighting correctly, using `_alpha_mode` and `_double_sided` flags the glTF/GLB loader records on each part at
