@@ -50,6 +50,12 @@
   now starts with an "Untagged (n)" entry with a live count, the same way the Rating submenu already had "Unrated
   (n)". Closes the one gap an Eagle (DAM) feature comparison flagged: finding files nobody has tagged yet, in one
   click, library-wide.
+- **Hover preview and Space quick-look.** Moving the mouse over a different file now updates the preview panel
+  (when it's open) to show that file -- without changing what's actually selected -- and moving off the gallery, or
+  back onto the selected file, reverts it to showing the real selection. Space opens the preview panel for the
+  current file if it isn't already open (or just refreshes it if it is), so a quick look no longer needs a click on
+  the toolbar button first. The other item an Eagle (DAM) feature comparison flagged: there was previously no way to
+  see a file's preview without clicking to select it.
 
 ## Fixed
 

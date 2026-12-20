@@ -35,6 +35,8 @@ class PanesMixin:
         g.open_related.connect(self._open_related)
         g.current_changed.connect(lambda p, g=g: self._preview_current(g, p))
         g.metadata_changed.connect(lambda g=g: self._preview_current(g, g._current_file()))
+        g.hover_changed.connect(lambda p, g=g: self._preview_hover(g, p))
+        g.quicklook_requested.connect(lambda g=g: self._quicklook(g))
         g.open_asset.connect(self.open_asset)
         g.open_folder.connect(self.goto_folder)
         g.favourite_requested.connect(lambda p, add: self._add_favourite(p) if add else self._remove_favourite(p))
@@ -144,6 +146,25 @@ class PanesMixin:
         if g is not self.gallery or not self.preview_btn.isChecked():
             return
         self.preview.show_path(path, g._thumbs.get(path) if path else None, g._meta(path) if path else None)
+
+    def _preview_hover(self, g, path: str):
+        """The mouse moved over a different file (or left the gallery): show it in the preview panel without
+        touching the selection. "" (nothing under the cursor, or the mouse left) reverts to the real selection."""
+        if g is not self.gallery or not self.preview_btn.isChecked():
+            return
+        if path:
+            self.preview.show_path(path, g._thumbs.get(path), g._meta(path))
+        else:
+            self._preview_current(g, g._current_file())
+
+    def _quicklook(self, g):
+        """Space: open the preview panel for the current file without having to click its toolbar button first."""
+        if g is not self.gallery:
+            return
+        if not self.preview_btn.isChecked():
+            self.preview_btn.setChecked(True)          # fires _preview_toggled, which shows the current file
+        else:
+            self._preview_current(g, g._current_file())
 
     def _open_related(self, path: str):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):

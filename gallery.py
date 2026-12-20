@@ -827,9 +827,13 @@ class Gallery(QListWidget):
     other_pane_requested = Signal(list, bool)   # files, move (True) or copy (False) to the other pane's folder
     notice = Signal(str)               # a short message for the status bar
     folder_changed = Signal()          # files were added, removed or changed in the open folder (outside the app too)
+    hover_changed = Signal(str)        # the file under the mouse changed ("" = none, a folder, or the mouse left the gallery)
+    quicklook_requested = Signal()     # Space: show the preview panel for the current file without having to click its button
 
     def __init__(self):
         super().__init__()
+        self.setMouseTracking(True)                                  # so mouseMoveEvent fires without a button held, for hover preview
+        self._hover_path = ""
         self.setViewMode(QListView.IconMode)
         self.setResizeMode(QListView.Adjust)
         self.setMovement(QListView.Static)
@@ -874,6 +878,7 @@ class Gallery(QListWidget):
                         ("Ctrl+D", self._duplicate_key),
                         ("Ctrl+Shift+N", self._new_folder_key),
                         ("Ctrl+T", lambda: self._tags_key()),
+                        ("Space", lambda: self.quicklook_requested.emit()),
                         *[(f"Ctrl+{n}", (lambda n=n: self.set_rating_selected(n))) for n in range(RATING_MAX + 1)]):
             QShortcut(QKeySequence(key), self, activated=fn, context=Qt.WidgetShortcut)
         # Files copied in with Explorer and the like are noticed by looking at the folder every second or two.
@@ -1413,6 +1418,27 @@ class Gallery(QListWidget):
         if got:
             files, dest, move = got
             QTimer.singleShot(0, lambda: self.files_dropped.emit(files, dest, move))   # after the drag has finished
+
+    # ----- hover preview: what's under the mouse, without changing the current selection
+    def _file_at(self, pos) -> str:
+        item = self.itemAt(pos)
+        if item is None:
+            return ""
+        path, is_dir = item.data(Qt.UserRole)
+        return "" if is_dir else path
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        path = self._file_at(e.position().toPoint())
+        if path != self._hover_path:
+            self._hover_path = path
+            self.hover_changed.emit(path)
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        if self._hover_path:
+            self._hover_path = ""
+            self.hover_changed.emit("")
 
     def paintEvent(self, e):
         super().paintEvent(e)
