@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QStandardItemModel
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QStandardItemModel
 from PySide6.QtWidgets import QHeaderView, QStyle, QStyledItemDelegate
 
 import filetypes
@@ -168,7 +168,8 @@ class DetailsDelegate(QStyledItemDelegate):
                 # elided to "★★★…", hiding exactly the rating a 5-star file most needs to show. Stars don't need
                 # to read at body-text size to be legible, so draw them a size smaller instead -- that's enough
                 # for all 5 to always fit the column as shipped, however narrow a user has resized it.
-                star_font = painter.font()
+                orig_font = painter.font()                 # QFontMetrics has no .font() accessor -- keep the
+                star_font = QFont(orig_font)                # real original QFont to restore, and mutate a copy
                 base_pt = star_font.pointSizeF() if star_font.pointSizeF() > 0 else star_font.pointSize()
                 star_font.setPointSizeF(max(6.0, base_pt * 0.7))
                 painter.setFont(star_font)
@@ -176,7 +177,7 @@ class DetailsDelegate(QStyledItemDelegate):
                 painter.setPen(QColor("#e0b020") if not selected else pal.highlightedText().color())
                 painter.drawText(QRect(x0i, rect.top(), w, rect.height()),
                                  Qt.AlignVCenter | Qt.AlignLeft, star_fm.elidedText(text, Qt.ElideRight, w))
-                painter.setFont(fm.font())
+                painter.setFont(orig_font)
                 painter.setPen(pal.highlightedText().color() if selected else pal.text().color())
                 continue
             align = Qt.AlignRight if i == 2 else Qt.AlignLeft          # sizes line up on the right
