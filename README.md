@@ -30,7 +30,7 @@ No Electron, no web view: just Python, Qt and VTK.
 
 ## Why Gleek3Deek?
 
-You have a folder full of models from a dozen sources and you want to *see* them, sort them and trust them, without opening a heavyweight 3D package — Substance 3D Viewer, Sketchfab's web viewer, a full DCC tool — for each one. Gleek3Deek gives you a visual library, a viewer that opens instantly, and checks that tell you whether a model is ready to use.
+You have a folder full of models from a dozen sources and you want to *see* them, sort them and trust them, without opening a heavyweight 3D package — Substance 3D Viewer, Sketchfab's web viewer, a full DCC tool — for each one. Gleek3Deek gives you a visual library, a viewer that opens instantly, and checks that tell you whether a model is ready to use. Think of Acdsee but for 3D objects.
 
 ---
 
