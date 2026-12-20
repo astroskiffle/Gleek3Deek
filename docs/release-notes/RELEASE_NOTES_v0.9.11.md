@@ -1,6 +1,7 @@
 # Gleek3Deek v0.9.11
 
-(In progress. Entries are added here as each change is made.)
+A clickable axes gizmo that snaps to the matching standard view, Cut/Copy/Paste added to the Edit menu, and disabled
+menu items now actually look disabled instead of staying bright white.
 
 ## Added
 
