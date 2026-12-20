@@ -82,7 +82,10 @@ class LibraryMixin:
         m.addSeparator()
         tm = m.addMenu("Browse by tag")
         tags = lib.all_tags()
-        for t, n in tags[:60]:
+        # Most-used first picks which 60 make the cut (so a heavily-used tag is never dropped just because its name
+        # comes late in the alphabet), but alphabetical is far easier to scan for a tag you already know by name and
+        # doesn't reshuffle every time usage counts change -- the same reasoning TagsDialog already uses.
+        for t, n in sorted(tags[:60], key=lambda tn: tn[0].lower()):
             tm.addAction(f"{t}  ({n})", lambda _=False, t=t: self._show_query(f'tag:"{t}"', f"Tag: {t}"))
         tm.setEnabled(bool(tags))
         cm = m.addMenu("Browse by colour")

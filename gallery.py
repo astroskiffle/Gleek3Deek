@@ -1551,7 +1551,10 @@ class Gallery(QListWidget):
             tm.addAction("(no tags on these files)").setEnabled(False)
         else:
             tm.addSeparator()
-        for t, n in sorted(tags.values(), key=lambda v: (-v[1], v[0].lower()))[:40]:
+        # Most-used first picks which 40 make the cut, then the shortlist is shown alphabetically -- easier to scan
+        # for a tag you already know by name, and the menu doesn't reshuffle every time a usage count changes.
+        shortlist = sorted(tags.values(), key=lambda v: (-v[1], v[0].lower()))[:40]
+        for t, n in sorted(shortlist, key=lambda tn: tn[0].lower()):
             tm.addAction(f"{t}  ({n})", lambda _=False, t=t: self.select_matching("tag", t, f"tag “{t}”"))
         menu.addSeparator()
         menu.addAction("Invert selection\tCtrl+I", self.invert_selection)

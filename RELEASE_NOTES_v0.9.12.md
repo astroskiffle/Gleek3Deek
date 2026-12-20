@@ -56,6 +56,11 @@
   current file if it isn't already open (or just refreshes it if it is), so a quick look no longer needs a click on
   the toolbar button first. The other item an Eagle (DAM) feature comparison flagged: there was previously no way to
   see a file's preview without clicking to select it.
+- **"Browse by tag" and the gallery's "select all with..." Tag submenu now list tags alphabetically, not by
+  how often each is used.** Frequency still decides which tags make the cut (top 60 / top 40), so a heavily-used
+  tag is never dropped just because its name comes late in the alphabet -- but the shortlist shown is now sorted
+  A-Z, which is far easier to scan for a tag you already know by name and doesn't reshuffle every time a usage
+  count changes. Matches the "Existing tags" picker in the Edit Tags dialog, which already sorted this way.
 
 ## Fixed
 
