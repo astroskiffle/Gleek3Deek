@@ -25,9 +25,9 @@ def part(name, material=None, uv=True, nrm=True, col=False, shift=0.0):
             "colors": np.array([[1, 0, 0]] * 5, float) if col else None, "material": material}
 
 
-def mat(name="Metal", tex=True):
+def mat(name="Metal", tex=True, alpha_mode=None, double_sided=False):
     m = {"name": name, "kd": (0.5, 0.25, 0.1), "opacity": 1.0, "metallic": 1.0, "roughness": 0.4,
-         "tex": {}, "tex_ids": {}}
+         "tex": {}, "tex_ids": {}, "alpha_mode": alpha_mode, "double_sided": double_sided}
     if tex:
         img = np.full((4, 4, 3), 200, np.uint8)
         m["tex"] = {"base": img, "roughness": img[:, :, 0], "metallic": img[:, :, 0], "normal": img}
@@ -139,6 +139,38 @@ def test_glb_structure_uv_flip_and_materials(tmp_path):
     assert len(doc["materials"]) == 1 and doc["images"][0]["mimeType"] == "image/png"
     idx = doc["accessors"][prim["indices"]]
     assert idx["componentType"] == 5125 and idx["count"] == 9
+
+
+def test_glb_carries_alpha_mode_and_double_sided_from_the_source_material(tmp_path):
+    # A material that only reduced opacity (no alpha_mode flag at all, e.g. a non-glTF source or a hand-tweaked
+    # opacity) still falls back to the opacity-based BLEND heuristic that predates alpha_mode/double_sided.
+    from exporters import write_glb_scene
+    p = str(tmp_path / "plain.glb")
+    write_glb_scene([part("A", 0)], {0: mat()}, p)
+    doc, _ = read_glb(p)
+    assert "alphaMode" not in doc["materials"][0] and "doubleSided" not in doc["materials"][0]
+
+    p2 = str(tmp_path / "faded.glb")
+    faded = mat(tex=False)
+    faded["opacity"] = 0.4
+    write_glb_scene([part("A", 0)], {0: faded}, p2)
+    doc2, _ = read_glb(p2)
+    assert doc2["materials"][0]["alphaMode"] == "BLEND"
+
+    # A glTF-sourced glass/cutout material carries its own alphaMode and doubleSided flag (set on the actor at
+    # import time as _alpha_mode / _double_sided -- see formats.py), independent of the VTK opacity property the
+    # viewer and path tracer actually use to render the transparency, so that heuristic must not override it.
+    p3 = str(tmp_path / "glass.glb")
+    glass = mat(tex=False, alpha_mode="BLEND", double_sided=True)
+    write_glb_scene([part("A", 0)], {0: glass}, p3)
+    doc3, _ = read_glb(p3)
+    assert doc3["materials"][0]["alphaMode"] == "BLEND" and doc3["materials"][0]["doubleSided"] is True
+
+    p4 = str(tmp_path / "cutout.glb")
+    cutout = mat(tex=False, alpha_mode="MASK", double_sided=False)
+    write_glb_scene([part("A", 0)], {0: cutout}, p4)
+    doc4, _ = read_glb(p4)
+    assert doc4["materials"][0]["alphaMode"] == "MASK" and "doubleSided" not in doc4["materials"][0]
 
 
 def test_glb_without_materials_and_empty(tmp_path):

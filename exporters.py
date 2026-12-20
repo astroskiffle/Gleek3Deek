@@ -292,7 +292,15 @@ def material_from_actor(a, label: str, max_side: int = TEX_MAX_SIDE) -> dict:
     prop = a.GetProperty()
     r, g, b = prop.GetColor()
     mat = {"name": label, "kd": (r, g, b), "opacity": float(prop.GetOpacity()), "metallic": None,
-           "roughness": None, "tex": {}, "tex_ids": {}}
+           "roughness": None, "tex": {}, "tex_ids": {},
+           # The live viewport and the Mitsuba path tracer both render glass/cutout transparency and backface
+           # visibility through their own mechanisms (a shader effect for transparency, not actor opacity; a
+           # separate culling flag for double-sidedness) rather than through the VTK property this function reads
+           # everything else from, so without these two the exporter silently flattened every "see-through" and
+           # "lit from both sides" material to opaque/single-sided. _alpha_mode and _double_sided are set by
+           # formats.py at import time (the former is already read by viewer_pathtrace.py) and are carried through
+           # here so write_glb_scene can put them back.
+           "alpha_mode": getattr(a, "_alpha_mode", None), "double_sided": bool(getattr(a, "_double_sided", False))}
     pm = getattr(a, "_pbr_map", None)
     pbr = getattr(a, "_pbr", None)
 
@@ -369,7 +377,8 @@ def snapshot_export_scene(actors: list, only=None, origin: str = "keep", up: int
         alive.extend(texs)                                  # wrappers must outlive the loop or id() can repeat
         tex_ids = tuple(id(t) for t in texs)
         key = (repr(sig), tex_ids, tuple(round(c, 3) for c in a.GetProperty().GetColor()),
-               round(a.GetProperty().GetOpacity(), 3), repr(getattr(a, "_pbr", None)))
+               round(a.GetProperty().GetOpacity(), 3), repr(getattr(a, "_pbr", None)),
+               getattr(a, "_alpha_mode", None), bool(getattr(a, "_double_sided", False)))
         if key not in key_of:
             key_of[key] = len(key_of)
             label = safe_name(getattr(a, "_name", ""), "") or f"Material_{len(key_of)}"
@@ -504,8 +513,13 @@ def write_glb_scene(parts: list, materials: dict, path: str, write_materials: bo
         if "emissive" in tex:
             out["emissiveTexture"] = {"index": add_tex(tex["emissive"], ids.get("emissive"), "emissive")}
             out["emissiveFactor"] = [1.0, 1.0, 1.0]
-        if float(m.get("opacity", 1.0)) < 0.999:
+        am = m.get("alpha_mode")
+        if am in ("MASK", "BLEND"):                        # the source file's own flag (glass, alpha-cutout grilles)
+            out["alphaMode"] = am
+        elif float(m.get("opacity", 1.0)) < 0.999:          # a plain reduced-opacity material with no such flag
             out["alphaMode"] = "BLEND"
+        if m.get("double_sided"):
+            out["doubleSided"] = True
         gl_mats.append(out)
         mat_index[key] = len(gl_mats) - 1
         return mat_index[key]
