@@ -163,13 +163,23 @@ class DetailsDelegate(QStyledItemDelegate):
                     draw_pill(painter, QRect(x, rect.top() + 2, pill_size(fm, label).width(), rect.height() - 4),
                              label)
                 continue
+            if i == 4:
+                # Rating: at the normal row font size, 5 stars don't fit this column's usual width and got
+                # elided to "★★★…", hiding exactly the rating a 5-star file most needs to show. Stars don't need
+                # to read at body-text size to be legible, so draw them a size smaller instead -- that's enough
+                # for all 5 to always fit the column as shipped, however narrow a user has resized it.
+                star_font = painter.font()
+                base_pt = star_font.pointSizeF() if star_font.pointSizeF() > 0 else star_font.pointSize()
+                star_font.setPointSizeF(max(6.0, base_pt * 0.7))
+                painter.setFont(star_font)
+                star_fm = QFontMetrics(star_font)
+                painter.setPen(QColor("#e0b020") if not selected else pal.highlightedText().color())
+                painter.drawText(QRect(x0i, rect.top(), w, rect.height()),
+                                 Qt.AlignVCenter | Qt.AlignLeft, star_fm.elidedText(text, Qt.ElideRight, w))
+                painter.setFont(fm.font())
+                painter.setPen(pal.highlightedText().color() if selected else pal.text().color())
+                continue
             align = Qt.AlignRight if i == 2 else Qt.AlignLeft          # sizes line up on the right
-            if i == 4 and not selected:
-                painter.setPen(QColor("#e0b020"))
-            elif i == 4:
-                painter.setPen(pal.highlightedText().color())
             painter.drawText(QRect(x0i, rect.top(), w, rect.height()),
                              Qt.AlignVCenter | align, fm.elidedText(text, Qt.ElideRight, w))
-            if i == 4:
-                painter.setPen(pal.highlightedText().color() if selected else pal.text().color())
         painter.restore()

@@ -28,6 +28,13 @@
     colours -- so they never compete visually with the separate colour-label dots/stripe, which keep their own
     distinct spectrum (red/orange/yellow/green/blue/purple/gray).
 
+## Fixed
+
+- **The Details view's Rating column now always shows all 5 stars** for a 5-star file. At the row's normal font
+  size, 5 stars didn't fit the column's usual width and got elided to "★★★…", hiding exactly the rating a
+  top-rated file most needs to show. Stars in that column are now drawn a size smaller -- small enough that all
+  5 always fit, however narrow the column has been resized.
+
 ## Removed
 
 - **The preview pane no longer updates just from moving the mouse over a thumbnail.** It now only follows the

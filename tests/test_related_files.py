@@ -216,6 +216,49 @@ def test_details_cells_and_widths():
 
 
 @needs_qt
+def test_details_view_shrinks_the_rating_font_so_five_stars_always_fit(app, tmp_path):
+    """Regression test: at the row's normal font size, five stars didn't fit the Rating column's usual width and
+    got elided to "★★★...", hiding exactly the rating a 5-star file most needs to show. The delegate now draws
+    stars a size smaller so all five always fit; this checks that shrunk size actually fits the default column
+    width, and that painting a row doesn't leave the painter's font changed for whatever is painted after it."""
+    import library
+    import gallery
+    import gallery_details as gd
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QFontMetrics, QPainter, QPixmap
+    from PySide6.QtWidgets import QStyleOptionViewItem
+
+    folder = _folder(tmp_path)
+    g = gallery.Gallery()
+    g.set_library(library.Library(str(tmp_path / "gleek3deek-library.json")))
+    g.populate(folder)
+    g.set_view("details")
+    g.resize(700, 400)
+    path = os.path.join(folder, "a.obj")
+    it = g._items[path]
+    g.setCurrentItem(it)
+    g.set_rating_selected(5)
+    assert it.data(gd.ROLE_COLS)[3] == "★★★★★"
+
+    pm = QPixmap(gd.DEFAULT_WIDTHS[4] + 20, gd.ROW_H)
+    painter = QPainter(pm)
+    original_font = painter.font()
+    option = QStyleOptionViewItem()
+    option.rect = QRect(0, 0, pm.width(), pm.height())
+    g._details_delegate.paint(painter, option, g.indexFromItem(it))
+    assert painter.font().pointSizeF() == original_font.pointSizeF()      # not left shrunk for later cells/rows
+    painter.end()
+
+    # the same shrink the delegate applied must actually make five stars fit the Rating column as shipped
+    shrunk = original_font
+    base_pt = shrunk.pointSizeF() if shrunk.pointSizeF() > 0 else shrunk.pointSize()
+    shrunk.setPointSizeF(max(6.0, base_pt * 0.7))
+    w = gd.DEFAULT_WIDTHS[4] - 12
+    assert QFontMetrics(shrunk).horizontalAdvance("★★★★★") <= w
+    g.close()
+
+
+@needs_qt
 def test_details_view_switches_and_keeps_the_items(app, tmp_path):
     import gallery
     folder = _folder(tmp_path)
