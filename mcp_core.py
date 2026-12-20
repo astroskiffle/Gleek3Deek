@@ -76,6 +76,7 @@ class Config:
     allow_tidy_out: bool = False                   # may the assistant remove empty folders from the output folder?
     allow_library_write: bool = False              # may the assistant change tags, colours, ratings and re-attach moved files in the library?
     allow_visual_index: bool = False                # may the assistant render thumbnails and build the local visual-search index?
+    allow_copy: bool = False                        # may the assistant copy models (with their companions) into an allowed folder?
     timeout: int = 1800                            # seconds for one call
     python: str = ""                               # the interpreter; default is this one
     main: str = ""                                 # main.py; default is the one beside this file
@@ -506,10 +507,13 @@ _run_lock = threading.Lock()
 
 
 def command(cfg: Config, mode: str, args: list) -> list:
-    """The full command line. mode 'render' runs `main.py render`, 'info' runs `main.py <model> --info` (the same audit as cli.py)."""
+    """The full command line. mode 'render' runs `main.py render`, 'info' runs `main.py <model> --info` (the same audit as cli.py),
+    'export' runs `main.py export` (convert to STL/OBJ/GLB/PLY, no window needed)."""
     base = [cfg.python] if getattr(sys, "frozen", False) else [cfg.python, cfg.main]
     if mode == "render":
         return base + ["render"] + args
+    if mode == "export":
+        return base + ["export"] + args
     if mode == "info":
         return base + args + ["--info"]
     if mode == "version":

@@ -27,6 +27,20 @@ FAKE = textwrap.dedent('''
         from PIL import Image
         Image.new("RGB", (2000, 1000), (200, 30, 30)).save(os.path.join(out, "m_screenshot.png"))
         print("  wrote m_screenshot.png"); sys.exit(0)
+    if a[:1] == ["export"]:
+        if "fail" in a[1]:
+            print("error: could not be exported", file=sys.stderr); sys.exit(3)
+        out = a[a.index("--out") + 1]
+        fmt = a[a.index("--format") + 1]
+        name = a[a.index("--name") + 1] if "--name" in a else os.path.splitext(os.path.basename(a[1]))[0]
+        ext = {"stl": "stl", "stl-ascii": "stl", "obj": "obj", "glb": "glb", "ply": "ply", "ply-ascii": "ply"}[fmt]
+        p = os.path.join(out, name + "." + ext)
+        open(p, "wb").write(b"x")
+        open(os.path.join(os.path.dirname(os.path.dirname(out)), "last_args.txt"), "w").write(" ".join(a))
+        result = {"ok": True, "skipped": False, "path": p, "format": fmt, "size": 1, "objects": 2, "faces": 100,
+                  "materials": 1 if "--no-materials" not in a else 0, "textures": 1 if "--no-materials" not in a else 0,
+                  "uvs": True, "colors": False}
+        print(json.dumps(result)); sys.exit(0)
     if "--info" in a:
         print(json.dumps({"files": [{"file": a[0], "triangles": 12, "info": {"tris": 1000},
                           "mesh": {"tris": 1000, "tests": {"nonman": 30, "boundary": 5}},
@@ -56,7 +70,7 @@ def texts(result):
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def test_the_twenty_six_tools_are_listed_with_a_required_path(setup):
+def test_the_twenty_eight_tools_are_listed_with_a_required_path(setup):
     app, _cfg, _ = setup
     tools = {t.name: t for t in asyncio.run(app.list_tools())}
     assert set(tools) == {"gleek_version", "gleek_list_models", "gleek_inspect", "gleek_render", "gleek_animate",
@@ -65,7 +79,7 @@ def test_the_twenty_six_tools_are_listed_with_a_required_path(setup):
                           "gleek_set_metadata", "gleek_relink_library", "gleek_prune_library", "gleek_merge_tags",
                           "gleek_search_notes", "gleek_batch_inspect", "gleek_contact_sheet",
                           "gleek_tidy_renders", "gleek_compare_models", "gleek_visual_index_build", "gleek_visual_search",
-                          "gleek_find_near_duplicates"}
+                          "gleek_find_near_duplicates", "gleek_export", "gleek_copy_models"}
     assert tools["gleek_render"].input_schema["required"] == ["path"]
     assert "raytrace" in tools["gleek_render"].input_schema["properties"]
     assert "explode_to" in tools["gleek_animate"].input_schema["properties"]

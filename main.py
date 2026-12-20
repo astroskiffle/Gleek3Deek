@@ -655,6 +655,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "render":
         from render_cli import run as render_run          # image output without the interface
         sys.exit(render_run(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "export":
+        from export_cli import run as export_run          # convert a model to STL/OBJ/GLB/PLY without the interface
+        sys.exit(export_run(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "memcheck":
         from memcheck import run as memcheck_run         # opens models again and again and watches whether memory keeps growing
         sys.exit(memcheck_run(sys.argv[2:]))

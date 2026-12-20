@@ -34,6 +34,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_animate` | A turntable or an explode animation. |
 | `gleek_compare_images` | Shows exactly how two pictures differ. Use it to check a change instead of judging by eye. `noticeable_pct` is what a person would see; `changed_pct` also counts noise. |
 | `gleek_compare_models` | Compares two models (an original and its optimised copy): renders each view of both from the same camera, compares each pair and reports triangles, parts, texture memory and file size side by side, in one picture. |
+| `gleek_export` | Converts a model to STL, OBJ, GLB or PLY and writes it into the output folder. Needs no permission flag (only `--out`, like a render); never touches the source model. `simplify` reduces the triangle count but is not available for GLB, and drops materials for OBJ too. |
 
 ### Work with a collection (read only)
 | Tool | What it does |
@@ -57,6 +58,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_relink_library` | `--allow-library-write` | Re-attaches the labels of files that were moved or renamed outside the app, matched by content. |
 | `gleek_prune_library` | `--allow-library-write` | Forgets the labels of files that are gone for good. Files that moved are kept. |
 | `gleek_merge_tags` | `--allow-library-write` | Renames one tag to another across every file at once, for tag spellings that drifted apart over time. Where a file already has the new tag too, the old one is just dropped there. |
+| `gleek_copy_models` | `--allow-copy` | Copies models, with the companion files they need, into another allowed folder, for assembling a delivery set. Never overwrites, and never moves or deletes the originals. |
 | `gleek_tidy_renders` | `--allow-tidy-out` | Removes empty folders from the output folder. |
 | `gleek_visual_index_build` | `--allow-visual-index` | Renders a thumbnail for every not-yet-indexed model and embeds it with a local image model, so `gleek_visual_search` can find it later. Thumbnails are removed again; only the embedding vectors are kept, in a sidecar file next to the library. Call again on a big library to keep going. |
 

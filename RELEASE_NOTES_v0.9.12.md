@@ -16,6 +16,21 @@
   in the index (built by `gleek_visual_index_build`), so it needs none of the optional ML packages to run, just an
   index already built. A high score is a hint to go look, never a verdict: nothing is ever merged, deleted or
   changed. Added `VisualIndex.near_duplicate_pairs()` to `visual_index.py` as the pure, reusable computation.
+- **`gleek_export` (MCP, needs no permission flag beyond `--out`).** Converts a model to STL, OBJ, glTF binary (GLB)
+  or PLY without opening the app, writing one new file into its own folder in the output folder (the same place a
+  render goes); the source model is never changed, moved or deleted. GLB and OBJ keep materials and textures unless
+  `materials=false`; STL and PLY are geometry only. `simplify` reduces the triangle count but has no decimated glTF
+  writer, so it is refused for GLB, and drops materials for OBJ too, the same way the app's own export dialog does
+  when simplifying. `parts` limits the export to some parts, numbered as `gleek_inspect` does. Runs a new, Qt-free
+  `export_cli.py` (`main.py export ...`) as a subprocess, the same way a render does, so the long-lived server
+  process itself never needs to load VTK.
+- **`gleek_copy_models` (MCP, needs `--allow-copy`).** Copies one or more models, with the companion files they
+  need (textures, `.mtl`, `.bin`), into another allowed folder -- for assembling a delivery set without leaving the
+  app or hand-tracking which textures go with which model. Reuses the app's own companion-aware copy machinery
+  (`fileops.plan_transfer`/`execute`): the originals are always left in place, nothing at the destination is ever
+  overwritten (a clashing name gets a number), and a companion another model in the same folder also uses is copied
+  there too, never moved away from it. Previews by default (`dry_run`); a real copy appends one line to an audit
+  log in the output folder.
 
 ## Fixed
 
