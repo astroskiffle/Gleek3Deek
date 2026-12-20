@@ -18,6 +18,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
   - `--allow-tidy-out`: remove empty folders from the output folder.
   - `--allow-visual-index`: render thumbnails and build the local visual-search index.
   - `--allow-copy`: copy models, with their companions, into another allowed folder.
+  - `--allow-rename`: rename a model file in place, keeping its tags, colour, rating and notes attached.
 - **Preview first.** Tools that change something default to `dry_run=true`. Show the person what would change, and call again with `dry_run=false` only after they say yes.
 - **Suggest tags, don't apply them,** unless the person asked you to apply them: leave a note such as "Suggested tags: wood, rustic, prop" with `gleek_add_note`. `gleek_suggest_tags` gives you a picture and the library's tag vocabulary to suggest from -- Gleek3Deek has no vision model of its own, so looking at the picture and deciding is your job, not the server's.
 - **Renders run one at a time** and need an unlocked desktop session. Path tracing (`raytrace`) needs an NVIDIA RTX card and is slower. Use `preview=true` for a quick small look first.
@@ -61,6 +62,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_prune_library` | `--allow-library-write` | Forgets the labels of files that are gone for good. Files that moved are kept. |
 | `gleek_merge_tags` | `--allow-library-write` | Renames one tag to another across every file at once, for tag spellings that drifted apart over time. Where a file already has the new tag too, the old one is just dropped there. |
 | `gleek_copy_models` | `--allow-copy` | Copies models, with the companion files they need, into another allowed folder, for assembling a delivery set. Never overwrites, and never moves or deletes the originals. |
+| `gleek_rename_model` | `--allow-rename` | Renames a model file in place (same folder, same extension). Its tags, colour, rating and review notes follow it; a texture or `.mtl` it uses keeps its own name untouched. |
 | `gleek_tidy_renders` | `--allow-tidy-out` | Removes empty folders from the output folder. |
 | `gleek_visual_index_build` | `--allow-visual-index` | Renders a thumbnail for every not-yet-indexed model and embeds it with a local image model, so `gleek_visual_search` can find it later. Thumbnails are removed again; only the embedding vectors are kept, in a sidecar file next to the library. Call again on a big library to keep going. |
 

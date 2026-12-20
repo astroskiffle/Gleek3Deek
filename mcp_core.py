@@ -77,6 +77,7 @@ class Config:
     allow_library_write: bool = False              # may the assistant change tags, colours, ratings and re-attach moved files in the library?
     allow_visual_index: bool = False                # may the assistant render thumbnails and build the local visual-search index?
     allow_copy: bool = False                        # may the assistant copy models (with their companions) into an allowed folder?
+    allow_rename: bool = False                      # may the assistant rename a model file in place, keeping its tags/notes attached?
     timeout: int = 1800                            # seconds for one call
     python: str = ""                               # the interpreter; default is this one
     main: str = ""                                 # main.py; default is the one beside this file

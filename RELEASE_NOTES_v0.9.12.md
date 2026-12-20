@@ -37,6 +37,13 @@
   itself and decides. It never writes a tag directly: the expected next step is posting what was decided as a note
   with `gleek_add_note` ("Suggested tags: ..."), the same pattern already documented for `gleek_set_metadata`, so
   the person can accept, edit or ignore it. Read-only towards the library.
+- **`gleek_rename_model` (MCP, needs `--allow-rename`).** Renames a model file in place (same folder, same
+  extension -- `gleek_export` is for converting to a different format) -- for example after `gleek_suggest_tags` or
+  `gleek_check_folder` turns up a bad or inconsistent name. Its tags, colour, rating and review notes follow it to
+  the new name, the same as the app's own single-file Rename; a texture or `.mtl` the model uses keeps its own name
+  untouched (nothing references it by the model's name, so nothing needs to change there). Previews by default
+  (`dry_run`); a real rename backs up the library first, the same discipline as `gleek_set_metadata`, and logs one
+  line to `gleek-rename-log.log` in the output folder.
 - **"Untagged" is now a searchable, selectable choice, not just "unrated".** `tag:none`/`tag:no` in the search box
   (GUI, smart folders, and `gleek_find_models`'s `query`) now means "files with no tags at all" -- the same special
   value `color:none` already was, just for tags. The gallery's right-click "select all with..." menu's Tag submenu

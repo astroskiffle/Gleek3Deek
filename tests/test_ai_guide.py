@@ -14,7 +14,7 @@ def _tools() -> set:
 def test_the_ai_guide_names_every_tool_and_no_others():
     guide = (ROOT / "MCP_AI_GUIDE.md").read_text(encoding="utf-8")
     tools = _tools()
-    assert len(tools) == 29
+    assert len(tools) == 30
     mentioned = set(re.findall(r"`(gleek_\w+)`", guide))
     assert tools - mentioned == set(), "tools missing from MCP_AI_GUIDE.md"
     assert mentioned - tools == set(), "MCP_AI_GUIDE.md names tools the server does not have"
