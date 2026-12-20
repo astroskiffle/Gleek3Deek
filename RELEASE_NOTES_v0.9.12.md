@@ -31,6 +31,12 @@
   overwritten (a clashing name gets a number), and a companion another model in the same folder also uses is copied
   there too, never moved away from it. Previews by default (`dry_run`); a real copy appends one line to an audit
   log in the output folder.
+- **`gleek_suggest_tags` (MCP, needs no permission flag).** Gleek3Deek has no vision model of its own, so this
+  renders one representative picture of a model and hands it back to the AI assistant together with the library's
+  existing tag vocabulary and the file's current tags, colour and rating -- the assistant looks at the picture
+  itself and decides. It never writes a tag directly: the expected next step is posting what was decided as a note
+  with `gleek_add_note` ("Suggested tags: ..."), the same pattern already documented for `gleek_set_metadata`, so
+  the person can accept, edit or ignore it. Read-only towards the library.
 
 ## Fixed
 

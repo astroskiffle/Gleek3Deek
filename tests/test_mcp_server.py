@@ -70,7 +70,7 @@ def texts(result):
     return "".join(getattr(c, "text", "") for c in result.content)
 
 
-def test_the_twenty_eight_tools_are_listed_with_a_required_path(setup):
+def test_the_twenty_nine_tools_are_listed_with_a_required_path(setup):
     app, _cfg, _ = setup
     tools = {t.name: t for t in asyncio.run(app.list_tools())}
     assert set(tools) == {"gleek_version", "gleek_list_models", "gleek_inspect", "gleek_render", "gleek_animate",
@@ -79,7 +79,7 @@ def test_the_twenty_eight_tools_are_listed_with_a_required_path(setup):
                           "gleek_set_metadata", "gleek_relink_library", "gleek_prune_library", "gleek_merge_tags",
                           "gleek_search_notes", "gleek_batch_inspect", "gleek_contact_sheet",
                           "gleek_tidy_renders", "gleek_compare_models", "gleek_visual_index_build", "gleek_visual_search",
-                          "gleek_find_near_duplicates", "gleek_export", "gleek_copy_models"}
+                          "gleek_find_near_duplicates", "gleek_export", "gleek_copy_models", "gleek_suggest_tags"}
     assert tools["gleek_render"].input_schema["required"] == ["path"]
     assert "raytrace" in tools["gleek_render"].input_schema["properties"]
     assert "explode_to" in tools["gleek_animate"].input_schema["properties"]

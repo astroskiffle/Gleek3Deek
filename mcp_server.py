@@ -25,6 +25,7 @@ import mcp_fileops as fileops_tools
 import mcp_insight as insight
 import mcp_library_write as libwrite
 import mcp_notes as notes_tools
+import mcp_suggest as suggest
 import mcp_tidy as tidy
 import mcp_visual as visual
 import visual_index
@@ -55,7 +56,10 @@ INSTRUCTIONS = (
     "gleek_compare_images shows exactly how two pictures differ (use it to check a change instead of judging by eye), and "
     "gleek_issues turns an audit into a short ranked list of what to fix. Pass preview=true to gleek_render or gleek_animate for a "
     "quick small look before spending a full or path-traced render. gleek_list_notes reads the review notes left on a model, and "
-    "gleek_add_note leaves one (only if the person started the server with --allow-notes). To manage a collection: gleek_find_models searches "
+    "gleek_add_note leaves one (only if the person started the server with --allow-notes). gleek_suggest_tags renders a picture of a model and "
+    "hands it back with the library's tag vocabulary so you can look at it yourself and suggest tags (Gleek3Deek has no vision model of its "
+    "own) -- post what you decide as a note with gleek_add_note, never by calling gleek_set_metadata on your own initiative. "
+    "To manage a collection: gleek_find_models searches "
     "by name, the person's tags, colours and ratings, size, date and open notes; gleek_library_info lists the tags and saved searches they use "
     "(read it before searching by tag); gleek_model_files shows the textures and other files a model needs and which are missing; "
     "gleek_check_folder reports missing files, possibly unused files, duplicates and labels whose file has gone; gleek_batch_inspect audits many "
@@ -742,6 +746,20 @@ def build_server(cfg: core.Config):
             res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("parts",))), cfg.timeout)
             ref = notes_tools.part_ref(core.parse_info(res), part)
         return notes_tools.add_note(model, text, ref)
+
+    @app.tool()
+    @_safe
+    def gleek_suggest_tags(path: AbsPath, view: View | None = None,
+                           size: Annotated[int, "the picture's size in pixels (128 to the server's max)"] = 640) -> list:
+        """A quick look for you (the AI assistant) to suggest tags from: renders one representative picture of the model and
+        returns it together with the library's existing tag vocabulary (library_tag_vocabulary) and this file's current tags,
+        colour and rating (existing_tags etc.). Gleek3Deek has no vision model of its own -- look at the returned picture
+        yourself, then decide tags (prefer one already in library_tag_vocabulary when it fits, to keep spelling consistent).
+        Never call gleek_set_metadata on your own initiative from this: post what you decided as a note instead
+        (gleek_add_note, e.g. "Suggested tags: oak, dining chair, mid-century"), so the person can accept, edit or ignore it.
+        Read-only towards the library; the picture is written into the output folder like any other render."""
+        s = suggest.suggest_tags(cfg, path, view, size)
+        return _reply(s, s["files"])
 
     return app
 
