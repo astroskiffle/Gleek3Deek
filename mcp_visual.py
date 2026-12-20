@@ -22,6 +22,7 @@ from mcp_core import Config, ToolError
 
 MAX_BUILD_LIMIT = 500
 MAX_SEARCH_TOP = 100
+MAX_DUP_SCAN = 4000                                 # indexed models in scope one gleek_find_near_duplicates call may compare
 BUILD_TIME_BUDGET = 240.0                           # seconds one gleek_visual_index_build call may spend rendering thumbnails
 
 
@@ -129,3 +130,43 @@ def visual_search(cfg: Config, query: str, top: int = 20, min_score: float | Non
     return {"ok": True, "total": len(models), "models": models, "index_size": len(lib), "model": lib.model,
             "note": "a rough match on what the thumbnail looks like, not a word search; scores run roughly -1 to 1, "
                     "higher is closer. The index may be behind the real library: run gleek_visual_index_build to refresh it."}
+
+
+def find_near_duplicates(cfg: Config, folder: str | None = None, scope: str = "allowed",
+                          min_score: float = 0.97, limit: int = 50) -> dict:
+    """Pairs of models whose thumbnails embed close together: a visually-similar-duplicate finder that catches
+    re-exports, texture-swap copies and other near-identical variants that exact-content hashing (gleek_check_folder)
+    misses. Needs an index already built with gleek_visual_index_build. Read-only, needs no flag, and does not call
+    the embedding model again (it only compares vectors already in the index): nothing is ever merged, deleted or
+    changed. A high score is a hint for a person (or an AI that can hedge) to look at, never a verdict."""
+    if not isinstance(min_score, (int, float)) or isinstance(min_score, bool) or not -1.0 <= min_score <= 1.0:
+        raise ToolError("min_score must be a number from -1.0 to 1.0")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_SEARCH_TOP:
+        raise ToolError(f"limit must be a whole number from 1 to {MAX_SEARCH_TOP}")
+    lib = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
+    if not lib.entries:
+        return {"ok": True, "total": 0, "pairs": [],
+                "message": "the visual index is empty: run gleek_visual_index_build first (needs --allow-visual-index)"}
+    view = assets.load_view(cfg)
+    roots = [str(r) for r in assets.scope_roots(cfg, folder, scope, view)]
+
+    def in_scope(path: str) -> bool:
+        if not os.path.isfile(path):
+            return False
+        if not roots:
+            return True
+        real = os.path.realpath(path)
+        return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + os.sep) for r in roots)
+
+    ids = [cid for cid, e in lib.entries.items() if in_scope(e["path"])]
+    if len(ids) > MAX_DUP_SCAN:
+        raise ToolError(f"{len(ids)} indexed models are in scope, more than the {MAX_DUP_SCAN} this can compare in "
+                         "one call: narrow 'folder'")
+    pairs = lib.near_duplicate_pairs(ids, min_score=min_score) if len(ids) >= 2 else []
+    out = [{"a": lib.entries[ia]["path"], "b": lib.entries[ib]["path"], "score": round(s, 4)} for s, ia, ib in pairs[:limit]]
+    return {"ok": True, "total": len(pairs), "truncated": len(pairs) > limit, "pairs": out, "index_size": len(lib),
+            "scanned": len(ids),
+            "note": ("visually close thumbnails, not a byte check (gleek_check_folder already finds exact-content "
+                      "duplicates); a high score is a hint to look, never a verdict -- nothing is merged, deleted or "
+                      "changed here. Scores run roughly -1 to 1, higher is closer. The index may be behind the real "
+                      "library: run gleek_visual_index_build to refresh it.")}

@@ -150,3 +150,110 @@ def test_a_folder_scoped_build_does_not_drop_entries_from_other_folders(world, m
     result = V.visual_search(cfg, os.path.splitext(os.path.basename(str(rock)))[0])
     paths = [m["path"] for m in result["models"]]
     assert str(rock) in paths and str(bike) in paths and str(sub) in paths
+
+
+def _unit(x: float, y: float) -> np.ndarray:
+    v = np.array([x, y], dtype=np.float32)
+    return v / np.linalg.norm(v)
+
+
+def test_find_near_duplicates_before_any_build_says_so(world):
+    cfg, *_ = world
+    result = V.find_near_duplicates(cfg)
+    assert result["ok"] is True and result["total"] == 0
+    assert "gleek_visual_index_build" in result["message"]
+
+
+def test_find_near_duplicates_needs_no_optional_packages(world):
+    cfg, root, rock, bike, libp = world
+    assert not vi.available()                       # true in the test environment: torch/open-clip-torch are not installed
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    idx.set("rock", _unit(1.0, 0.0), str(rock))
+    idx.set("bike", _unit(0.999, 0.0447), str(bike))
+    idx.save()
+    result = V.find_near_duplicates(cfg)             # no monkeypatching of vi.available/Embedder needed
+    assert result["ok"] is True and result["total"] == 1
+
+
+def test_find_near_duplicates_finds_and_ranks_pairs(world):
+    cfg, root, rock, bike, libp = world
+    vase = put(root / "scan_0049.glb", b"v" * 1000)
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    idx.set("rock", _unit(1.0, 0.0), str(rock))
+    idx.set("bike", _unit(0.999, 0.0447), str(bike))  # near-identical to rock
+    idx.set("vase", _unit(0.0, 1.0), str(vase))       # orthogonal: not a near-duplicate of anything
+    idx.save()
+    result = V.find_near_duplicates(cfg, min_score=0.97)
+    assert result["total"] == 1 and not result["truncated"]
+    pair = result["pairs"][0]
+    assert {pair["a"], pair["b"]} == {str(rock), str(bike)}
+    assert pair["score"] == pytest.approx(0.999, abs=1e-3)
+    assert result["scanned"] == 3 and result["index_size"] == 3
+
+
+def test_find_near_duplicates_respects_min_score(world):
+    cfg, root, rock, bike, libp = world
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    idx.set("rock", _unit(1.0, 0.0), str(rock))
+    idx.set("bike", _unit(0.999, 0.0447), str(bike))
+    idx.save()
+    assert V.find_near_duplicates(cfg, min_score=0.9999)["total"] == 0
+
+
+def test_find_near_duplicates_is_scoped_to_the_allowed_folder(world, tmp_path):
+    cfg, root, rock, bike, libp = world
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    idx.set("inside", _unit(1.0, 0.0), str(rock))
+    outside = put(tmp_path / "elsewhere" / "other.glb")
+    idx.set("outside", _unit(0.999, 0.0447), str(outside))    # near-identical to "inside", but outside cfg.roots
+    idx.save()
+    result = V.find_near_duplicates(cfg)
+    assert result["total"] == 0 and result["scanned"] == 1    # the outside entry is never considered
+
+
+def test_find_near_duplicates_ignores_entries_whose_file_is_gone(world):
+    cfg, root, rock, bike, libp = world
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    idx.set("rock", _unit(1.0, 0.0), str(rock))
+    idx.set("gone", _unit(0.999, 0.0447), str(root / "missing.glb"))
+    idx.save()
+    result = V.find_near_duplicates(cfg)
+    assert result["total"] == 0 and result["scanned"] == 1
+
+
+def test_find_near_duplicates_validates_min_score_and_limit(world):
+    cfg, *_ = world
+    idx = vi.VisualIndex(vi.visual_index_path(str(cfg.library)))
+    idx.set("rock", _unit(1.0, 0.0), "/models/rock.glb")
+    idx.set("bike", _unit(0.999, 0.0447), "/models/bike.glb")
+    idx.save()
+    with pytest.raises(ToolError, match="min_score"):
+        V.find_near_duplicates(cfg, min_score=1.5)
+    with pytest.raises(ToolError, match="min_score"):
+        V.find_near_duplicates(cfg, min_score="high")
+    with pytest.raises(ToolError, match="limit"):
+        V.find_near_duplicates(cfg, limit=0)
+    with pytest.raises(ToolError, match="limit"):
+        V.find_near_duplicates(cfg, limit=101)
+
+
+def test_find_near_duplicates_truncates_to_limit(world):
+    cfg, root, rock, bike, libp = world
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    paths = [put(root / f"scan_{i:04d}.glb", bytes([i] * 100)) for i in range(4)]
+    for i, p in enumerate(paths):
+        idx.set(str(i), _unit(1.0, 0.0), str(p))       # all identical: 6 possible pairs
+    idx.save()
+    result = V.find_near_duplicates(cfg, limit=2)
+    assert result["total"] == 6 and len(result["pairs"]) == 2 and result["truncated"] is True
+
+
+def test_find_near_duplicates_scan_cap_is_enforced(world, monkeypatch):
+    cfg, root, rock, bike, libp = world
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    idx.set("rock", _unit(1.0, 0.0), str(rock))
+    idx.set("bike", _unit(0.999, 0.0447), str(bike))
+    idx.save()
+    monkeypatch.setattr(V, "MAX_DUP_SCAN", 1)
+    with pytest.raises(ToolError, match="2 indexed models"):
+        V.find_near_duplicates(cfg)

@@ -10,6 +10,12 @@
   file already has the new tag too, the old one is simply dropped there rather than duplicated. Previews by default
   (`dry_run`); a real change gets the same backup-and-audit-log treatment as `gleek_set_metadata` and never touches
   a model file.
+- **`gleek_find_near_duplicates` (MCP, read-only, no flag needed).** Finds pairs of models whose thumbnails embed
+  close together in the existing visual-search index -- a visually-similar-duplicate finder for re-exports and
+  texture-swap copies that `gleek_check_folder`'s exact-content check cannot see. It only compares vectors already
+  in the index (built by `gleek_visual_index_build`), so it needs none of the optional ML packages to run, just an
+  index already built. A high score is a hint to go look, never a verdict: nothing is ever merged, deleted or
+  changed. Added `VisualIndex.near_duplicate_pairs()` to `visual_index.py` as the pure, reusable computation.
 
 ## Fixed
 

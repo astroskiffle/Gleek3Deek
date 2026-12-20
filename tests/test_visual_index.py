@@ -164,6 +164,64 @@ def test_search_min_score_drops_weak_matches(tmp_path):
     assert [h[0] for h in hits] == ["rock"]                 # only the identical vector clears a 0.99 bar
 
 
+def _unit(x: float, y: float) -> np.ndarray:
+    v = np.array([x, y], dtype=np.float32)
+    return v / np.linalg.norm(v)
+
+
+def test_near_duplicate_pairs_finds_only_close_vectors(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _unit(1.0, 0.0), "/models/a.glb")
+    idx.set("b", _unit(0.999, 0.0447), "/models/b.glb")       # cosine similarity with a: ~0.999
+    idx.set("c", _unit(0.0, 1.0), "/models/c.glb")            # orthogonal to both: cosine 0.0
+    pairs = idx.near_duplicate_pairs(min_score=0.97)
+    assert len(pairs) == 1
+    score, p, q = pairs[0]
+    assert {p, q} == {"a", "b"}
+    assert score == pytest.approx(0.999, abs=1e-3)
+
+
+def test_near_duplicate_pairs_respects_min_score(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _unit(1.0, 0.0), "/models/a.glb")
+    idx.set("b", _unit(0.999, 0.0447), "/models/b.glb")
+    assert idx.near_duplicate_pairs(min_score=0.9999) == []
+
+
+def test_near_duplicate_pairs_can_be_restricted_to_some_ids(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _unit(1.0, 0.0), "/models/a.glb")
+    idx.set("b", _unit(0.999, 0.0447), "/models/b.glb")
+    assert idx.near_duplicate_pairs(ids=["a"], min_score=0.9) == []       # fewer than two entries in scope
+    assert idx.near_duplicate_pairs(ids=["a", "nonexistent"], min_score=0.9) == []
+
+
+def test_near_duplicate_pairs_on_fewer_than_two_entries_is_empty(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    assert idx.near_duplicate_pairs() == []
+    idx.set("a", _unit(1.0, 0.0), "/models/a.glb")
+    assert idx.near_duplicate_pairs(min_score=-1.0) == []
+
+
+def test_near_duplicate_pairs_ranks_best_first(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _unit(1.0, 0.0), "/models/a.glb")
+    idx.set("b", _unit(0.999, 0.0447), "/models/b.glb")       # ~0.999 with a
+    idx.set("c", _unit(0.98, 0.1989), "/models/c.glb")        # ~0.98 with a
+    pairs = idx.near_duplicate_pairs(min_score=0.9)
+    assert [round(s, 2) for s, _, _ in pairs] == sorted((round(s, 2) for s, _, _ in pairs), reverse=True)
+    assert pairs[0][0] > pairs[-1][0]
+
+
+def test_near_duplicate_pairs_max_pairs_is_a_safety_valve(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    for i in range(6):                                        # 15 possible pairs, all identical (score 1.0)
+        idx.set(str(i), _unit(1.0, 0.0), f"/models/{i}.glb")
+    pairs = idx.near_duplicate_pairs(min_score=0.9, max_pairs=3)
+    assert len(pairs) == 3
+    assert all(s == pytest.approx(1.0) for s, _, _ in pairs)
+
+
 def test_drop_missing_removes_only_the_stale_entries(tmp_path):
     idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
     idx.set("a", _vec("a"), "/models/a.glb")

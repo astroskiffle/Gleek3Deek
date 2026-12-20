@@ -194,6 +194,35 @@ class VisualIndex:
             del self.entries[k]
         return len(gone)
 
+    def near_duplicate_pairs(self, ids=None, min_score: float = 0.97, max_pairs: int = 2000) -> list:
+        """Every pair of entries (optionally restricted to `ids`, else the whole index) whose vectors are at least
+        `min_score` similar by cosine similarity, best (most similar) first, as (score, content_id_a, content_id_b).
+        A thumbnail-similarity hint for near-duplicate variants (re-exports, texture swaps) that a byte-for-byte
+        content check misses -- never a verdict, and nothing here changes the index or any file.
+
+        O(n^2) in the number of entries considered, so very large scopes should stay off a single call (callers are
+        expected to cap how many entries they pass in). `max_pairs` is a safety valve, not a normal limit: once that
+        many qualifying pairs are found the scan stops looking at more, so with a very low `min_score` on a large
+        index the result can be an arbitrary subset rather than the true best matches -- narrow `min_score` or `ids`
+        instead of relying on it."""
+        keys = [k for k in (ids if ids is not None else self.entries) if k in self.entries]
+        if len(keys) < 2:
+            return []
+        mat = np.asarray([self.entries[k]["vector"] for k in keys], dtype=np.float32)
+        sims = mat @ mat.T
+        n = len(keys)
+        pairs = []
+        for i in range(n):
+            for j in range(i + 1, n):
+                s = float(sims[i, j])
+                if s >= min_score:
+                    pairs.append((s, keys[i], keys[j]))
+                    if len(pairs) >= max(0, int(max_pairs)):
+                        pairs.sort(key=lambda t: -t[0])
+                        return pairs
+        pairs.sort(key=lambda t: -t[0])
+        return pairs
+
     def search(self, query_vector: np.ndarray, top: int = 20, min_score: float | None = None) -> list:
         """The `top` entries closest to `query_vector` by cosine similarity, as (content_id, score, path), best
         first."""

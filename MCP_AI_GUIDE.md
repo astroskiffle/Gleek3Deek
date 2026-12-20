@@ -47,6 +47,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_search_notes` | Searches the review notes on every model. |
 | `gleek_list_notes` | The notes on one model. |
 | `gleek_visual_search` | Finds models by what their thumbnail looks like ("mossy rock", "red toy bicycle"), not by name or tag. Needs an index already built (`gleek_visual_index_build`) and the optional `torch` / `open-clip-torch` packages. Returns an empty result with a message if neither is ready yet. |
+| `gleek_find_near_duplicates` | Pairs of models whose thumbnails look almost identical, even when the files themselves differ (re-exports, texture swaps) -- `gleek_check_folder` only finds exact-content duplicates. Uses the same index as `gleek_visual_search`; only compares vectors already in it, so it needs none of the optional packages to run, just an index already built. A high score is a hint, never a verdict: nothing is ever merged, deleted or changed. |
 
 ### Change things (off unless allowed)
 | Tool | Needs | What it does |
