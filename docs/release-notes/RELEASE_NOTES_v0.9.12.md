@@ -1,6 +1,9 @@
 # Gleek3Deek v0.9.12
 
-(In progress. Entries are added here as each change is made.)
+Five new MCP tools (`gleek_merge_tags`, `gleek_export`, `gleek_copy_models`, `gleek_suggest_tags`,
+`gleek_rename_model`), an "Untagged" smart filter and hover-to-preview/Space quick-look in the gallery, tag-menu
+sorting and column layout, a new "Clean up library..." command, and fixes for a thumbnail-cleanup leak in the
+visual search index and for exported GLB/OBJ files losing glass and double-sided materials.
 
 ## Added
 
