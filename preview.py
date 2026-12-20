@@ -22,15 +22,22 @@ DIM = "#8a929c"
 MAX_LIST = 8
 
 
+TAG_GAP = "&nbsp;&nbsp;"  # between chips: two non-breaking spaces, not a plain space (see _tag_chip)
+
+
 def _tag_chip(text: str) -> str:
     """One tag as a small shaded chip -- thinner than the delegate-painted pills used in the gallery and the
     tag-editing dialog, since here it sits inline in a single-line info-panel row rather than its own widget.
     Qt's rich-text engine (QTextBrowser) only reliably honours "background-color" and "color" on an inline
     span -- border, border-radius, padding and margin are silently dropped, which is why an earlier version of
     this (styled with all of those) rendered as plain unshaded, ungapped text. So the shading comes from
-    background-color alone, the "padding" is literal &nbsp; characters rather than CSS padding, and chips are
-    kept apart (so two backgrounds never visually run together) by a plain, unshaded space between them rather
-    than a margin."""
+    background-color alone, and the "padding" is literal &nbsp; characters rather than CSS padding.
+
+    Chips are joined with TAG_GAP, not a plain space: a plain breaking space between two differently-shaded
+    inline runs rendered as a visibly uneven gap (confirmed from a screenshot -- the space's width seems to
+    vary with the glyphs either side of it, a Qt rich-text layout quirk rather than anything in this HTML), while
+    a non-breaking space is excluded from that inter-glyph adjustment and renders at a single fixed width
+    throughout."""
     return f"<span style='background-color:{theme.BORDER_HI}; color:{theme.TEXT_2}'>&nbsp;{html.escape(text)}&nbsp;</span>"
 
 
@@ -91,7 +98,7 @@ def info_html(path: str, meta: dict | None, report: dict | None, picture_lines: 
     cname = next(((lab, hexc) for key, lab, hexc in COLORS if key == colour), None)
     lib.append(("Colour", f"<span style='color:{cname[1]}'>●</span> {e(cname[0])}" if cname
                 else f"<span style='color:{DIM}'>none</span>"))
-    lib.append(("Tags", " ".join(_tag_chip(t) for t in tags) if tags else f"<span style='color:{DIM}'>none</span>"))
+    lib.append(("Tags", TAG_GAP.join(_tag_chip(t) for t in tags) if tags else f"<span style='color:{DIM}'>none</span>"))
     section("Library", lib)
 
     rep = report or {}

@@ -22,7 +22,8 @@
     line, matching the style used everywhere else. This one is plain HTML (the preview pane's info panel is rich
     text, not a widget tree) rather than the shared `tag_pills.py` drawing code, so it's a flatter, single-line
     chip without the rounded corners used elsewhere -- Qt's rich-text engine doesn't support border-radius (or
-    border, padding or margin) on inline text, only a background colour, so that's what carries the shape here.
+    border, padding or margin) on inline text, only a background colour, so that's what carries the shape here,
+    and chips are kept a fixed distance apart with non-breaking spaces rather than CSS margin.
   - Pill colours come from the app's existing dark-theme palette (`theme.py`) -- neutral/muted, not per-tag
     colours -- so they never compete visually with the separate colour-label dots/stripe, which keep their own
     distinct spectrum (red/orange/yellow/green/blue/purple/gray).

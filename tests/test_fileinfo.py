@@ -101,16 +101,20 @@ def test_info_html_tags_chip_uses_theme_colours(tmp_path):
 
 
 def test_info_html_tag_chips_are_kept_apart_so_they_cannot_visually_merge(tmp_path):
-    """Regression test for the first attempt at this: it relied on CSS margin-right between adjacent <span>
-    chips to separate them, but Qt's rich-text engine ignores margin on inline spans, so the tags rendered as
-    one squashed, unreadable run with no gap at all. The fix is a literal, unstyled space between chips (so two
-    shaded backgrounds never touch) rather than CSS spacing."""
+    """Regression test for two earlier attempts at this: the first relied on CSS margin-right between adjacent
+    <span> chips, which Qt's rich-text engine ignores on inline spans, so the tags rendered as one squashed,
+    unreadable run with no gap at all. The second used a single plain space as the separator, which (per a
+    screenshot) rendered with a visibly uneven width between different chip pairs -- a plain breaking space's
+    rendered width seems to vary with its neighbouring glyphs under Qt's rich-text layout. The fix is
+    preview.TAG_GAP: two non-breaking spaces, which are excluded from that adjustment and render at one fixed
+    width throughout."""
     p = tmp_path / "a.obj"
     p.write_bytes(b"x")
     import preview
     h = preview.info_html(str(p), {"tags": ["car", "scifi"]}, {"facts": [], "uses": [], "used_by": []})
-    assert "</span> <span" in h          # an unstyled space sits between two chip spans
-    assert "</span><span" not in h       # never directly adjacent
+    assert f"</span>{preview.TAG_GAP}<span" in h   # the fixed-width gap sits between two chip spans
+    assert "</span><span" not in h                 # never directly adjacent
+    assert "</span> <span" not in h                # and never a single plain space either
 
 
 @needs_qt
