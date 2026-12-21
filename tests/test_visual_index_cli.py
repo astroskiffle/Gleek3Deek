@@ -50,3 +50,32 @@ def test_a_folder_scoped_cli_build_does_not_drop_entries_from_other_folders(tmp_
     assert set(reloaded.entries) == set(idx.entries)
     out = capsys.readouterr().out
     assert "Removed" not in out                                    # nothing was actually stale
+
+
+def test_cli_build_refreshes_the_path_of_a_renamed_model(tmp_path, monkeypatch, capsys):
+    # Regression: a renamed/moved model keeps its content_id, so it was always "already indexed" and excluded from
+    # `pending` -- meaning nothing ever refreshed its stored path, even on repeated rebuilds, which then made
+    # --search silently drop it (it skips any hit whose stored path is no longer a file).
+    import library as lib_mod
+    root = tmp_path / "models"
+    old = _model(root / "widget_old_name.glb", b"w" * 1000)
+    libp = tmp_path / "gleek3deek-library.json"
+    libp.write_text(json.dumps({"gleek3deek_library": 1, "files": {}, "smart_folders": {}, "favourite_folders": []}),
+                     encoding="utf-8")
+
+    idx = vi.VisualIndex(vi.visual_index_path(str(libp)))
+    cid = lib_mod.fingerprint(str(old))
+    idx.set(cid, _vec("widget"), str(old))
+    idx.save()
+
+    new = root / "widget_new_name.glb"
+    os.rename(old, new)                                             # same content, new path -- same content_id
+
+    monkeypatch.setattr(cli.vi, "available", lambda: True)
+    code = cli.run([str(root), "--library", str(libp)])
+    assert code == 0
+
+    reloaded = vi.VisualIndex.load(vi.visual_index_path(str(libp)))
+    assert reloaded.entries[cid]["path"] == str(new)
+    out = capsys.readouterr().out
+    assert "Updated the stored path of 1 renamed or moved model" in out

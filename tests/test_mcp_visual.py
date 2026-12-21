@@ -152,6 +152,60 @@ def test_a_folder_scoped_build_does_not_drop_entries_from_other_folders(world, m
     assert str(rock) in paths and str(bike) in paths and str(sub) in paths
 
 
+def test_build_refreshes_the_stored_path_of_a_renamed_model(world, monkeypatch):
+    """Regression: a renamed/moved model keeps its content_id (same content), so it was always treated as
+    "already indexed" and excluded from the pending list -- meaning nothing ever refreshed its stored path, even
+    on repeated rebuilds, and a stale path makes visual_search silently drop it (it skips any hit whose stored
+    path is no longer a file)."""
+    cfg, root, rock, bike, libp = world
+    monkeypatch.setattr(vi, "available", lambda: True)
+    monkeypatch.setattr(vi, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(V, "_render_thumb", lambda cfg, model, out_dir: str(model))
+
+    V.visual_index_build(cfg, limit=10)                             # indexes rock and bike at their original paths
+    cid = lib_mod.fingerprint(str(rock))
+
+    renamed = root / "renamed_rock.glb"
+    os.rename(rock, renamed)
+
+    # before a rebuild, searching still returns the stale path, and it's filtered out as "not a file"
+    stale = V.visual_search(cfg, os.path.splitext(os.path.basename(str(rock)))[0])
+    assert str(rock) not in [m["path"] for m in stale["models"]]
+    assert str(renamed) not in [m["path"] for m in stale["models"]]
+
+    again = V.visual_index_build(cfg, limit=10)
+    assert again["embedded"] == 0                                   # same content_id -- never re-embedded
+    assert again["refreshed_paths"] == 1
+
+    idx = vi.VisualIndex.load(vi.visual_index_path(str(libp)))
+    assert idx.entries[cid]["path"] == str(renamed)
+
+    found = V.visual_search(cfg, os.path.splitext(os.path.basename(str(rock)))[0])
+    assert str(renamed) in [m["path"] for m in found["models"]]
+
+
+def test_build_refreshes_paths_even_when_nothing_new_is_pending(world, monkeypatch):
+    """The "every model already has an up to date entry" early-return branch has to refresh renamed/moved paths
+    too, not just the main build path -- a library where nothing is newly pending is exactly the common case for a
+    person who just renamed a file and nothing else."""
+    cfg, root, rock, bike, libp = world
+    monkeypatch.setattr(vi, "available", lambda: True)
+    monkeypatch.setattr(vi, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(V, "_render_thumb", lambda cfg, model, out_dir: str(model))
+
+    V.visual_index_build(cfg, limit=10)
+    cid = lib_mod.fingerprint(str(bike))
+    renamed = root / "renamed_bike.glb"
+    os.rename(bike, renamed)
+
+    stats = V.visual_index_build(cfg, limit=10)
+    assert stats["message"] == "every model already has an up to date entry"
+    assert stats["refreshed_paths"] == 1
+
+    idx = vi.VisualIndex.load(vi.visual_index_path(str(libp)))
+    assert idx.entries[cid]["path"] == str(renamed)
+
+
 def _unit(x: float, y: float) -> np.ndarray:
     v = np.array([x, y], dtype=np.float32)
     return v / np.linalg.norm(v)

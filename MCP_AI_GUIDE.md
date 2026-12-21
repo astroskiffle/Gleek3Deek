@@ -64,7 +64,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_copy_models` | `--allow-copy` | Copies models, with the companion files they need, into another allowed folder, for assembling a delivery set. Never overwrites, and never moves or deletes the originals. |
 | `gleek_rename_model` | `--allow-rename` | Renames a model file in place (same folder, same extension). Its tags, colour, rating and review notes follow it; a texture or `.mtl` it uses keeps its own name untouched. |
 | `gleek_tidy_renders` | `--allow-tidy-out` | Removes empty folders from the output folder. |
-| `gleek_visual_index_build` | `--allow-visual-index` | Renders a thumbnail for every not-yet-indexed model and embeds it with a local image model, so `gleek_visual_search` can find it later. Thumbnails are removed again; only the embedding vectors are kept, in a sidecar file next to the library. Call again on a big library to keep going. |
+| `gleek_visual_index_build` | `--allow-visual-index` | Renders a thumbnail for every not-yet-indexed model and embeds it with a local image model, so `gleek_visual_search` can find it later. Thumbnails are removed again; only the embedding vectors are kept, in a sidecar file next to the library. Also refreshes the stored path of any already-indexed model that was renamed or moved since, so it doesn't silently drop out of search results. Call again on a big library to keep going. |
 
 Before a real library change the server copies the library into `library-backups` in the output folder and logs the old and new values.
 

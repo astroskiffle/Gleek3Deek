@@ -90,8 +90,14 @@ def run(argv: list) -> int:
     if not args.folders:
         ap.error("give at least one folder to index, or --search \"query\" to search the existing index")
     models, incomplete = _scan_models(args.folders)
+    # Refresh already-indexed entries whose model was renamed or moved since it was last seen (same content_id, so
+    # this never touches a not-yet-indexed model) before deciding what's still pending, so it happens even on a
+    # "nothing to do" run below.
+    refreshed = index.refresh_paths(models)
     pending = [(p, cid) for p, cid in models if cid not in index.entries]
     print(f"{len(models)} model(s) found, {len(pending)} not yet indexed." + (" (scan stopped early)" if incomplete else ""))
+    if refreshed:
+        print(f"Updated the stored path of {refreshed} renamed or moved model(s).")
     if not pending:
         # drop_missing_in_scope, not drop_missing: `models` only covers the folders just scanned, so a plain
         # drop_missing(models) would treat every entry from any other folder ever indexed as "missing" and delete
@@ -99,8 +105,9 @@ def run(argv: list) -> int:
         roots = [os.path.realpath(f) for f in args.folders]
         dropped = 0 if incomplete else index.drop_missing_in_scope((cid for _p, cid in models), roots)
         if dropped:
-            index.save()
             print(f"Removed {dropped} stale entr{'y' if dropped == 1 else 'ies'} for files no longer found.")
+        if dropped or refreshed:
+            index.save()
         print("Nothing to do.")
         return 0
     pending = pending[:max(1, args.limit)]

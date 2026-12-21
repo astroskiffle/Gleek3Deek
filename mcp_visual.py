@@ -54,7 +54,9 @@ def _render_thumb(cfg: Config, model: Path, out_dir: Path) -> str | None:
 
 def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "allowed", limit: int = 100) -> dict:
     """Render and embed up to `limit` not-yet-indexed models (oldest-added first) from `folder` (or every allowed folder),
-    and save the index. Call again to keep going on a bigger library; already-indexed models are never redone."""
+    and save the index. Call again to keep going on a bigger library; already-indexed models are never redone, but a
+    renamed or moved one has its stored path refreshed (same content_id) so it doesn't silently drop out of
+    gleek_visual_search results."""
     if not cfg.allow_visual_index:
         raise ToolError("visual indexing is switched off: the person has to start the server with --allow-visual-index first")
     if cfg.out is None:
@@ -67,16 +69,21 @@ def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "all
     files, incomplete = assets.scan(roots, True, assets._is_model, time.time() + assets.TIME_BUDGET)
     all_models = [(path, lib_mod.fingerprint(path)) for path, _size, _mtime in files]
     lib = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
+    # Refresh already-indexed entries whose model was renamed or moved since it was last seen, before deciding what's
+    # still pending -- same content_id, so this never touches a not-yet-indexed model, and it has to happen even when
+    # nothing new needs embedding (the early-return branch below).
+    refreshed = lib.refresh_paths(all_models)
     pending = [(p, cid) for p, cid in all_models if cid not in lib.entries][:limit]
     if not pending:
         # Only prune entries that are truly gone from disk. `all_models` above is scoped to `folder`/`scope`, so a
         # plain drop_missing(all_models) would make every entry from outside that scope look "missing" and delete
         # it; drop_missing_in_scope only ever considers entries whose own path actually falls under `roots`.
         dropped = 0 if incomplete else lib.drop_missing_in_scope((cid for _p, cid in all_models), roots)
-        if dropped:
+        if dropped or refreshed:
             lib.save()
         return {"ok": True, "candidates": len(all_models), "pending_before": 0, "embedded": 0, "failed": 0,
                 "stopped_early": False, "total_in_index": len(lib), "dropped_stale": dropped,
+                "refreshed_paths": refreshed,
                 "message": "every model already has an up to date entry"}
     embedder = vi.Embedder()
     out_dir = core.new_out_dir(cfg, "visual_index_thumbs")
@@ -88,6 +95,7 @@ def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "all
     lib.save()
     stats["ok"] = True
     stats["candidates"] = len(all_models)
+    stats["refreshed_paths"] = refreshed
     if incomplete:
         stats["incomplete"] = f"the folder scan stopped early: narrow 'folder' to cover the rest"
     stats["note"] = ("thumbnails were rendered into the output folder and then removed; only their embedding vectors "

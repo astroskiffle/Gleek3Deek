@@ -167,6 +167,23 @@ class VisualIndex:
         self.entries[str(content_id)] = {"vector": [round(float(x), 6) for x in np.asarray(vector).tolist()],
                                           "path": path, "built": time.strftime("%Y-%m-%dT%H:%M:%S")}
 
+    def refresh_paths(self, models) -> int:
+        """Update the stored path of entries already in the index whose model was renamed or moved since it was last
+        seen (same content, so the same content_id, just a different path). `models` is the same (path, content_id)
+        pairs build_or_update takes; only ids already present are touched -- a not-yet-indexed model is left for
+        build_or_update to embed, never added here. Without this, an already-indexed model's stored path goes stale
+        the moment it's renamed or moved, which silently drops it out of search results (visual_search skips any hit
+        whose stored path is no longer a file) even though its embedding is still perfectly valid; being "already
+        indexed" by content_id is also exactly why a plain rebuild alone was never enough to fix it, since nothing
+        before this treated an existing entry's path as something that could go stale. Returns how many were updated."""
+        updated = 0
+        for path, content_id in models:
+            entry = self.entries.get(str(content_id))
+            if entry is not None and entry.get("path") != path:
+                entry["path"] = path
+                updated += 1
+        return updated
+
     def drop_missing(self, keep_ids) -> int:
         """Remove entries whose id is no longer in `keep_ids` (a model deleted or changed since it was indexed).
         Returns how many were removed. `keep_ids` must cover the WHOLE index's scope (every root it was ever built

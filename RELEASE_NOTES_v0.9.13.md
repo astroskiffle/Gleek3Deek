@@ -34,6 +34,15 @@
   size, 5 stars didn't fit the column's usual width and got elided to "★★★…", hiding exactly the rating a
   top-rated file most needs to show. Stars in that column are now drawn a size smaller -- small enough that all
   5 always fit, however narrow the column has been resized.
+- **The visual search index now keeps up with a renamed or moved model.** Its entry survived by content (never
+  lost), but nothing ever refreshed its *stored path* -- not even running `gleek_visual_index_build` again --
+  because a rename keeps the same content fingerprint, so the model looked "already indexed" and was skipped
+  rather than updated. A stale path then made `gleek_visual_search` silently filter the model out of every
+  result, as if it no longer existed. Building the index now also refreshes the stored path of any already-indexed
+  model it finds at a new location, in both `gleek_visual_index_build` (MCP) and `main.py visual-index` (CLI).
+  Deleting a model from within the app still leaves its entry alone until a later build prunes it, same as
+  before -- that part was always working as intended, since the search tools already skip a hit whose file is
+  gone rather than returning a broken result.
 
 ## Removed
 

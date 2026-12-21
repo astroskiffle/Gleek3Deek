@@ -246,6 +246,42 @@ def test_drop_missing_in_scope_leaves_entries_outside_the_scanned_roots_alone(tm
     assert set(idx.entries) == {"stays_a", "outside_c"}
 
 
+def test_refresh_paths_updates_an_already_indexed_entry_moved_to_a_new_path(tmp_path):
+    # Regression: renaming or moving a model keeps its content_id (same content), so it was always treated as
+    # "already indexed" and silently skipped by build_or_update/the pending calculation -- meaning its stored path
+    # never got refreshed by anything, even repeated rebuilds, and a stale path makes visual_search filter the hit
+    # out entirely (it skips anything whose stored path is no longer a file).
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _vec("a"), "/models/old_name.glb")
+    updated = idx.refresh_paths([("/models/new_name.glb", "a")])
+    assert updated == 1
+    assert idx.entries["a"]["path"] == "/models/new_name.glb"
+
+
+def test_refresh_paths_leaves_an_unchanged_path_alone(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _vec("a"), "/models/a.glb")
+    updated = idx.refresh_paths([("/models/a.glb", "a")])
+    assert updated == 0
+    assert idx.entries["a"]["path"] == "/models/a.glb"
+
+
+def test_refresh_paths_never_adds_a_not_yet_indexed_model(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    updated = idx.refresh_paths([("/models/new.glb", "never_seen")])
+    assert updated == 0
+    assert "never_seen" not in idx.entries
+
+
+def test_refresh_paths_only_touches_ids_it_was_given(tmp_path):
+    idx = vi.VisualIndex(str(tmp_path / "x.visual-index.json"))
+    idx.set("a", _vec("a"), "/models/old_a.glb")
+    idx.set("b", _vec("b"), "/models/b.glb")                     # not passed in -- must be left alone
+    idx.refresh_paths([("/models/new_a.glb", "a")])
+    assert idx.entries["a"]["path"] == "/models/new_a.glb"
+    assert idx.entries["b"]["path"] == "/models/b.glb"
+
+
 def test_embedder_sets_hf_xet_log_dest_off_by_default(monkeypatch):
     # A fd-level redirect of the "unauthenticated requests" notice was tried and reverted: it actively broke real
     # search results on Windows (lost output, exit code 1, on a plain non-redirected run) for a cosmetic warning

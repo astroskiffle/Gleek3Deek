@@ -832,8 +832,12 @@ assistant can build the index and search it the same way.
   use), so it matches on overall shape and colour, not on fine detail, part names or materials.
 - **The index is yours to delete.** It is a plain JSON sidecar file next to the library; deleting it just means the next
   build starts from nothing. Renaming or moving a model does not lose its entry (the index follows the same content
-  fingerprint the library's tags and ratings do); changing the model's content does, since a later build treats it as a
-  new, unindexed file.
+  fingerprint the library's tags and ratings do), and a later build updates the entry's stored path to match, so it
+  keeps turning up in search under its new name or location; changing the model's content does lose it, since a later
+  build treats it as a new, unindexed file.
+- **Deleting a model from within Gleek3Deek** does not touch the index: its entry is simply left as is until a later
+  build prunes it (the search tools already skip a stale entry whose file is gone, so it never shows up as a broken
+  result in the meantime).
 - **Not included yet:** reverse image search (search by a reference picture instead of words), a search box inside the
   app itself, and treating a loose set of PBR texture maps (no model) as one searchable asset.
 
