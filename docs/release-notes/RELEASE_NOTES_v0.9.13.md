@@ -1,6 +1,10 @@
 # Gleek3Deek v0.9.13
 
-(In progress. Entries are added here as each change is made.)
+Tags now show as pill badges everywhere (Edit Tags, tag menus, the Details view, the preview pane), a Keyboard
+Shortcuts dialog (`?`), an opt-in "watch open file for changes" auto-reload for iterating alongside Blender or
+Substance, and experimental preview of rigged (skinned) embedded glTF/GLB animation clips that previously couldn't
+play at all. Also fixes the Details view's Rating column clipping 5-star ratings, the visual search index not
+following a renamed/moved model, and removes the v0.9.12 hover-preview behaviour.
 
 ## Added
 
