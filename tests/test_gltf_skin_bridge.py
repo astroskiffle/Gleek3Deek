@@ -72,6 +72,7 @@ class FakePolyData:
     def __init__(self, n_points=3, normals=None):
         self._points = FakePoints(n_points)
         self._point_data = FakePointData(normals)
+        self.deep_copies_from = []
 
     def GetNumberOfPoints(self):
         return self._points.GetNumberOfPoints()
@@ -84,6 +85,15 @@ class FakePolyData:
 
     def Modified(self):
         pass
+
+    def NewInstance(self):
+        return FakePolyData()
+
+    def DeepCopy(self, other):
+        self.deep_copies_from.append(other)
+        self._points = FakePoints(other.GetNumberOfPoints())
+        self._points.deep_copies_from.append(other.GetPoints())
+        self._point_data = other._point_data
 
 
 class FakeMultiBlock:
@@ -277,9 +287,9 @@ def test_build_bridge_matches_actors_and_records_their_rest_pose(monkeypatch):
     assert bridge is not None
     assert bridge["mapping"] == {0: 0}
     assert reader.file_name == "/x.glb" and reader.deform_on and reader.frame_rate == 60
-    rest_pts, stored_norm = bridge["rest"][0]
-    assert rest_pts.n == 4
-    assert stored_norm.tag == "rest"
+    rest_pd = bridge["rest"][0]
+    assert rest_pd.GetNumberOfPoints() == 4
+    assert rest_pd.GetPointData().GetNormals().tag == "rest"
 
 
 def test_build_bridge_returns_none_when_the_reader_cannot_be_constructed(monkeypatch):
@@ -305,8 +315,9 @@ def test_build_bridge_returns_none_for_empty_reader_output(monkeypatch):
 # ----- pose_gltf_skin_bridge / restore_gltf_skin_bridge ----------------------------------------------------------
 def _bridge_for(actor, deformed_pd):
     reader = FakeReader(FakeMultiBlock([deformed_pd], names=["Mesh"]))
+    rest_pd = FakePolyData(actor.GetMapper().GetInput().GetNumberOfPoints())
     return {"reader": reader, "mapping": {0: 0}, "actors": [actor],
-            "rest": {0: (FakePoints(actor.GetMapper().GetInput().GetNumberOfPoints()), None)}, "enabled": set()}
+            "rest": {0: rest_pd}, "enabled": set()}
 
 
 def test_pose_deforms_the_matched_actor_and_enables_the_clip():
@@ -357,8 +368,9 @@ def test_restore_puts_the_rest_pose_back_and_disables_animations():
     formats.restore_gltf_skin_bridge(bridge)
     assert bridge["reader"].enabled == set()
     assert bridge["enabled"] == set()
-    rest_pts, _rest_norm = bridge["rest"][0]
-    assert actor.GetMapper().GetInput().GetPoints().deep_copies_from[-1] is rest_pts
+    rest_pd = bridge["rest"][0]
+    assert actor.GetMapper().GetInput().deep_copies_from[-1] is rest_pd
+    assert actor.GetMapper().GetInput().GetNumberOfPoints() == rest_pd.GetNumberOfPoints()
 
 
 def test_restore_of_an_empty_bridge_is_a_safe_no_op():
@@ -468,6 +480,14 @@ class _NpPolyData:
 
     def Modified(self):
         pass
+
+    def NewInstance(self):
+        return _NpPolyData(self._points.arr)
+
+    def DeepCopy(self, other):
+        self._points = _NpPoints(np.array(other.GetPoints().arr, copy=True))
+        other_norm = other.GetPointData().GetNormals()
+        self._normals = None if other_norm is None else _NpNormals(np.array(other_norm.arr, copy=True))
 
 
 def _identity_numpy_support(monkeypatch):

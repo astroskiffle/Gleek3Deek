@@ -3280,15 +3280,16 @@ def _build_gltf_skin_bridge(path: str, actors: list):
         if pd is None:
             continue
         pts = pd.GetPoints()
-        norm = pd.GetPointData().GetNormals()
-        rest_pts = vtkPoints()
-        if pts is not None:
-            rest_pts.DeepCopy(pts)
-        rest_norm = None
-        if norm is not None:
-            rest_norm = norm.NewInstance()
-            rest_norm.DeepCopy(norm)
-        rest[ai] = (rest_pts, rest_norm)
+        # The whole rest-pose dataset is captured here, not just points/normals -- posing only ever touches
+        # points and normals (see pose_gltf_skin_bridge), but restoring the *entire* polydata (TCoords, any vertex
+        # colours, field data, everything) guarantees the part is bit-for-bit back to how it was, rather than
+        # relying on an assumption about exactly which arrays posing could have disturbed.
+        try:
+            rest_pd = pd.NewInstance()
+            rest_pd.DeepCopy(pd)
+        except Exception:
+            continue                            # can't safely capture this part's rest pose: leave it out, don't guess
+        rest[ai] = rest_pd
         try:
             if pts is not None:
                 actor_np = numpy_support.vtk_to_numpy(pts.GetData())
@@ -3364,18 +3365,11 @@ def restore_gltf_skin_bridge(bridge: dict) -> None:
     """Put every bridged actor back to its rest pose (called when the preview stops or the model changes)."""
     if not bridge:
         return
-    for ai, (rest_pts, rest_norm) in bridge.get("rest", {}).items():
+    for ai, rest_pd in bridge.get("rest", {}).items():
         dst = _mapper_data(bridge["actors"][ai].GetMapper())
-        if dst is None:
+        if dst is None or rest_pd is None:
             continue
-        dst_pts = dst.GetPoints()
-        if dst_pts is not None:
-            dst_pts.DeepCopy(rest_pts)
-            dst_pts.Modified()
-        dst_norm = dst.GetPointData().GetNormals()
-        if rest_norm is not None and dst_norm is not None:
-            dst_norm.DeepCopy(rest_norm)
-            dst_norm.Modified()
+        dst.DeepCopy(rest_pd)                   # the whole dataset, not just points/normals -- see _build_gltf_skin_bridge
         dst.Modified()
     try:
         for i in bridge.get("enabled", ()):
