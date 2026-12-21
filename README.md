@@ -109,9 +109,9 @@ You have a folder full of models from a dozen sources and you want to *see* them
 glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD, 3MF, STEP, IGES, BREP, VRML 2.0, `.blend` (with Blender installed) and dozens more through Assimp. See [Supported formats](GUIDE.md#supported-formats).
 
 <p align="center">
-  <img src="https://github.com/astroskiffle/Gleek3Deek/blob/main/images/crab_anim.webp" alt="Measurements and cross-section" width="85%">
+  <img src="images/crab_anim.webp" alt="rigged animation" width="85%">
   <br>
-  <sub><i>Play back embedded rigged (skinned) glTF/GLB animations</i></sub>
+  <sub><i>Real-time playback of rigged (skinned) glTF and GLB animations</i></sub>
 </p>
 
 ---
