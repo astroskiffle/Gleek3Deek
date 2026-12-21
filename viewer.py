@@ -413,17 +413,22 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
     def show_error(self, msg: str):
         self.overlay.show_text("⚠  Could not open asset\n\n" + msg, error=True)
 
-    def show_model(self, actors: list, name: str, path: str = ""):
+    def show_model(self, actors: list, name: str, path: str = "", reload: bool = False):
+        """reload=True re-shows the same file's freshly re-read geometry in place (it changed on disk -- see
+        MainWindow's file-watcher) rather than opening it as if for the first time: the current camera, shading
+        mode, bookmarks and floor offset are kept exactly as they were, instead of being reset to this model's
+        defaults the way a fresh open resets them."""
         self.clear_scene()
         self._outline_auto = False
-        if self.sharp_on():                               # every model opens without the outline: building it can take
-            self.settings.setValue("sharp_on", "false")   # a long time on a dense model, so it is asked for each time
-            self.act_sharp.setChecked(False)              # (toggled keeps the Scene panel's tick box in step)
-            self.sync_sharp_ui()
+        if not reload and self.sharp_on():                 # every FRESH open starts without the outline: building it can
+            self.settings.setValue("sharp_on", "false")    # take a long time on a dense model, so it is asked for each
+            self.act_sharp.setChecked(False)                # time (toggled keeps the Scene panel's tick box in step).
+            self.sync_sharp_ui()                            # A reload keeps it on if it was already on for this model.
         self.path = path
-        self.floor_offset = 0.0                           # the Environment panel's floor height offset belongs to one model
-        if self._env_panel is not None:
-            self._env_panel.set_floor_offset(0.0)
+        if not reload:
+            self.floor_offset = 0.0                        # the Environment panel's floor height offset belongs to one model
+            if self._env_panel is not None:
+                self._env_panel.set_floor_offset(0.0)
         self.up_axis = ORIENT.get(path) if path else "Y"
         self.act_upz.blockSignals(True)
         self.act_upz.setChecked(self.up_axis == "Z")
@@ -446,9 +451,12 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         self._sync_transp_action(self.transparent)
         self._apply_transparency()
         self._apply_vertex_tint()
-        self.set_mode("surface")
-        self.set_view("front")
-        self._bookmarks = {}                       # saved views belong to the previous model
+        if reload:
+            self.set_mode(self.mode, force=True)    # reapply the mode already showing, to the freshly loaded actors
+        else:
+            self.set_mode("surface")
+            self.set_view("front")
+            self._bookmarks = {}                    # saved views belong to the previous model
         for a in actors:
             a._orig_um = self._user_matrix_list(a)  # so "Reset position" can undo moves
         self._apply_edges()

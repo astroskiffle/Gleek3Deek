@@ -33,6 +33,12 @@
   panels, Window, Gallery, Folder navigation). It's built from the same one list of key bindings the app actually
   uses, not a separately maintained page, so it can't quietly go out of date the way a written reference could.
 
+- **Watch the open file for changes** (**File → Watch open file for changes**, off by default). While it's on, the
+  model open in the viewer reloads in place the instant it changes on disk, for anyone iterating in Blender,
+  Substance or another tool alongside Gleek3Deek. Reloading keeps the current camera, shading mode, transparency,
+  edges, environment lighting and bookmarks exactly as they were — only the geometry refreshes, unlike opening the
+  file fresh, which resets all of that to the model's own defaults.
+
 ## Fixed
 
 - **The Details view's Rating column now always shows all 5 stars** for a 5-star file. At the row's normal font

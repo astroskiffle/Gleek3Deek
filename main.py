@@ -69,8 +69,8 @@ if len(sys.argv) > 3 and sys.argv[1] == "cad-worker":          # the CAD (OpenCA
 
 
 from PySide6.QtCore import (
-    QByteArray, QDir, QEasingCurve, QEvent, QFile, QMimeData, QObject, QSettings, QStandardPaths, Qt,
-    QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)
+    QByteArray, QDir, QEasingCurve, QEvent, QFile, QFileSystemWatcher, QMimeData, QObject, QSettings, QStandardPaths,
+    Qt, QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)
 from settings_isolation import app_settings
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtCore import QPointF, QRectF, QSize
@@ -480,6 +480,14 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self._viewer_bindings = bindings            # kept for the Keyboard Shortcuts dialog (see _shortcut_groups)
         self._viewer_shortcuts = [QShortcut(QKeySequence(k), self, activated=fn)
                                   for k, fn, _label in bindings]
+        # Watch the open file for external changes (off by default: a reload the user didn't ask for is exactly the
+        # kind of surprise the old hover-preview was removed for, so this one needs an explicit opt-in).
+        self._watch_on = setting_bool(self.settings, "watch_on", False)
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.fileChanged.connect(self._on_watched_file_changed)
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setSingleShot(True)
+        self._watch_timer.timeout.connect(self._reload_watched_file)
         self._build_docks()
         self._build_menus()
         self._sync_shortcuts()
@@ -511,6 +519,13 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         self.act_export_turn.setEnabled(False)
         self.act_contact = fm.addAction("Contact sheet of the shown models…")   # one picture of the gallery's thumbnails
         self.act_contact.triggered.connect(self._contact_sheet)
+        fm.addSeparator()
+        self.act_watch = fm.addAction("Watch open file for changes")
+        self.act_watch.setCheckable(True)
+        self.act_watch.setToolTip("Reload the open model in place (keeping the camera and shading) whenever it is "
+                                   "re-saved on disk, e.g. from Blender or Substance")
+        self.act_watch.setChecked(self._watch_on)
+        self.act_watch.toggled.connect(self._set_watch)
         fm.addSeparator()
         quit_act = fm.addAction("Quit")
         quit_act.setShortcut(QKeySequence("Ctrl+Q"))

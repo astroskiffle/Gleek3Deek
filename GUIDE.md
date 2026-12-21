@@ -141,6 +141,7 @@ Everything the viewer does is in the menu bar as well as on keys: **View** (how 
 | Save / return to a camera view (1–3) | `Ctrl+Shift+1…3` / `Alt+1…3` |
 | Export / convert | `Ctrl+E` (or **File → Export / convert…**) |
 | Keyboard shortcuts (every binding, grouped, read from inside the app) | `?` (or **Help → Keyboard Shortcuts…**) |
+| Watch the open file for changes | **File → Watch open file for changes** (off by default; see *Watch for file changes*) |
 | About | `F1` (or **Help → About**) |
 | Open folder | `Ctrl+O` (**File → Open folder…**) |
 | Environment settings | `Shift+L` (or **Panels → Environment**) |
@@ -431,6 +432,17 @@ Two models next to each other, each in its own view. This is separate from *Spli
 - **Model info** shows for each model, so triangle counts and texture sizes can be read side by side.
 - **Stop:** press `K` again, or the `✕` on the right-hand view. `Esc` closes the viewer, comparison included.
 - The right-hand view has only the step and close buttons; use the left view's controls and keys for everything else. Measure, UV, section and the analysis panels work on the left model only.
+
+## Watch for file changes
+
+**File → Watch open file for changes** (off by default). While it's on, the model open in the viewer reloads in
+place the moment it changes on disk — handy when you're iterating on it in Blender, Substance, or another tool
+alongside Gleek3Deek. "In place" means only the geometry actually changes: the camera, the current shading mode
+(wireframe, MatCap, a view channel…), transparency, edges, environment lighting and camera bookmarks all stay
+exactly as they were, instead of being reset the way opening the file fresh would reset them. A status-bar message
+confirms each reload. It only ever watches the one file currently open — leaving the viewer (or opening a different
+file) stops watching the old one. It's off by default, the same way the earlier hover-preview feature was removed
+rather than kept: a view that changes on its own, without you clicking anything, should be something you asked for.
 
 ## Model info panel
 

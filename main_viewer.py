@@ -57,12 +57,63 @@ class ViewerOpsMixin:
             self.viewer.show_model(actors, os.path.basename(path), path)
             self._note_recent_file(path)
             self._say_missing_textures(actors)
+            self._watch_path(path if self._watch_on else None)
         except Exception as e:
             self.viewer.show_error(f"Render failed:\n{e}")
         finally:
             if self._link is not None:
                 self._link.paused = False
                 self._link.sync()
+
+    # ----- watch the open file for external changes (opt-in; see the File menu's "Watch open file for changes") ----
+    def _watch_path(self, path):
+        """Watch exactly this one file (or none): called whenever the open file changes, and whenever the toggle
+        itself is flipped. Never watches more than the single currently-open model."""
+        old = self._watcher.files()
+        if old:
+            self._watcher.removePaths(old)
+        if path and os.path.isfile(path):
+            self._watcher.addPath(path)
+
+    def _set_watch(self, on: bool):
+        self._watch_on = bool(on)
+        self.settings.setValue("watch_on", "true" if on else "false")
+        in_viewer = self.stack.currentWidget() is self.viewer and bool(self.current_path)
+        self._watch_path(self.current_path if (on and in_viewer) else None)
+
+    def _on_watched_file_changed(self, path: str):
+        """Many editors save by replacing the file (delete + rewrite, or write-to-temp-then-rename) rather than
+        editing it in place, which drops it from QFileSystemWatcher's list the moment the old inode goes away -- so
+        the path is re-added on every signal, not just the first. The reload itself is debounced (some editors emit
+        several change events for one save) and re-checks everything before acting: the toggle could have been
+        turned off, or a different model opened, in the time the timer was waiting."""
+        if self._watch_on and path == self.current_path and os.path.isfile(path):
+            self._watcher.addPath(path)                 # re-arm: the old watch for this path may already be gone
+            self._watch_timer.start(400)
+
+    def _reload_watched_file(self):
+        path = self.current_path
+        if not (self._watch_on and path and os.path.isfile(path) and self.stack.currentWidget() is self.viewer):
+            return
+        self.token += 1
+        task = LoadTask(self.token, path)
+        task.signals.done.connect(self._on_reloaded)
+        task.signals.failed.connect(lambda _tok, msg: self.statusBar().showMessage(
+            f"Could not reload {os.path.basename(path)} after it changed on disk: {msg}", 15000))
+        self._tasks[self.token] = task
+        self.pool.start(task)
+
+    def _on_reloaded(self, token: int, actors, path: str):
+        self._tasks.pop(token, None)
+        if token != self.token or path != self.current_path or self.stack.currentWidget() is not self.viewer:
+            return                                      # stale: the user moved on before the re-read finished
+        try:
+            self.viewer.show_model(actors, os.path.basename(path), path, reload=True)
+            self._say_missing_textures(actors)
+            self.statusBar().showMessage(f"Reloaded {os.path.basename(path)} (changed on disk)", 5000)
+        except Exception as e:
+            self.viewer.show_error(f"Reload failed:\n{e}")
+        self._watch_path(path)                          # re-arm regardless: see _on_watched_file_changed
 
     def _say_missing_textures(self, actors):
         names = list(getattr(actors[0], "missing_textures", []) if actors else [])
@@ -238,6 +289,7 @@ class ViewerOpsMixin:
         self.token += 1                  # invalidate in-flight loads
         self.stop_compare()
         self.viewer.clear_scene()
+        self._watch_path(None)           # nothing open in the viewer any more: stop watching it
         self.stack.setCurrentWidget(self.gallery_page)
         self._sync_shortcuts()
         self._apply_left()
