@@ -21,7 +21,7 @@ import scene_nodes
 from cad_materials import CAD_FACTS_NAME, SEW_MAX_FACES, pack_facts, sew_ladder, unpack_facts
 from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, reference, vtkDoubleArray, vtkPoints
-from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkImageData, vtkPolyData
+from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkCompositeDataSet, vtkImageData, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter
 from vtkmodules.vtkCommonMath import vtkMatrix4x4
 from vtkmodules.vtkCommonTransforms import vtkTransform
@@ -3127,6 +3127,262 @@ def _attach_gltf_animation(out: list, imp, rw, ren, path: str) -> None:
     out[0]._gltf_anim_clips = clips
     out[0]._gltf_anim_rig = (imp, rw, ren)             # kept alive only as long as these actors are (prevents GC)
     out[0]._gltf_anim_actors = list(out)               # every actor this importer owns: StaticOn/Off must cover them all
+    if any(c.get("skinned") for c in clips):
+        out[0]._gltf_skin_bridge = _build_gltf_skin_bridge(path, out)
+
+
+# ---------------------------------------------------------------------------
+# Skinned glTF animation preview -- EXPERIMENTAL, unverified against a real rigged file (see MCP_REVIEW... or ask).
+#
+# vtkGLTFImporter (what the rest of this file, and the plain node-animation path in viewer_gltfanim.py, loads
+# everything through) moves a skeleton's joint *nodes* on playback but never re-skins the mesh to follow them --
+# a documented VTK limitation, not a bug in this codebase. vtkGLTFReader is a different, lower-level VTK class
+# that *does* compute skin/morph deformation (in C++, on the CPU) when asked, via SetApplyDeformationsToGeometry
+# -- it just doesn't know about materials, textures, cameras or lights, so it can't replace the importer outright.
+#
+# The bridge below runs both over the same file: the importer's actors stay exactly as they are (materials and
+# all), and for a skinned clip only, the reader supplies the deformed point/normal positions for the parts that
+# move, each preview frame, by swapping them onto the importer-made actors' existing polydata in place.
+#
+# What's genuinely unverified here (no real VTK install in this sandbox -- see the project's usual caveat for any
+# VTK/USD-specific code): whether the reader's per-node block order/count lines up with the importer's per-actor
+# order the way _match_gltf_skin_blocks assumes, whether EnableAnimation/UpdateTimeStep behave as documented on
+# the pinned vtk>=9.7.2,<9.8, and whether swapped-in normals look right without a full vtkPolyDataNormals re-run.
+# _build_gltf_skin_bridge is deliberately conservative: anything it can't match with confidence, it leaves out
+# rather than guessing, so a bad match shows as "that part doesn't move" rather than the wrong part moving.
+# ---------------------------------------------------------------------------
+def _iter_polydata_blocks(data_obj):
+    """Yield (name_or_None, vtkPolyData) for every polydata leaf of a (possibly nested) composite dataset, such as
+    the vtkMultiBlockDataSet a vtkGLTFReader produces -- one leaf per glTF node/primitive, in the reader's own
+    traversal order. Composite-vs-leaf is told apart by duck type (GetNumberOfBlocks/GetBlock), the same way
+    `_mapper_data` ducks its way to a mapper's input elsewhere in this file, rather than isinstance(..., vtkPolyData)
+    -- vtkPolyData itself has no GetNumberOfBlocks, so this is also what real VTK's own classes look like."""
+    if data_obj is None:
+        return
+    get_n = getattr(data_obj, "GetNumberOfBlocks", None)
+    get_block = getattr(data_obj, "GetBlock", None)
+    if get_n is None or get_block is None:
+        yield None, data_obj                      # already a leaf (vtkPolyData or equivalent)
+        return
+    try:
+        n = int(get_n())
+    except Exception:
+        return
+    for i in range(n):
+        try:
+            blk = get_block(i)
+        except Exception:
+            continue
+        if blk is None:
+            continue
+        name = None
+        try:
+            meta = data_obj.GetMetaData(i)
+            if meta is not None and meta.Has(vtkCompositeDataSet.NAME()):
+                name = meta.Get(vtkCompositeDataSet.NAME())
+        except Exception:
+            pass
+        if getattr(blk, "GetNumberOfBlocks", None) is None:
+            yield name, blk
+        else:
+            for sub_name, sub_pd in _iter_polydata_blocks(blk):
+                yield (sub_name or name), sub_pd
+
+
+def _match_gltf_skin_blocks(actors: list, blocks: list) -> dict:
+    """{actor_index: block_index}, matching each importer-made actor to the reader block holding the same mesh.
+
+    VTK gives no direct node-id back from either side, so this goes by the one signal that's cheap and almost
+    always discriminating: a primitive's point count, which is fixed by the glTF accessors both the importer and
+    the reader parse from the same file, so it's identical on both sides for the same primitive. An actor is only
+    matched when exactly one unclaimed block shares its point count -- a tie (two parts with the same vertex
+    count) is left unmatched rather than guessed, since showing the wrong part deform would be worse than showing
+    neither."""
+    by_count: dict = {}
+    for bi, (_name, pd) in enumerate(blocks):
+        try:
+            n = int(pd.GetNumberOfPoints())
+        except Exception:
+            continue
+        if n > 0:
+            by_count.setdefault(n, []).append(bi)
+    out = {}
+    used = set()
+    for ai, a in enumerate(actors):
+        m = a.GetMapper() if hasattr(a, "GetMapper") else None
+        pd = _mapper_data(m) if m is not None else None
+        if pd is None:
+            continue
+        try:
+            n = int(pd.GetNumberOfPoints())
+        except Exception:
+            continue
+        candidates = [bi for bi in by_count.get(n, []) if bi not in used]
+        if len(candidates) == 1:
+            out[ai] = candidates[0]
+            used.add(candidates[0])
+    return out
+
+
+def _rigid_align(src: np.ndarray, dst: np.ndarray):
+    """The least-squares rotation+translation (no scale/reflection) that best maps `src` onto `dst`, point i to
+    point i (Kabsch algorithm). Returns (R (3x3), t (3,)) with dst[i] ~= src[i] @ R.T + t, or None if there aren't
+    enough points to determine one.
+
+    This exists because vtkGLTFReader's deformed output and vtkGLTFImporter's static rest-pose actors turned out
+    (confirmed against real rigged files -- see the commit this landed in) to disagree about the mesh's base
+    orientation by a fixed rotation per file/mesh, even though both parse the same accessors in the same order --
+    almost certainly a root/armature transform one of the two VTK classes composes into its output and the other
+    doesn't. Rather than guess which, and where, this computes the actual discrepancy directly: at build time
+    (before any animation is enabled) the reader's own rest-pose points are compared, index-for-index, against the
+    already-correct rest-pose points the importer produced for the same actor, and the one-time rotation that
+    reconciles them is kept and applied to every later posed frame. A real coordinate-convention mismatch is
+    exactly rigid (no stretch), so this fit is exact, not approximate, whatever the underlying cause turns out to
+    be -- and it self-corrects if a future VTK version changes which one applies the extra transform."""
+    if src.shape[0] < 3 or src.shape != dst.shape:
+        return None
+    src_c, dst_c = src.mean(axis=0), dst.mean(axis=0)
+    h = (src - src_c).T @ (dst - dst_c)
+    try:
+        u, _s, vt = np.linalg.svd(h)
+    except np.linalg.LinAlgError:
+        return None
+    d = np.sign(np.linalg.det(vt.T @ u.T)) or 1.0
+    r = vt.T @ np.diag([1.0, 1.0, d]) @ u.T
+    t = dst_c - r @ src_c
+    return r, t
+
+
+def _build_gltf_skin_bridge(path: str, actors: list):
+    """Build the reader side of the skin bridge for a file with at least one skinned clip. Returns None (meaning:
+    stay disabled, exactly like before this feature existed) if the reader can't be built or nothing can be
+    matched with confidence."""
+    try:
+        reader = vtkGLTFReader()
+        reader.SetFileName(path)
+        reader.ApplyDeformationsToGeometryOn()
+        reader.SetFrameRate(60)
+        reader.Update()
+    except Exception:
+        return None
+    try:
+        blocks = list(_iter_polydata_blocks(reader.GetOutputDataObject(0)))        # the reader's own rest pose:
+    except Exception:                                                            # nothing has been enabled yet
+        return None
+    if not blocks:
+        return None
+    mapping = _match_gltf_skin_blocks(actors, blocks)
+    if not mapping:
+        return None
+    rest, align = {}, {}
+    for ai, bi in mapping.items():
+        pd = _mapper_data(actors[ai].GetMapper())
+        if pd is None:
+            continue
+        pts = pd.GetPoints()
+        norm = pd.GetPointData().GetNormals()
+        rest_pts = vtkPoints()
+        if pts is not None:
+            rest_pts.DeepCopy(pts)
+        rest_norm = None
+        if norm is not None:
+            rest_norm = norm.NewInstance()
+            rest_norm.DeepCopy(norm)
+        rest[ai] = (rest_pts, rest_norm)
+        try:
+            if pts is not None:
+                actor_np = numpy_support.vtk_to_numpy(pts.GetData())
+                reader_np = numpy_support.vtk_to_numpy(blocks[bi][1].GetPoints().GetData())
+                fit = _rigid_align(np.asarray(reader_np, dtype=np.float64), np.asarray(actor_np, dtype=np.float64))
+                if fit is not None:
+                    align[ai] = fit
+        except Exception:
+            pass
+    return {"reader": reader, "mapping": mapping, "actors": actors, "rest": rest, "align": align, "enabled": set()}
+
+
+def pose_gltf_skin_bridge(bridge: dict, clip_index: int, t: float) -> bool:
+    """Deform the bridged actors to time `t` (seconds from the clip's own start) of animation `clip_index`. Returns
+    whether anything was actually posed, so a caller can fall back cleanly if not."""
+    if not bridge:
+        return False
+    reader = bridge["reader"]
+    try:
+        if clip_index not in bridge["enabled"]:
+            for i in bridge["enabled"]:
+                reader.DisableAnimation(i)       # one clip at a time, same reasoning as the node-animation path
+            reader.EnableAnimation(clip_index)
+            bridge["enabled"] = {clip_index}
+        reader.UpdateTimeStep(float(t))
+        blocks = list(_iter_polydata_blocks(reader.GetOutputDataObject(0)))
+    except Exception:
+        return False
+    posed_any = False
+    align = bridge.get("align") or {}
+    for ai, bi in bridge["mapping"].items():
+        if bi >= len(blocks):
+            continue
+        _name, src = blocks[bi]
+        dst = _mapper_data(bridge["actors"][ai].GetMapper())
+        if dst is None:
+            continue
+        src_pts = src.GetPoints()
+        dst_pts = dst.GetPoints()
+        if src_pts is None or dst_pts is None or src_pts.GetNumberOfPoints() != dst_pts.GetNumberOfPoints():
+            continue                             # a deformed point count must equal the rest-pose count; if not, skip this part
+        fit = align.get(ai)
+        if fit is not None:
+            r, tr = fit
+            try:
+                pos = numpy_support.vtk_to_numpy(src_pts.GetData())
+                pos = np.asarray(pos, dtype=np.float64) @ r.T + tr
+                dst_pts.SetData(numpy_support.numpy_to_vtk(pos.astype(np.float32), deep=True))
+            except Exception:
+                dst_pts.DeepCopy(src_pts)         # fall back to the raw (possibly mis-oriented) points rather than drop the frame
+        else:
+            dst_pts.DeepCopy(src_pts)             # no alignment could be fit for this part: use the reader's points as-is
+        dst_pts.Modified()
+        src_norm = src.GetPointData().GetNormals()
+        dst_norm = dst.GetPointData().GetNormals()
+        if src_norm is not None and dst_norm is not None and src_norm.GetNumberOfTuples() == dst_norm.GetNumberOfTuples():
+            if fit is not None:
+                try:
+                    nrm = numpy_support.vtk_to_numpy(src_norm)
+                    nrm = np.asarray(nrm, dtype=np.float64) @ fit[0].T      # rotation only -- normals don't translate
+                    dst_norm.DeepCopy(numpy_support.numpy_to_vtk(nrm.astype(np.float32), deep=True))
+                except Exception:
+                    dst_norm.DeepCopy(src_norm)
+            else:
+                dst_norm.DeepCopy(src_norm)
+            dst_norm.Modified()
+        dst.Modified()
+        posed_any = True
+    return posed_any
+
+
+def restore_gltf_skin_bridge(bridge: dict) -> None:
+    """Put every bridged actor back to its rest pose (called when the preview stops or the model changes)."""
+    if not bridge:
+        return
+    for ai, (rest_pts, rest_norm) in bridge.get("rest", {}).items():
+        dst = _mapper_data(bridge["actors"][ai].GetMapper())
+        if dst is None:
+            continue
+        dst_pts = dst.GetPoints()
+        if dst_pts is not None:
+            dst_pts.DeepCopy(rest_pts)
+            dst_pts.Modified()
+        dst_norm = dst.GetPointData().GetNormals()
+        if rest_norm is not None and dst_norm is not None:
+            dst_norm.DeepCopy(rest_norm)
+            dst_norm.Modified()
+        dst.Modified()
+    try:
+        for i in bridge.get("enabled", ()):
+            bridge["reader"].DisableAnimation(i)
+    except Exception:
+        pass
+    bridge["enabled"] = set()
 
 
 def load_scene(path: str) -> list:

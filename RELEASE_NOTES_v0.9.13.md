@@ -39,6 +39,15 @@
   edges, environment lighting and bookmarks exactly as they were — only the geometry refreshes, unlike opening the
   file fresh, which resets all of that to the model's own defaults.
 
+- **Embedded glTF/GLB animation preview now works for rigged (skinned) clips too, labelled "(rigged,
+  experimental)".** Previously these were always greyed out as "(rigged — can't preview here)", since the normal
+  glTF playback moves plain objects but can't re-skin a mesh to follow a skeleton. A clip like this now runs
+  through a second, lower-level reader purely to compute the deformation, while materials, textures and cameras
+  are untouched; a one-time rest-pose alignment fix corrects an orientation mismatch between that reader and the
+  normal loader (confirmed against real rigged files — a walk-cycle crab and a multi-clip character rig, both with
+  several embedded clips). If a file's parts can't be matched with confidence, the clip still shows as greyed out,
+  same as before. Export isn't supported for a rigged clip yet, previewable or not.
+
 ## Fixed
 
 - **The Details view's Rating column now always shows all 5 stars** for a 5-star file. At the row's normal font

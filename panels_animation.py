@@ -350,6 +350,15 @@ class AnimationPanel(QWidget):
         except Exception:
             return []
 
+    def _skin_bridge_available(self) -> bool:
+        """Whether formats.py found a confident reader-based deform bridge for this model's skinned clip(s) --
+        see viewer_gltfanim.py / formats.py's _build_gltf_skin_bridge. Experimental: false by default for any
+        file where the bridge couldn't match its parts, which keeps the old "can't preview here" behaviour."""
+        try:
+            return bool(self.viewer.gltf_skin_bridge_available())
+        except Exception:
+            return False
+
     def _rebuild_preset(self):
         can = self._can_explode()
         self.preset.blockSignals(True)
@@ -357,9 +366,12 @@ class AnimationPanel(QWidget):
         for key, label in PRESETS:
             if key == "turn" or can:
                 self.preset.addItem(label, key)
+        bridge_ok = self._skin_bridge_available()
         for i, clip in enumerate(self._gltf_clips()):
-            rigged = bool(clip.get("skinned"))
-            label = f"Embedded: {clip['name']}" + (" (rigged -- can't preview here)" if rigged else "")
+            rigged = bool(clip.get("skinned")) and not bridge_ok
+            tag = " (rigged, experimental)" if bool(clip.get("skinned")) and bridge_ok else \
+                  (" (rigged -- can't preview here)" if rigged else "")
+            label = f"Embedded: {clip['name']}" + tag
             self.preset.addItem(label, f"gltf:{i}")
             if rigged:
                 idx = self.preset.count() - 1
@@ -369,12 +381,18 @@ class AnimationPanel(QWidget):
                 self.preset.setItemData(idx, "This clip moves a skeleton. Gleek3Deek's preview (via VTK's glTF "
                                         "importer) can only play back plain node animation, not re-skin a rigged "
                                         "mesh to follow its bones.", Qt.ToolTipRole)
+            elif bool(clip.get("skinned")):
+                idx = self.preset.count() - 1
+                self.preset.setItemData(idx, "This clip moves a skeleton. Gleek3Deek matched its parts to an "
+                                        "experimental deformation reader, so a preview is offered -- but this path "
+                                        "hasn't been verified on a wide range of rigged files yet, so double-check "
+                                        "it looks right.", Qt.ToolTipRole)
         want = self._pref_preset if self.preset.findData(self._pref_preset) >= 0 else "turn"
         want_idx = max(0, self.preset.findData(want))
         if want_idx >= 0 and self._is_gltf_kind(self.preset.itemData(want_idx)):
             clips = self._gltf_clips()
             i = int(self.preset.itemData(want_idx).split(":", 1)[1])
-            if 0 <= i < len(clips) and clips[i].get("skinned"):
+            if 0 <= i < len(clips) and clips[i].get("skinned") and not bridge_ok:
                 want_idx = max(0, self.preset.findData("turn"))
         self.preset.setCurrentIndex(want_idx)
         self.preset.blockSignals(False)
@@ -616,7 +634,10 @@ class AnimationPanel(QWidget):
     def _preview_gltf(self, kind: str, i: int):
         clips = self._gltf_clips()
         idx = int(kind.split(":", 1)[1])
-        if not (0 <= idx < len(clips)) or clips[idx].get("skinned"):
+        if not (0 <= idx < len(clips)):
+            self.end_preview()
+            return
+        if clips[idx].get("skinned") and not self._skin_bridge_available():
             self.end_preview()
             return
         n = max(1, self.frames.value())
@@ -673,7 +694,8 @@ class AnimationPanel(QWidget):
             clip_index = int(kind.split(":", 1)[1])
             clips = self._gltf_clips()
             if not (0 <= clip_index < len(clips)) or clips[clip_index].get("skinned"):
-                self.viewer.message.emit("This clip moves a skeleton, which Gleek3Deek's preview can't deform")
+                self.viewer.message.emit("This clip moves a skeleton: export isn't supported for it yet, even where "
+                                         "the viewport preview is (see the Animation tab's clip list)")
                 return
             self.end_preview()
             self._save()
