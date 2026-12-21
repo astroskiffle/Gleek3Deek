@@ -111,7 +111,7 @@ glTF/GLB (including Draco and Meshopt compressed), OBJ, STL, PLY, FBX, DAE, USD,
 <p align="center">
   <img src="images/crab_anim.webp" alt="rigged animation" width="85%">
   <br>
-  <sub><i>Real-time playback of rigged (skinned) glTF and GLB animations</i></sub>
+  <sub><i>Real-time playback of rigged (skinned) glTF/GLB animations</i></sub>
 </p>
 
 ---
