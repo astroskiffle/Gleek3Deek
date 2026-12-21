@@ -475,9 +475,24 @@ def _identity_numpy_support(monkeypatch):
     numpy_to_vtk are mocks that ignore their input -- fine for the rest of this file (alignment is skipped there,
     see this module's docstring), but this test needs the real round trip to prove the fix actually fires. The
     _NpPoints/_NpNormals fakes above already store and hand back plain numpy arrays, so the "conversion" is just
-    returning the array unchanged either way."""
-    monkeypatch.setattr(formats.numpy_support, "vtk_to_numpy", lambda a: np.asarray(a))
-    monkeypatch.setattr(formats.numpy_support, "numpy_to_vtk", lambda a, deep=True: np.asarray(a))
+    returning the array unchanged either way.
+
+    Important: this swaps the *name* `formats.numpy_support` to point at a throwaway namespace for the duration of
+    this test, rather than patching attributes onto the real (stubbed) `vtkmodules.util.numpy_support` module
+    object. That module is a single MagicMock shared and auto-vivified across the whole pytest session (see
+    conftest.py), and setting attributes directly on it -- even via monkeypatch, which is supposed to undo itself --
+    was observed to sometimes leave it with vtk_to_numpy/numpy_to_vtk explicitly deleted after this test's teardown
+    (a MagicMock remembers an explicit delattr forever, including one monkeypatch performs during its own undo when
+    it decides the attribute "didn't previously exist"), which then broke other, unrelated tests that access that
+    same shared mock later in the same test session. Patching the module *reference* instead touches nothing shared."""
+    monkeypatch.setattr(
+        formats,
+        "numpy_support",
+        types.SimpleNamespace(
+            vtk_to_numpy=lambda a: np.asarray(a),
+            numpy_to_vtk=lambda a, deep=True: np.asarray(a),
+        ),
+    )
 
 
 def test_a_rotated_rest_pose_is_corrected_and_the_correction_follows_into_posed_frames(monkeypatch):
