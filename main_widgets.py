@@ -92,6 +92,63 @@ class AboutDialog(QDialog):
         root.addLayout(row)
 
 
+def shortcuts_html(groups: list) -> str:
+    """`groups` is [(section_title, [(key_label, description), ...]), ...] -- the same shape main.py builds from its
+    own `_viewer_shortcuts` bindings list, so this dialog can never show a shortcut the app doesn't actually have (or
+    miss one it does): there is exactly one list of bindings, and this is just a second way of reading it."""
+    esc = html.escape
+    h = "color:#6aa8e8; margin:14px 0 4px 0;"
+    parts = []
+    for title, rows in groups:
+        if not rows:
+            continue
+        items = "".join(
+            f'<tr><td style="padding:2px 14px 2px 0; white-space:nowrap;">'
+            f'<code style="color:#dfe6ee; background:#2a2f38; padding:1px 6px; border-radius:3px;">{esc(key)}</code>'
+            f'</td><td style="padding:2px 0; color:#c7cfd9;">{esc(desc)}</td></tr>'
+            for key, desc in rows)
+        parts.append(f'<h4 style="{h}">{esc(title)}</h4><table style="border-collapse:collapse;">{items}</table>')
+    return "".join(parts)
+
+
+class ShortcutsDialog(QDialog):
+    """Every keyboard shortcut the viewer and main window actually have, read straight from the one list main.py
+    builds them from (see shortcuts_html) -- so this can't drift out of sync with the real bindings the way a
+    hand-written reference page could. Closes with the title-bar X, the ✕ button, the Close button, or Esc."""
+
+    def __init__(self, groups: list, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Keyboard Shortcuts")
+        self.setModal(True)
+        self.setMinimumSize(560, 620)
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        head = QHBoxLayout()
+        title = QLabel("Keyboard Shortcuts")
+        title.setObjectName("aboutTitle")
+        head.addWidget(title, 1)
+        x = QToolButton()
+        x.setText("✕")
+        x.setToolTip("Close (Esc)")
+        x.setObjectName("aboutClose")
+        x.clicked.connect(self.close)
+        head.addWidget(x)
+        root.addLayout(head)
+
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(False)
+        browser.setHtml(shortcuts_html(groups))
+        root.addWidget(browser, 1)
+
+        row = QHBoxLayout()
+        row.addStretch(1)
+        close = QPushButton("Close")
+        close.setDefault(True)
+        close.clicked.connect(self.close)
+        row.addWidget(close)
+        root.addLayout(row)
+
+
 # ---------------------------------------------------------------------------
 # Main window
 # ---------------------------------------------------------------------------

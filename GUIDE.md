@@ -140,6 +140,7 @@ Everything the viewer does is in the menu bar as well as on keys: **View** (how 
 | Edges over shaded | `Shift+W` |
 | Save / return to a camera view (1–3) | `Ctrl+Shift+1…3` / `Alt+1…3` |
 | Export / convert | `Ctrl+E` (or **File → Export / convert…**) |
+| Keyboard shortcuts (every binding, grouped, read from inside the app) | `?` (or **Help → Keyboard Shortcuts…**) |
 | About | `F1` (or **Help → About**) |
 | Open folder | `Ctrl+O` (**File → Open folder…**) |
 | Environment settings | `Shift+L` (or **Panels → Environment**) |
@@ -962,6 +963,15 @@ The tests cover the mesh checks, measurements, UV maths, texture audit, the comm
 selftest.bat "D:\Documents\Blender\Church_ClaudeAI.glb" "D:\Documents\Blender\Comfy_Axe.glb"
 ```
 (or `python main.py selftest <models or folders>`; add `--regenerate` to also replace existing UVs, `--size 2048` for larger layouts). For each model it notes the parts, UVs and textures, runs Generate UVs (box and xatlas, one layout per part and one shared layout), checks the result (UVs inside 0 to 1, mirrored triangles, shared layout fits and does not overlap), bakes colours, takes viewport screenshots before and after, then reverts and checks the original geometry is back. The report is `selftest_out\selftest_report_<model>.txt` (and `.json`) with the pictures beside it. Your model files and viewer settings are never changed.
+
+## Keyboard Shortcuts dialog
+
+Press **?**, or choose **Help → Keyboard Shortcuts…**. It lists every viewer shortcut, grouped (Viewing & shading,
+Camera & views, Bookmarks, Lighting & environment, Rendering & capture, Compare, Tools & panels, Window, Gallery,
+Folder navigation), read straight from the same list `main.py` builds the shortcuts from — so it can't go stale the
+way this table above could. If this table and the dialog ever disagree about what a key does, the dialog (and the
+app's actual behaviour) is the one to trust. Close it with the ✕ button, the **Close** button, the window's own
+close button or **Esc**.
 
 ## About dialog
 

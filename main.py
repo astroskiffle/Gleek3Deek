@@ -97,7 +97,7 @@ from library import (
 from gallery import Gallery, LoadTask, asset_icon, drop_plan, ORIENT, SORTS, ThumbnailManager, _setting_int, scan_assets
 from procedural_pano import is_procedural
 from viewer import ABOUT, APP_NAME, Viewer
-from main_widgets import AboutDialog, DARK_QSS, FavouriteDelegate, FolderTree, Pane, PanelDock, TabDragOut, _ICON_CACHE, _draw_tool_icon, about_html, fileops_companion_count, tool_icon
+from main_widgets import AboutDialog, DARK_QSS, FavouriteDelegate, FolderTree, Pane, PanelDock, ShortcutsDialog, TabDragOut, _ICON_CACHE, _draw_tool_icon, about_html, fileops_companion_count, tool_icon
 from main_panes import PanesMixin
 from main_docks import DocksMixin
 from main_files import FileActionsMixin
@@ -409,40 +409,77 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         # ---- viewer hotkeys: only enabled while the viewer is showing, so the
         #      tree and gallery keep normal keyboard navigation (arrows, type-ahead)
         v = self.viewer
+        # (key, handler, short label for the Keyboard Shortcuts dialog -- see _shortcut_groups). Keep every real
+        # binding in this one list (or in the handful of standalone QShortcuts just below it, which _shortcut_groups
+        # also reads) rather than a second, hand-written reference: that's the only way the dialog can't drift out
+        # of sync with the shortcuts the app actually has.
         bindings = [
-            ("W", lambda: v.set_mode("wire")), ("Q", v.toggle_part_wire), ("P", lambda: v.set_mode("points")),
-            ("S", lambda: v.set_mode("surface")), ("M", v.cycle_matcap),
-            ("R", v.reset_camera), ("O", v.toggle_orbit), ("B", v.cycle_background),
-            ("A", v.act_axes.toggle), ("C", v.act_ortho.toggle), ("U", v.toggle_up_axis),
-            ("T", v.toggle_transparency),
-            ("F9", v.toggle_pathtrace), ("N", v.toggle_pt_denoise),
-            ("F12", v.save_screenshot), ("Shift+F12", v.open_reference_sheet_dialog),
-            ("Ctrl+F12", v.open_control_maps_dialog), ("Ctrl+Shift+F12", v.open_ai_panel), ("Ctrl+C", v.copy_screenshot),
-            ("K", self._toggle_compare), ("Shift+K", v.act_link.toggle),
-            ("Left", lambda: self._step(-1)), ("Right", lambda: self._step(1)),
-            ("E", v.open_matcap_editor),
-            ("L", v.toggle_environment), ("Shift+L", v.open_environment_panel),
-            ("Ctrl+L", v.cycle_lighting_preset),
-            ("I", v.toggle_info),
-            ("G", v.toggle_grid), ("F", v.fit_view), ("Home", v.fit_model), ("Shift+F", v.fit_model), ("H", v.toggle_turntable),
-            ("F11", self.toggle_presentation_mode),
-            ("V", v.cycle_view_channel), ("D", v.toggle_split), ("Shift+D", v.cycle_split_style), ("Shift+U", v.toggle_uv_view), ("Shift+M", v.open_materials_panel), ("Shift+R", v.toggle_measure_mode),
-            ("Shift+W", v.toggle_edges), ("Shift+G", v.open_scene_panel),
-            ("Esc", self._escape),
+            ("W", lambda: v.set_mode("wire"), "Wireframe"),
+            ("Q", v.toggle_part_wire, "Part wireframe (UV tab only)"),
+            ("P", lambda: v.set_mode("points"), "Points"),
+            ("S", lambda: v.set_mode("surface"), "Shaded (surface)"),
+            ("M", v.cycle_matcap, "Cycle MatCap presets"),
+            ("R", v.reset_camera, "Reset camera"),
+            ("O", v.toggle_orbit, "Auto-orbit"),
+            ("B", v.cycle_background, "Cycle background"),
+            ("A", v.act_axes.toggle, "Axes gizmo"),
+            ("C", v.act_ortho.toggle, "Orthographic projection"),
+            ("U", v.toggle_up_axis, "Toggle up axis (Y / Z)"),
+            ("T", v.toggle_transparency, "Transparency"),
+            ("F9", v.toggle_pathtrace, "Path tracing (Mitsuba)"),
+            ("N", v.toggle_pt_denoise, "Path-trace denoising"),
+            ("F12", v.save_screenshot, "Save screenshot"),
+            ("Shift+F12", v.open_reference_sheet_dialog, "Reference sheet…"),
+            ("Ctrl+F12", v.open_control_maps_dialog, "Control maps (depth / normal / lines)…"),
+            ("Ctrl+Shift+F12", v.open_ai_panel, "AI render panel…"),
+            ("Ctrl+C", v.copy_screenshot, "Copy screenshot to clipboard"),
+            ("K", self._toggle_compare, "Side-by-side compare"),
+            ("Shift+K", v.act_link.toggle, "Link cameras (compare view)"),
+            ("Left", lambda: self._step(-1), "Previous file in this folder"),
+            ("Right", lambda: self._step(1), "Next file in this folder"),
+            ("E", v.open_matcap_editor, "MatCap editor…"),
+            ("L", v.toggle_environment, "Environment lighting"),
+            ("Shift+L", v.open_environment_panel, "Environment panel…"),
+            ("Ctrl+L", v.cycle_lighting_preset, "Cycle lighting presets"),
+            ("I", v.toggle_info, "Model info overlay"),
+            ("G", v.toggle_grid, "Ground grid"),
+            ("F", v.fit_view, "Fit view (selection, else whole model)"),
+            ("Home", v.fit_model, "Fit whole model"),
+            ("Shift+F", v.fit_model, "Fit whole model"),
+            ("H", v.toggle_turntable, "Turntable (drag locks to the horizon)"),
+            ("F11", self.toggle_presentation_mode, "Presentation mode (hide panels)"),
+            ("V", v.cycle_view_channel, "Cycle view channel (albedo / normals / outline)"),
+            ("D", v.toggle_split, "Split view"),
+            ("Shift+D", v.cycle_split_style, "Cycle split style"),
+            ("Shift+U", v.toggle_uv_view, "UV view"),
+            ("Shift+M", v.open_materials_panel, "Materials panel…"),
+            ("Shift+R", v.toggle_measure_mode, "Measure mode"),
+            ("Shift+W", v.toggle_edges, "Sharp edges"),
+            ("Shift+G", v.open_scene_panel, "Scene panel…"),
+            ("Esc", self._escape, "Cancel current mode / close overlay"),
         ]
         for i, key in enumerate(("front", "back", "right", "left", "top", "bottom", "iso"), 1):
-            bindings.append((str(i), lambda k=key: v.set_view(k)))
+            bindings.append((str(i), (lambda k=key: v.set_view(k)), f"{key.capitalize()} view"))
         for n in (1, 2, 3):                        # saved camera views
-            bindings.append((f"Ctrl+Shift+{n}", lambda n=n: v.save_bookmark(n)))
-            bindings.append((f"Alt+{n}", lambda n=n: v.go_bookmark(n)))
+            bindings.append((f"Ctrl+Shift+{n}", (lambda n=n: v.save_bookmark(n)), f"Save camera bookmark {n}"))
+            bindings.append((f"Alt+{n}", (lambda n=n: v.go_bookmark(n)), f"Go to camera bookmark {n}"))
         QShortcut(QKeySequence("F3"), self, activated=self.dual_btn.toggle)
         QShortcut(QKeySequence("F6"), self, activated=self._switch_pane)
         QShortcut(QKeySequence("Alt+Left"), self, activated=lambda: self._history_go(-1))
         QShortcut(QKeySequence("Alt+Right"), self, activated=lambda: self._history_go(1))
         QShortcut(QKeySequence("Alt+D"), self, activated=self._focus_address)
         QShortcut(QKeySequence("Alt+Up"), self, activated=self._go_up)
+        # Not built from `bindings` (these use QShortcut's own `self`/gallery_page `context=` targeting, set up
+        # earlier alongside the widgets they toggle): listed here too, by hand, purely so the Keyboard Shortcuts
+        # dialog mentions them. If one of these ever changes, _shortcut_groups below needs updating to match --
+        # unlike `bindings`, this one pair of lists isn't self-keeping-in-sync.
+        self._nav_shortcuts = [("F3", "Dual pane"), ("F6", "Switch active pane"),
+                               ("Alt+Left", "Back in folder history"), ("Alt+Right", "Forward in folder history"),
+                               ("Alt+D", "Focus the address bar"), ("Alt+Up", "Go to parent folder")]
+        self._gallery_shortcuts = [("F4", "Preview panel"), ("F7", "Details (list) view"), ("Ctrl+Shift+F", "Include subfolders")]
+        self._viewer_bindings = bindings            # kept for the Keyboard Shortcuts dialog (see _shortcut_groups)
         self._viewer_shortcuts = [QShortcut(QKeySequence(k), self, activated=fn)
-                                  for k, fn in bindings]
+                                  for k, fn, _label in bindings]
         self._build_docks()
         self._build_menus()
         self._sync_shortcuts()
@@ -557,12 +594,41 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
         hm = mb.addMenu("&Help")
         quick = hm.addAction("Quick start guide (opens in your browser)")
         quick.triggered.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/astroskiffle/Gleek3Deek/blob/main/QUICKSTART.md")))
+        shortcuts = hm.addAction("Keyboard Shortcuts…")
+        shortcuts.setShortcut(QKeySequence("?"))
+        shortcuts.triggered.connect(self.show_shortcuts)
         about = hm.addAction("About " + ABOUT["app_name"])
         about.setShortcut(QKeySequence("F1"))
         about.triggered.connect(self.show_about)
 
     def show_about(self):
         AboutDialog(self).exec()
+
+    def _shortcut_groups(self) -> list:
+        """[(section title, [(key, description), ...]), ...] for the Keyboard Shortcuts dialog, built from the one
+        real bindings list (plus the handful of standalone shortcuts noted alongside it) rather than a separately
+        maintained page -- see the comment where `bindings`/`_nav_shortcuts`/`_gallery_shortcuts` are built."""
+        by_key = {key: label for key, _fn, label in self._viewer_bindings}
+
+        def rows(*keys):
+            return [(k, by_key[k]) for k in keys if k in by_key]
+
+        return [
+            ("Viewing & shading", rows("W", "S", "P", "M", "T", "V", "Shift+W", "C", "Shift+U", "D", "Shift+D")),
+            ("Camera & views", rows("R", "O", "H", "F", "Home", "Shift+F", "U", "A", "G", "B",
+                                    "1", "2", "3", "4", "5", "6", "7")),
+            ("Bookmarks", rows("Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3", "Alt+1", "Alt+2", "Alt+3")),
+            ("Lighting & environment", rows("L", "Shift+L", "Ctrl+L")),
+            ("Rendering & capture", rows("F9", "N", "F12", "Shift+F12", "Ctrl+F12", "Ctrl+Shift+F12", "Ctrl+C")),
+            ("Compare", rows("K", "Shift+K")),
+            ("Tools & panels", rows("E", "I", "Shift+M", "Shift+R", "Shift+G", "Q")),
+            ("Window", rows("F11", "Esc")),
+            ("Gallery", list(self._gallery_shortcuts) + rows("Left", "Right")),
+            ("Folder navigation", list(self._nav_shortcuts)),
+        ]
+
+    def show_shortcuts(self):
+        ShortcutsDialog(self._shortcut_groups(), self).exec()
 
     # ----- dockable panels: right edge only, one collapsible drawer -----------------
     # Native QDockWidget does the tabbing and vertical stacking. Panels may only dock on the right.

@@ -28,6 +28,11 @@
     colours -- so they never compete visually with the separate colour-label dots/stripe, which keep their own
     distinct spectrum (red/orange/yellow/green/blue/purple/gray).
 
+- **A Keyboard Shortcuts dialog** (`?`, or **Help → Keyboard Shortcuts…**) lists every viewer shortcut, grouped by
+  area (Viewing & shading, Camera & views, Bookmarks, Lighting & environment, Rendering & capture, Compare, Tools &
+  panels, Window, Gallery, Folder navigation). It's built from the same one list of key bindings the app actually
+  uses, not a separately maintained page, so it can't quietly go out of date the way a written reference could.
+
 ## Fixed
 
 - **The Details view's Rating column now always shows all 5 stars** for a 5-star file. At the row's normal font
