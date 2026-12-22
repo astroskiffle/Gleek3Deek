@@ -11,3 +11,11 @@
   assumption about exactly which arrays posing could have disturbed. It now restores the whole rest-pose polydata
   (a full `DeepCopy` -- every array, not just points/normals) instead of copying two arrays by hand. Confirmed
   fixed against a real rigged file (a Gladiator Attack animations GLB, screenshots before/after matching).
+
+## Added
+
+- **`gleek_copy_models` can now move a model instead of only copying it (`move=true`).** Useful for bringing in a
+  model regenerated or cleaned up elsewhere -- for example through Anthropic's Blender MCP connector -- by landing
+  it in a folder the library already watches without leaving the scratch copy behind. Still needs `--allow-copy`,
+  still previews by default, still never overwrites the destination, and a companion file shared with another
+  model is always copied rather than taken, so that model is never broken.

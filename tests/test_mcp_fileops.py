@@ -99,3 +99,43 @@ def test_dry_run_must_be_a_bool(world):
     cfg, src, dest, _ = world
     with pytest.raises(ToolError, match="dry_run"):
         F.copy_models(cfg, [str(src / "chair.glb")], str(dest), dry_run="yes")
+
+
+def test_move_must_be_a_bool(world):
+    cfg, src, dest, _ = world
+    with pytest.raises(ToolError, match="move"):
+        F.copy_models(cfg, [str(src / "chair.glb")], str(dest), dry_run=False, move="yes")
+
+
+def test_move_preview_moves_nothing(world):
+    cfg, src, dest, _ = world
+    r = F.copy_models(cfg, [str(src / "chair.glb")], str(dest), dry_run=True, move=True)
+    assert r["ok"] and r["dry_run"] and r["move"] and r["to_copy"] == 1
+    assert (src / "chair.glb").is_file() and not (dest / "chair.glb").exists()
+
+
+def test_move_takes_the_original_away(world):
+    cfg, src, dest, _ = world
+    r = F.copy_models(cfg, [str(src / "chair.glb")], str(dest), dry_run=False, move=True)
+    assert r["ok"] and r["copied"] == 1 and r["move"]
+    assert (dest / "chair.glb").read_bytes() == b"c" * 500
+    assert not (src / "chair.glb").exists()               # the original is gone, unlike a plain copy
+    log = open(os.path.join(cfg.out, F.LOG_NAME), encoding="utf-8").read()
+    assert "chair.glb" in log and '"move": true' in log
+
+
+def test_move_still_never_overwrites_the_destination(world):
+    cfg, src, dest, _ = world
+    put(dest / "chair.glb", b"already here")
+    r = F.copy_models(cfg, [str(src / "chair.glb")], str(dest), dry_run=False, move=True)
+    assert r["ok"] and r["copied"] == 1
+    assert (dest / "chair.glb").read_bytes() == b"already here"             # untouched
+    assert not (src / "chair.glb").exists()                                 # the source still went, to the numbered name
+    assert any(f for f in os.listdir(dest) if f != "chair.glb" and f.startswith("chair"))
+
+
+def test_default_stays_copy_when_move_is_not_given(world):
+    cfg, src, dest, _ = world
+    r = F.copy_models(cfg, [str(src / "chair.glb")], str(dest), dry_run=False)
+    assert r["ok"] and not r["move"]
+    assert (src / "chair.glb").is_file()                   # unchanged default behaviour: still a copy

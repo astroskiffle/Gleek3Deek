@@ -76,8 +76,9 @@ INSTRUCTIONS = (
     "their files differ (a visually-similar-duplicate finder, as opposed to gleek_check_folder's exact-content one); it is read-only, needs "
     "no flag, and never merges, deletes or changes anything -- a ranked, scored list to look at, not a verdict. gleek_export converts a model "
     "to STL, OBJ, GLB or PLY and writes it into the output folder; it needs no permission flag (only --out, like a render) and never touches "
-    "the source model. gleek_copy_models copies models, with the companion files they need, into another allowed folder for assembling a "
-    "delivery set; only with --allow-copy, previewing first, and it never overwrites or moves the originals. gleek_rename_model renames "
+    "the source model. gleek_copy_models copies (or, with move=true, moves) models, with the companion files they need, into another "
+    "allowed folder for assembling a delivery set or bringing in a file from elsewhere; only with --allow-copy, previewing first, and it "
+    "never overwrites the destination or touches a companion shared with another model. gleek_rename_model renames "
     "one model file in place, keeping its tags, colour, rating and review notes attached; only with --allow-rename, previewing first, and "
     "it never changes the file's extension or touches a texture/.mtl it uses. Paths must be absolute and "
     "inside the folders the user allowed. "
@@ -271,15 +272,19 @@ def build_server(cfg: core.Config):
     @app.tool()
     @_safe
     def gleek_copy_models(
-            paths: Annotated[list[str], "1 to 50 absolute model paths to copy"],
-            dest: Annotated[str, "an allowed folder to copy them into"],
-            dry_run: bool = True) -> dict:
-        """Copy one or more models, with the companion files they need (textures, .mtl, .bin), into another allowed folder,
-        for assembling a delivery set. Only available with --allow-copy. Previews by default: show what would be copied, and
-        call again with dry_run=false to do it. The originals are always left in place, and nothing at the destination is
-        ever overwritten -- a clashing name gets a number instead, the same as the app's own file manager. A companion another
-        model in the same folder also uses is copied there too, never moved away from it."""
-        return fileops_tools.copy_models(cfg, paths, dest, dry_run)
+            paths: Annotated[list[str], "1 to 50 absolute model paths to copy (or move)"],
+            dest: Annotated[str, "an allowed folder to copy or move them into"],
+            dry_run: bool = True,
+            move: Annotated[bool, "false (the default) copies, leaving the originals in place; true moves them instead -- "
+                             "for example, landing a model regenerated elsewhere (such as a Blender MCP session) into a "
+                             "folder the library watches, without leaving the scratch copy behind"] = False) -> dict:
+        """Copy or move one or more models, with the companion files they need (textures, .mtl, .bin), into another
+        allowed folder -- for assembling a delivery set, or bringing in a file from somewhere else. Only available with
+        --allow-copy. Previews by default: show what would happen, and call again with dry_run=false to do it. Nothing at
+        the destination is ever overwritten -- a clashing name gets a number instead, the same as the app's own file
+        manager. By default the originals are left in place; with move=true they are taken away instead, except a
+        companion another model in the same folder also uses, which is always copied so that model is not broken."""
+        return fileops_tools.copy_models(cfg, paths, dest, dry_run, move)
 
     @app.tool()
     @_safe
