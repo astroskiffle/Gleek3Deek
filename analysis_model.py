@@ -234,14 +234,16 @@ LOD_LEVELS = [(50, 0.5), (25, 0.75), (10, 0.9)]       # (label: % of triangles k
 
 
 def lod_decimate(pd, reduction: float, ignore_uv: bool = False):
-    """Quadric-decimated copy of one part, keeping UVs and normals where the filter allows. Texture seams
-    are borders of the mesh (their vertices are split), and the decimator protects borders -- a model with a lot
-    of small UV islands has a lot of protected borders, and can come apart unevenly at an aggressive reduction.
-    ignore_uv=True lets the decimator collapse straight through UV seams instead of protecting them, for a model
-    whose texture alignment does not matter here (a collision mesh, a distant LOD, a silhouette level) or to see
-    how much of a model's LOD trouble is the seams versus its topology (see gleek_inspect's lod_risk). The UV
-    coordinates are dropped from the result rather than carried through mangled, so the part comes back honestly
-    untextured, not textured-looking but wrong. None on failure."""
+    """Quadric-decimated copy of one part, keeping UVs and normals where the filter allows. A UV seam splits a
+    vertex into one copy per side, at the same position but with a different texture coordinate -- that split is
+    real mesh topology (each side is a genuine one-triangle-wide boundary edge), and the decimator protects
+    boundaries from collapsing, so a model with a lot of small UV islands has a lot of protected edges and can
+    come apart unevenly at an aggressive reduction. ignore_uv=True welds those split copies back together by
+    position first (ignoring the mismatched UVs that caused the split), so the seam stops being a boundary and the
+    decimator can collapse straight through it, then drops the UV coordinates outright rather than keep a now-
+    arbitrary, meaningless value per merged point -- for a model whose texture alignment does not matter here (a
+    collision mesh, a distant LOD, a silhouette level), or to see how much of a model's LOD trouble is the seams
+    versus its topology (see gleek_inspect's lod_risk). None on failure."""
     if pd is None:
         return None
     tf = vtkTriangleFilter()
@@ -250,11 +252,17 @@ def lod_decimate(pd, reduction: float, ignore_uv: bool = False):
     tf.PassVertsOff()
     tf.Update()
     tri = tf.GetOutput()
+    if ignore_uv:
+        weld = vtkCleanPolyData()
+        weld.SetInputData(tri)
+        weld.ConvertPolysToLinesOff()
+        weld.ConvertLinesToPointsOff()
+        weld.Update()
+        tri = weld.GetOutput()
+        tri.GetPointData().SetTCoords(None)        # whatever single value survived the merge, it is not trustworthy
     if tri.GetNumberOfPolys() < 100:
         out = vtkPolyData()
         out.ShallowCopy(tri)
-        if ignore_uv:
-            out.GetPointData().SetTCoords(None)
         return out
     had_normals = tri.GetPointData().GetNormals() is not None
     dec = vtkQuadricDecimation()
@@ -281,8 +289,6 @@ def lod_decimate(pd, reduction: float, ignore_uv: bool = False):
         out = nf.GetOutput()
     res = vtkPolyData()
     res.ShallowCopy(out)
-    if ignore_uv:
-        res.GetPointData().SetTCoords(None)
     return res
 
 

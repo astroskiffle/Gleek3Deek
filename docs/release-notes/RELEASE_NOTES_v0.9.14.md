@@ -46,3 +46,11 @@
   level) -- or to check how much of a model's LOD trouble is the seams themselves rather than its topology, by
   comparing a run with the box checked against one without. Those levels come back honestly untextured (the UV
   coordinates are dropped, not carried through mangled) rather than textured-looking but wrong.
+
+  **Correction, same day:** the checkbox as first shipped only stopped the decimator from weighting UV distortion
+  -- it made little or no difference, because a UV seam's protection does not actually come from that weighting.
+  A seam splits a vertex into one copy per side, at the same position but with a different texture coordinate,
+  and that split is real mesh topology: each side is a genuine one-triangle-wide boundary edge, which the
+  decimator protects regardless of any UV-related setting. "Ignore UV seams" now welds those split copies back
+  together by position first, which is what actually removes the boundary, before dropping the UV coordinates
+  as before.
