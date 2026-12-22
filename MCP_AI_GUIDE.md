@@ -36,6 +36,7 @@ An offline 3D model viewer for Windows (Python, Qt and VTK). It opens GLB, glTF,
 | `gleek_animate` | A turntable or an explode animation. |
 | `gleek_compare_images` | Shows exactly how two pictures differ. Use it to check a change instead of judging by eye. `noticeable_pct` is what a person would see; `changed_pct` also counts noise. |
 | `gleek_compare_models` | Compares two models (an original and its optimised copy): renders each view of both from the same camera, compares each pair and reports triangles, parts, texture memory and file size side by side, in one picture. |
+| `gleek_compare_roundtrip` | Checks a model before and after a round trip through another tool (e.g. a Blender MCP clean-up/regeneration pass) for things a picture alone would miss: a dropped skin/animation, a lost texture channel, an unexpected material/triangle count jump, a changed orientation, or a flipped alpha/double-sided flag. Read-only, no flag, no rendering. |
 | `gleek_export` | Converts a model to STL, OBJ, GLB or PLY and writes it into the output folder. Needs no permission flag (only `--out`, like a render); never touches the source model. `simplify` reduces the triangle count but is not available for GLB, and drops materials for OBJ too. |
 
 ### Work with a collection (read only)

@@ -26,6 +26,7 @@ import mcp_insight as insight
 import mcp_library_write as libwrite
 import mcp_notes as notes_tools
 import mcp_rename as rename_tools
+import mcp_roundtrip as roundtrip_tools
 import mcp_suggest as suggest
 import mcp_tidy as tidy
 import mcp_visual as visual
@@ -78,7 +79,11 @@ INSTRUCTIONS = (
     "to STL, OBJ, GLB or PLY and writes it into the output folder; it needs no permission flag (only --out, like a render) and never touches "
     "the source model. gleek_copy_models copies (or, with move=true, moves) models, with the companion files they need, into another "
     "allowed folder for assembling a delivery set or bringing in a file from elsewhere; only with --allow-copy, previewing first, and it "
-    "never overwrites the destination or touches a companion shared with another model. gleek_rename_model renames "
+    "never overwrites the destination or touches a companion shared with another model. After a model has been out to another tool and "
+    "back (for example a Blender MCP clean-up or regeneration pass), gleek_compare_roundtrip checks the before and after glTF/GLB for things "
+    "a picture alone would miss: a dropped skin/animation, a lost texture channel, an unexpected material/triangle count jump, a changed "
+    "orientation, or a flipped alpha/double-sided flag; read-only, no flag needed, no desktop session needed (it never renders). "
+    "gleek_rename_model renames "
     "one model file in place, keeping its tags, colour, rating and review notes attached; only with --allow-rename, previewing first, and "
     "it never changes the file's extension or touches a texture/.mtl it uses. Paths must be absolute and "
     "inside the folders the user allowed. "
@@ -665,6 +670,19 @@ def build_server(cfg: core.Config):
         except BaseException:
             core.drop_if_empty(cfg, out_dir)
             raise
+
+    @app.tool()
+    @_safe
+    def gleek_compare_roundtrip(before: AbsPath, after: AbsPath) -> dict:
+        """Check a model before and after it went through another tool (for example a Blender MCP clean-up or
+        regeneration pass) for things a picture comparison alone would miss: a dropped skin or animation (often only
+        noticed once the clip is previewed, not in a still), a texture channel (normal, occlusion, emissive...) that no
+        material has anymore, an unexpected material or triangle count jump, a changed root-level orientation (often
+        just Blender's Z-up vs glTF's Y-up), or a material that flipped alpha mode or double-sided rendering. Needs no
+        permission flag: read-only, and does not render anything, so no desktop session is needed. Only glTF and GLB
+        for now -- the same files gleek_inspect's `lint` section checks. Pair it with gleek_compare_models for the
+        visual side of the comparison."""
+        return roundtrip_tools.compare_roundtrip(cfg, before, after)
 
     def _model_numbers(model) -> dict:
         res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("textures",))), cfg.timeout)

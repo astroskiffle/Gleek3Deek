@@ -9,6 +9,13 @@ Each came up for real on one model (a 3.5M-triangle scan reduced to 250k triangl
 - node_scale: positions stored very large and scaled down by the node (or the other way round).
 - uv_degenerate: triangles whose UVs have no area (one texel smeared over the whole triangle).
 
+Also here: round-trip checks (check_roundtrip), for a model that went out to another tool (for example a Blender MCP
+clean-up/regeneration pass -- see gleek_copy_models' move option) and came back. These compare two files instead of
+reading one, for problems a visual diff alone would miss because they don't show up as a pixel difference in a
+default render: a dropped skin or animation (only noticed once you preview it -- the exact shape of the embedded
+animation bug this project hit once already), a texture channel no material has anymore, an unexpected material or
+triangle count jump, a changed root-level orientation, or a flipped alpha/double-sided flag.
+
 Pure: reads the file itself (json, struct, numpy, Pillow), no viewer, Qt or VTK, so it is easy to test. Only glTF and GLB for now:
 other formats get a note saying the checks were skipped."""
 from __future__ import annotations
@@ -16,6 +23,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import struct
 
@@ -456,6 +464,194 @@ def check_uv_degenerate(g: Gltf) -> list:
                         f"over the triangle), most in '{rows[0][0]}' ({rows[0][1]} of {rows[0][2]}). Usually stretched or collapsed "
                         "UVs after simplifying; re-unwrap or relax those areas if they show.",
              "details": {"meshes": [{"mesh": r[0], "triangles": r[1], "of": r[2]} for r in rows[:50]]}}]
+
+
+# ----------------------------------------------------------------------------------------------- the round-trip checks
+
+_ROLE_SLOTS = {
+    "base colour": lambda m: (m.get("pbrMetallicRoughness") or {}).get("baseColorTexture"),
+    "roughness/metal": lambda m: (m.get("pbrMetallicRoughness") or {}).get("metallicRoughnessTexture"),
+    "normal": lambda m: m.get("normalTexture"),
+    "occlusion": lambda m: m.get("occlusionTexture"),
+    "emissive": lambda m: m.get("emissiveTexture"),
+}
+
+
+def _material_roles(m: dict) -> set:
+    """Which texture roles a material slot uses, straight from the material's own JSON -- no image needs to load."""
+    return {role for role, get in _ROLE_SLOTS.items() if get(m)}
+
+
+def _anim_summary(g: Gltf) -> dict:
+    skins, anims = g.doc.get("skins", []), g.doc.get("animations", [])
+    return {"skins": len(skins), "animations": len(anims),
+            "channels": sum(len(a.get("channels", [])) for a in anims),
+            "joints": sum(len(s.get("joints", [])) for s in skins)}
+
+
+def check_roundtrip_animation(before: Gltf, after: Gltf) -> list:
+    """A skin or animation present before and gone (or much smaller) after."""
+    b, a = _anim_summary(before), _anim_summary(after)
+    if (b["skins"] or b["animations"]) and not (a["skins"] or a["animations"]):
+        return [{"check": "roundtrip_animation_dropped", "level": "warn",
+                 "message": f"the original has {b['skins']} skin(s) and {b['animations']} animation(s) "
+                            f"({b['channels']} channel(s) driving {b['joints']} joint(s)), but the regenerated file has "
+                            "none at all. This often only shows up once you preview the clip, not in a still picture -- "
+                            "check whether the round trip was meant to keep the rig/animation (a modifier applied, or "
+                            "the exporter not told to include it).",
+                 "details": {"before": b, "after": a}}]
+    if b["channels"] and a["channels"] and a["channels"] < b["channels"] * 0.5:
+        return [{"check": "roundtrip_animation_shrunk", "level": "info",
+                 "message": f"the original had {b['channels']} animation channel(s) across {b['animations']} clip(s); "
+                            f"the regenerated file only has {a['channels']}. Some clips or bones may have been lost -- "
+                            "worth previewing the animation to confirm it still looks right.",
+                 "details": {"before": b, "after": a}}]
+    return []
+
+
+def check_roundtrip_texture_channels(before: Gltf, after: Gltf) -> list:
+    """A texture role (normal, occlusion, emissive, ...) used somewhere before, used nowhere after."""
+    def roles(g):
+        mats = g.doc.get("materials", [])
+        return set().union(*(_material_roles(m) for m in mats)) if mats else set()
+    before_roles, after_roles = roles(before), roles(after)
+    lost = before_roles - after_roles
+    if not lost:
+        return []
+    return [{"check": "roundtrip_texture_channel_dropped", "level": "warn",
+             "message": f"the original used {', '.join(sorted(lost))} somewhere, but no material in the regenerated "
+                        "file has it anymore. Confirm this wasn't dropped by the exporter's channel settings.",
+             "details": {"before_roles": sorted(before_roles), "after_roles": sorted(after_roles), "lost": sorted(lost)}}]
+
+
+def _counts(g: Gltf) -> dict:
+    """Materials, meshes, primitives and an approximate triangle count, from accessor metadata alone (no buffer reads)."""
+    meshes = g.doc.get("meshes", [])
+    prims, tris = 0, 0
+    for m in meshes:
+        for pr in m.get("primitives", []):
+            prims += 1
+            if pr.get("mode", 4) != 4:
+                continue
+            idx = pr.get("indices")
+            a = idx if idx is not None else pr.get("attributes", {}).get("POSITION")
+            if a is not None:
+                try:
+                    tris += g.doc["accessors"][a]["count"] // 3
+                except (KeyError, IndexError, TypeError):
+                    pass
+    return {"materials": len(g.doc.get("materials", [])), "meshes": len(meshes), "primitives": prims, "triangles": tris}
+
+
+def check_roundtrip_counts(before: Gltf, after: Gltf) -> list:
+    """An unexplained jump in material count (a duplicated 'Wood.001') or triangle count (too much/too little change)."""
+    b, a = _counts(before), _counts(after)
+    found = []
+    if b["materials"] and a["materials"] > b["materials"] * 1.5:
+        found.append({"check": "roundtrip_material_count_jump", "level": "info",
+                      "message": f"material count went from {b['materials']} to {a['materials']}. Blender's join/boolean "
+                                 "operations sometimes duplicate a material (e.g. 'Wood.001') instead of reusing the "
+                                 "original; worth a quick look for unintended duplicates.",
+                      "details": {"before": b["materials"], "after": a["materials"]}})
+    if b["triangles"] and a["triangles"]:
+        ratio = a["triangles"] / b["triangles"]
+        if ratio < 0.05 or ratio > 20:
+            found.append({"check": "roundtrip_triangle_count_outlier", "level": "info",
+                          "message": f"triangle count went from {b['triangles']:,} to {a['triangles']:,} ({ratio:.2g}x). "
+                                     "Confirm this was the intended amount of simplification or added detail.",
+                          "details": {"before": b["triangles"], "after": a["triangles"], "ratio": round(ratio, 3)}})
+    return found
+
+
+def _root_rotation_degrees(g: Gltf) -> float | None:
+    """The largest rotation (degrees from identity) on a node with no parent, or None if there are no nodes to check."""
+    nodes = g.doc.get("nodes", [])
+    if not nodes:
+        return None
+    is_child = set()
+    for n in nodes:
+        is_child.update(n.get("children", []))
+    best = 0.0
+    for i, n in enumerate(nodes):
+        if i in is_child:
+            continue
+        q = n.get("rotation")
+        if not q or len(q) != 4:
+            continue
+        w = max(-1.0, min(1.0, abs(float(q[3]))))
+        best = max(best, math.degrees(2 * math.acos(w)))
+    return best
+
+
+def check_roundtrip_orientation(before: Gltf, after: Gltf) -> list:
+    """A root-level rotation that changed a lot -- often how an exporter corrects Blender's Z-up scene for glTF's
+    Y-up convention, but worth a sanity check that the model still faces the right way."""
+    b, a = _root_rotation_degrees(before), _root_rotation_degrees(after)
+    if b is None or a is None or abs(a - b) <= 30:
+        return []
+    return [{"check": "roundtrip_orientation_changed", "level": "info",
+             "message": f"the root-level rotation changed from about {b:.0f}\u00b0 to {a:.0f}\u00b0 between the original "
+                        "and the regenerated file. Often just how Blender's exporter corrects for its Z-up scene "
+                        "against glTF's Y-up convention, but worth confirming the model still faces the right way.",
+             "details": {"before_degrees": round(b, 1), "after_degrees": round(a, 1)}}]
+
+
+def check_roundtrip_alpha_doublesided(before: Gltf, after: Gltf) -> list:
+    """A material, matched by name, that changed alpha mode or double-sided rendering."""
+    bm = {m.get("name"): m for m in before.doc.get("materials", []) if m.get("name")}
+    am = {m.get("name"): m for m in after.doc.get("materials", []) if m.get("name")}
+    found = []
+    for name in sorted(set(bm) & set(am)):
+        b, a = bm[name], am[name]
+        b_alpha, a_alpha = b.get("alphaMode", "OPAQUE"), a.get("alphaMode", "OPAQUE")
+        b_ds, a_ds = bool(b.get("doubleSided")), bool(a.get("doubleSided"))
+        if b_alpha != a_alpha:
+            found.append({"check": "roundtrip_alpha_mode_changed", "level": "info",
+                          "message": f"material '{name}' changed alpha mode from {b_alpha} to {a_alpha}. Confirm "
+                                     "transparency/cutout still looks right.",
+                          "details": {"material": name, "before": b_alpha, "after": a_alpha}})
+        if b_ds != a_ds:
+            found.append({"check": "roundtrip_double_sided_changed", "level": "info",
+                          "message": f"material '{name}' {'gained' if a_ds else 'lost'} double-sided rendering. Confirm "
+                                     "thin or open geometry using it still renders correctly from both sides.",
+                          "details": {"material": name, "before": b_ds, "after": a_ds}})
+    return found
+
+
+ROUNDTRIP_CHECKS = (check_roundtrip_animation, check_roundtrip_texture_channels, check_roundtrip_counts,
+                     check_roundtrip_orientation, check_roundtrip_alpha_doublesided)
+
+
+def check_roundtrip(before_path: str, after_path: str) -> dict:
+    """Compare a model before and after a round trip through another tool (for example Blender), for problems that a
+    visual/pixel comparison alone would miss: a dropped skin or animation, a texture channel that vanished, an
+    unexpected material or triangle count jump, a changed root-level orientation, or a flipped alpha/double-sided
+    flag. {'findings': [...], 'ran': [...]}, or {'skipped': reason} if either file isn't glTF/GLB."""
+    for label, p in (("before", before_path), ("after", after_path)):
+        if os.path.splitext(p)[1].lower() not in (".gltf", ".glb"):
+            return {"skipped": f"these checks read glTF and GLB files only (for now); the '{label}' file is not one", "findings": []}
+    try:
+        before = Gltf(before_path)
+    except (OSError, ValueError) as e:
+        return {"skipped": f"could not read the 'before' file for the checks: {e}", "findings": []}
+    try:
+        after = Gltf(after_path)
+    except (OSError, ValueError) as e:
+        return {"skipped": f"could not read the 'after' file for the checks: {e}", "findings": []}
+    found, ran, failed = [], [], []
+    for fn in ROUNDTRIP_CHECKS:
+        name = fn.__name__.replace("check_roundtrip_", "")
+        try:
+            found += fn(before, after)
+            ran.append(name)
+        except Exception as e:                      # one damaged part of a file must not stop the other checks
+            failed.append(f"{name}: {type(e).__name__}")
+    order = {"warn": 0, "info": 1}
+    found.sort(key=lambda f: order.get(f["level"], 2))
+    out = {"findings": found, "ran": ran}
+    if failed:
+        out["could_not_run"] = failed
+    return out
 
 
 CHECKS = (check_jpeg_chroma, check_uv_padding, check_emissive, check_node_scale, check_uv_degenerate)

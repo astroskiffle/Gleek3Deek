@@ -19,3 +19,13 @@
   it in a folder the library already watches without leaving the scratch copy behind. Still needs `--allow-copy`,
   still previews by default, still never overwrites the destination, and a companion file shared with another
   model is always copied rather than taken, so that model is never broken.
+
+- **New tool: `gleek_compare_roundtrip`, for a model that went out to another tool and came back.** A visual/pixel
+  comparison (`gleek_compare_models`) only catches what shows up as a changed pixel in a still render. Several real
+  failure modes of a Blender-style round trip do not: a dropped skin or animation (the exact shape of a bug this
+  project already hit once -- it only shows up once the clip is previewed), a texture channel (normal, occlusion,
+  emissive, ...) no material has anymore, an unexplained material or triangle count jump, a root-level orientation
+  change (often just Blender's Z-up vs glTF's Y-up), or a material that flipped alpha mode or double-sided
+  rendering. The new tool reads the before/after glTF/GLB files' own JSON for these -- no rendering, no desktop
+  session, no permission flag -- the same pure approach `gleek_inspect`'s `lint` section already uses, just on two
+  files instead of one.
