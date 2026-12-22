@@ -1,6 +1,13 @@
 # Gleek3Deek v0.9.14
 
-(In progress. Entries are added here as each change is made.)
+Adds a round-trip workflow for cleaning up or regenerating a model elsewhere (Blender's MCP connector, for
+example) and bringing it back into the library: `gleek_copy_models` can now move rather than only copy, and a new
+`gleek_compare_roundtrip` tool catches what a pixel comparison alone misses (a dropped skin/animation, a lost
+texture channel, a material or triangle-count jump, a changed orientation, a flipped alpha mode). `gleek_inspect`
+can also warn beforehand, from non-manifold edges, duplicate faces and UV island count, that a model is likely to
+come apart unevenly under LOD reduction, and the Mesh tab's LOD preview gained an "Ignore UV seams" option for a
+collision mesh, a distant LOD, or to check how much of a model's LOD trouble is the seams themselves. Also fixes
+the path-traced render carrying the wrong colours after previewing a rigged glTF/GLB animation and stopping it.
 
 ## Fixed
 
@@ -41,16 +48,11 @@
   `uv`), so the risk shows up beforehand instead of after the model breaks.
 
 - **The Mesh tab's "Level of detail" section can now ignore UV seams.** A new "Ignore UV seams (untextured)"
-  checkbox lets the simplifier collapse straight through texture seams instead of protecting them, for a cleaner
-  and more even result when texture alignment does not matter here (a collision mesh, a distant LOD, a silhouette
-  level) -- or to check how much of a model's LOD trouble is the seams themselves rather than its topology, by
-  comparing a run with the box checked against one without. Those levels come back honestly untextured (the UV
-  coordinates are dropped, not carried through mangled) rather than textured-looking but wrong.
-
-  **Correction, same day:** the checkbox as first shipped only stopped the decimator from weighting UV distortion
-  -- it made little or no difference, because a UV seam's protection does not actually come from that weighting.
-  A seam splits a vertex into one copy per side, at the same position but with a different texture coordinate,
-  and that split is real mesh topology: each side is a genuine one-triangle-wide boundary edge, which the
-  decimator protects regardless of any UV-related setting. "Ignore UV seams" now welds those split copies back
-  together by position first, which is what actually removes the boundary, before dropping the UV coordinates
-  as before.
+  checkbox welds a model's UV-seam vertex splits back together by position before simplifying, so the decimator
+  can collapse straight through what would otherwise be a protected boundary. A seam always splits a vertex into
+  one position-coincident copy per side, and each side is a genuine one-triangle-wide boundary edge that most
+  decimators (quadric decimation included) protect from collapsing, whatever UV-related setting is or isn't on.
+  Useful for a collision mesh, a distant LOD or a silhouette level where texture alignment doesn't matter, or to
+  check how much of a model's LOD trouble is the seams themselves versus its topology, by comparing a run with the
+  box checked against one without. Those levels come back honestly untextured (the UV coordinates are dropped
+  outright, not carried through mangled) rather than textured-looking but wrong.
