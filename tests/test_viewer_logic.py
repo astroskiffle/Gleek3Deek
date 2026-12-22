@@ -328,6 +328,14 @@ def test_lod_generate_without_a_model_does_nothing():
     assert v._lod_task is None
 
 
+@needs_stubs
+def test_clear_scene_also_forgets_whether_uv_seams_were_ignored():
+    v = make_viewer("Y")
+    v._lod_ignore_uv = True
+    v.clear_scene()
+    assert v._lod_ignore_uv is False
+
+
 # ---------- shading modes and views -----------------------------------------------------------------------------
 def _model(v):
     v.actors = [MagicMock()]

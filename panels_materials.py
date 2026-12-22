@@ -606,9 +606,16 @@ class MaterialsPanel(QWidget):
                            "one part at a time, in the background.")
         lod_intro.setWordWrap(True)
         ll.addWidget(lod_intro)
+        self.lod_ignore_uv = QCheckBox("Ignore UV seams (untextured)")
+        self.lod_ignore_uv.setToolTip("Let the simplifier collapse straight through texture seams instead of "
+                                     "protecting them, for a cleaner, more even result -- for a collision mesh, a "
+                                     "distant LOD or a silhouette level where texture alignment does not matter, "
+                                     "or to see how much of this model's trouble under simplification is the seams "
+                                     "rather than its topology. These levels come back with no texture mapping.")
+        ll.addWidget(self.lod_ignore_uv)
         self.lod_btn = QPushButton("Generate LOD previews (50%, 25%, 10%)")
         self.lod_btn.setToolTip("Not done automatically: simplifying a large model takes a while")
-        self.lod_btn.clicked.connect(lambda: viewer.lod_generate())
+        self.lod_btn.clicked.connect(lambda: viewer.lod_generate(ignore_uv=self.lod_ignore_uv.isChecked()))
         ll.addWidget(self.lod_btn)
         self.lod_state = QLabel("")
         self.lod_state.setWordWrap(True)
@@ -626,9 +633,11 @@ class MaterialsPanel(QWidget):
         ll.addWidget(self.lod_table)
         lod_hint = QLabel("A level shows the model as it would look after simplifying; it does not change your "
                           "file. Texture seams are kept as borders, so UVs hold up, but very low levels can still "
-                          "stretch textures. Exports always use the original geometry. Switching level clears the "
-                          "UV, mesh and measurement results above, because they describe the geometry that was "
-                          "showing.")
+                          "stretch textures, and a model with a lot of small UV islands can come apart unevenly "
+                          "right at those seams. Turn on 'Ignore UV seams' above to let the simplifier collapse "
+                          "through them instead; those levels come back untextured. Exports always use the "
+                          "original geometry. Switching level clears the UV, mesh and measurement results above, "
+                          "because they describe the geometry that was showing.")
         lod_hint.setObjectName("barLabel")
         lod_hint.setWordWrap(True)
         ll.addWidget(lod_hint)
@@ -1214,6 +1223,7 @@ class MaterialsPanel(QWidget):
         v = self.viewer
         busy = v._lod_task is not None
         self.lod_btn.setEnabled(bool(v.actors) and not busy and v._lod_sets is None)
+        self.lod_ignore_uv.setEnabled(bool(v.actors) and not busy and v._lod_sets is None)
         self.lod_state.setText(v.lod_status if v.actors else "Open a model to preview its levels of detail.")
         self.lod_box.blockSignals(True)
         self.lod_box.clear()
@@ -1234,7 +1244,8 @@ class MaterialsPanel(QWidget):
                 if inf:
                     rows.append((f"{lvl}% level", f"{inf['tris']:,}", f"{inf['verts']:,}", f"{100.0 * inf['tris'] / t0:.0f}%"))
                     if not inf["tcoords"]:
-                        note = "<br><i>Some parts lost their UVs in simplification.</i>"
+                        note = ("<br><i>UV seams were ignored, so these levels have no texture mapping.</i>" if v._lod_ignore_uv
+                                else "<br><i>Some parts lost their UVs in simplification.</i>")
             self.lod_table.setText("<table><tr><td style='padding-right:12px'></td><td style='padding-right:12px'><b>Triangles</b></td>"
                                    "<td style='padding-right:12px'><b>Vertices</b></td><td><b>Kept</b></td></tr>"
                                    + "".join(f"<tr><td style='padding-right:12px'>{a}</td><td>{b}</td><td>{c}</td><td>{d}</td></tr>"

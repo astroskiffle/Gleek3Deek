@@ -39,3 +39,10 @@
   aggressive. Asking for both the `mesh` and `uv` sections together now adds a `lod_risk` verdict (low/medium/high)
   built from exactly those two numbers (non-manifold edges and duplicate faces from `mesh`, UV island count from
   `uv`), so the risk shows up beforehand instead of after the model breaks.
+
+- **The Mesh tab's "Level of detail" section can now ignore UV seams.** A new "Ignore UV seams (untextured)"
+  checkbox lets the simplifier collapse straight through texture seams instead of protecting them, for a cleaner
+  and more even result when texture alignment does not matter here (a collision mesh, a distant LOD, a silhouette
+  level) -- or to check how much of a model's LOD trouble is the seams themselves rather than its topology, by
+  comparing a run with the box checked against one without. Those levels come back honestly untextured (the UV
+  coordinates are dropped, not carried through mangled) rather than textured-looking but wrong.

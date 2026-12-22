@@ -19,8 +19,9 @@ class AnalysisMixin:
         self._lod_task = None
         self._lod_token += 1
         self._lod_sets, self._lod_info, self._lod_level, self.lod_status = None, {}, 0, ""
+        self._lod_ignore_uv = False
 
-    def lod_generate(self):
+    def lod_generate(self, ignore_uv: bool = False):
         if not self.actors or self._lod_task is not None:
             return
         inputs = []
@@ -36,7 +37,8 @@ class AnalysisMixin:
             self.message.emit("There is no mesh data to simplify")
             return
         self._lod_token += 1
-        task = LodTask(self._lod_token, inputs)
+        self._lod_ignore_uv = ignore_uv
+        task = LodTask(self._lod_token, inputs, ignore_uv=ignore_uv)
         task.signals.progress.connect(self._lod_progress)
         task.signals.done.connect(self._lod_done)
         task.signals.failed.connect(self._lod_failed)

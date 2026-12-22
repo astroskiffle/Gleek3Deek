@@ -233,9 +233,15 @@ def write_mesh(pd, path: str, kind: str, binary: bool):
 LOD_LEVELS = [(50, 0.5), (25, 0.75), (10, 0.9)]       # (label: % of triangles kept, reduction asked of the decimator)
 
 
-def lod_decimate(pd, reduction: float):
+def lod_decimate(pd, reduction: float, ignore_uv: bool = False):
     """Quadric-decimated copy of one part, keeping UVs and normals where the filter allows. Texture seams
-    are borders of the mesh (their vertices are split), and the decimator protects borders. None on failure."""
+    are borders of the mesh (their vertices are split), and the decimator protects borders -- a model with a lot
+    of small UV islands has a lot of protected borders, and can come apart unevenly at an aggressive reduction.
+    ignore_uv=True lets the decimator collapse straight through UV seams instead of protecting them, for a model
+    whose texture alignment does not matter here (a collision mesh, a distant LOD, a silhouette level) or to see
+    how much of a model's LOD trouble is the seams versus its topology (see gleek_inspect's lod_risk). The UV
+    coordinates are dropped from the result rather than carried through mangled, so the part comes back honestly
+    untextured, not textured-looking but wrong. None on failure."""
     if pd is None:
         return None
     tf = vtkTriangleFilter()
@@ -247,12 +253,16 @@ def lod_decimate(pd, reduction: float):
     if tri.GetNumberOfPolys() < 100:
         out = vtkPolyData()
         out.ShallowCopy(tri)
+        if ignore_uv:
+            out.GetPointData().SetTCoords(None)
         return out
     had_normals = tri.GetPointData().GetNormals() is not None
     dec = vtkQuadricDecimation()
     dec.SetInputData(tri)
     dec.SetTargetReduction(float(reduction))
-    for name in ("AttributeErrorMetricOn", "TCoordsAttributeOn", "NormalsAttributeOn"):
+    attrs = ("AttributeErrorMetricOn", "NormalsAttributeOn") if ignore_uv else \
+        ("AttributeErrorMetricOn", "TCoordsAttributeOn", "NormalsAttributeOn")
+    for name in attrs:
         try:
             getattr(dec, name)()
         except Exception:
@@ -271,6 +281,8 @@ def lod_decimate(pd, reduction: float):
         out = nf.GetOutput()
     res = vtkPolyData()
     res.ShallowCopy(out)
+    if ignore_uv:
+        res.GetPointData().SetTCoords(None)
     return res
 
 

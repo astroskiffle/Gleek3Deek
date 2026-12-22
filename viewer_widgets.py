@@ -92,9 +92,9 @@ class _LodSignals(QObject):
 class LodTask(QRunnable):
     """Builds the LOD levels for every part in the background."""
 
-    def __init__(self, token: int, inputs: list):
+    def __init__(self, token: int, inputs: list, ignore_uv: bool = False):
         super().__init__()
-        self.token, self.inputs = token, inputs
+        self.token, self.inputs, self.ignore_uv = token, inputs, ignore_uv
         self.cancelled = False
         self.signals = _LodSignals()
 
@@ -110,7 +110,7 @@ class LodTask(QRunnable):
                         return
                     self.signals.progress.emit(f"Simplifying to {lvl}%: part {i + 1} of {n} …")
                     try:
-                        outs.append(lod_decimate(pd, red))
+                        outs.append(lod_decimate(pd, red, ignore_uv=self.ignore_uv))
                     except Exception:
                         outs.append(None)
                 res[lvl] = outs

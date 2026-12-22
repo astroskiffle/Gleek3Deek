@@ -531,7 +531,8 @@ The **UV** tab has **Generate UVs…** (also in the **Tools** menu). It makes UV
 
 **Materials & parts → LOD** shows how the model looks with fewer triangles. Press **Generate LOD previews**; the 50%, 25% and 10% levels are built from the original in the background (quadric decimation, one part at a time), so the app stays usable while a large model is processed. A table lists the triangle and vertex counts of each level. Pick a level in the **Show** list to see it on the model, and go back to **Original** at any time.
 
-- Texture seams are borders of the mesh, and the decimator protects borders, so UVs hold up well. Very low levels can still stretch textures; look at the UV tab results on the original for a reference.
+- Texture seams are borders of the mesh, and the decimator protects borders, so UVs hold up well. Very low levels can still stretch textures, and a model with a lot of small UV islands can come apart unevenly right at those seams (see `lod_risk` in the MCP reference below for a way to check this beforehand); look at the UV tab results on the original for a reference.
+- **Ignore UV seams (untextured)**, checked before pressing Generate, lets the simplifier collapse straight through texture seams instead of protecting them -- a cleaner, more even result for a collision mesh, a distant LOD or a silhouette level where texture alignment does not matter, or to see how much of a model's trouble under simplification is the seams rather than its topology. Those levels come back with no texture mapping (the UV coordinates are dropped, not carried through mangled).
 - A level is a preview only: your file is not changed and **exports always use the original geometry**.
 - Switching level clears the UV, mesh and measurement results, because they describe the geometry that was showing. Run them again on the level you want to inspect.
 - Nothing is calculated until you press the button, so loading stays fast.

@@ -180,6 +180,7 @@ class Viewer(HudMixin, DefaultMaterialMixin, ShadingMixin, AAMixin, PerfMixin, E
         self._lod_level = 0                        # 0 = original geometry
         self._lod_task = None
         self._lod_token = 0
+        self._lod_ignore_uv = False                # whether the current _lod_sets were built ignoring UV seams
         self.lod_status = ""
         self.measure_on = False                    # click-to-measure mode
         self._meas_pts: list = []                  # picked world points (A, B, C)
