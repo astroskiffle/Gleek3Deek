@@ -699,6 +699,7 @@ python cli.py ./assets -r --all --report audit.html     # one self-contained web
 | `--measure` | bounding box, oriented box, surface area, volume, centre of mass |
 | `--lod` | triangle counts at the 50%, 25% and 10% levels (slow) |
 | `--lint` | delivery checks for glTF and GLB files: colour JPEGs saved at half colour resolution (small UV islands go greyish), UV islands without padding (lines along seams), parts that only sample black in an emissive map, positions stored at an odd node scale, triangles with collapsed UVs (not part of `--all`) |
+| `--mesh` and `--uv` together | also add `lod_risk`: a heuristic heads-up, from non-manifold edges, duplicate faces, watertightness and UV island count, for whether this model is likely to simplify unevenly (gaps, tears right at a seam or a bad edge) under decimation or LOD reduction. "low" when nothing stands out, "medium" when one of the two mechanisms is present, "high" when both are. Not a guarantee -- it names the same things, before the fact, that `gleek3deek`'s own LOD preview (and most other decimators) treat as protected mesh borders |
 | `--parts` | a list of every part: its number (as in the Parts tab), name, place in the file, size, centre, faces, colour, maps and whether it is shown. Lists are cut at 500 parts. Not part of `--all`; in JSON it is `part_list`. |
 | `--all` | info, textures, mesh, uv and measure |
 | `--units m` / `--units mm:cm` | what one model unit means, and the unit to report in (mm, cm, m, in, ft) |

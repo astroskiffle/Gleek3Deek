@@ -29,3 +29,13 @@
   rendering. The new tool reads the before/after glTF/GLB files' own JSON for these -- no rendering, no desktop
   session, no permission flag -- the same pure approach `gleek_inspect`'s `lint` section already uses, just on two
   files instead of one.
+
+- **`gleek_inspect` can now warn, before you ever run an LOD reduction, that a model is likely to come apart
+  unevenly.** Prompted by a real case: a mesh cleaned up and re-unwrapped in Blender held up fine on screen but
+  broke apart visibly once put through Gleek3Deek's own LOD preview, while a reference model with no UVs at all
+  simplified cleanly. The LOD preview (`vtkQuadricDecimation`, as used by most decimators) protects non-manifold
+  edges and UV-seam boundaries from collapsing, so a mesh with a lot of either has far more protected edges that
+  can decimate at different rates on the two sides of a seam or bad edge -- invisible until the reduction gets
+  aggressive. Asking for both the `mesh` and `uv` sections together now adds a `lod_risk` verdict (low/medium/high)
+  built from exactly those two numbers (non-manifold edges and duplicate faces from `mesh`, UV island count from
+  `uv`), so the risk shows up beforehand instead of after the model breaks.

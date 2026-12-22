@@ -164,6 +164,46 @@ def uv_report(infos: list, th: dict | None = None) -> dict:
     return out
 
 
+LOD_RISK_MIN_ISLANDS = 8          # fewer islands than this: not enough UV-seam fragmentation to worry about
+LOD_RISK_TRIS_PER_ISLAND = 1500   # average triangles per island below this (with enough islands): a lot of seam
+                                   # boundary relative to the mesh's own size
+
+
+def lod_risk(mesh: dict, uv: dict) -> dict | None:
+    """A heads-up, from the numbers the `mesh` and `uv` sections already have, for how evenly this model is likely
+    to hold together under decimation or LOD reduction -- requested by asking for both sections together. Not a
+    guarantee: a heuristic from two real mechanisms a decimator (Gleek3Deek's own LOD preview included) relies on.
+    Most decimators protect non-manifold edges and UV-seam boundaries from collapsing, so the two sides of a seam
+    or a bad edge can end up simplified at different rates -- visible as gaps or tears right at those edges once
+    the reduction gets aggressive, even though the model looks perfectly fine unreduced. None if either section's
+    data is missing."""
+    if not mesh or uv is None:
+        return None
+    tests = mesh.get("tests") or {}
+    nonman = int(mesh.get("nonman_edges") or 0)
+    dupface = int(tests.get("dupface") or 0)
+    watertight = mesh.get("watertight")
+    tris = int(mesh.get("tris") or 0)
+    islands = int(uv.get("islands") or 0)
+
+    reasons, details = [], {"nonman_edges": nonman, "duplicate_faces": dupface, "watertight": watertight,
+                             "uv_islands": islands, "triangles": tris}
+    messy = bool(nonman or dupface or watertight is False)
+    if messy:
+        reasons.append(f"{nonman} non-manifold edge(s) and {dupface} duplicate/overlapping face(s) "
+                       f"(watertight: {bool(watertight)})")
+    seamy = bool(uv.get("has_uv")) and islands >= LOD_RISK_MIN_ISLANDS and tris and tris // islands < LOD_RISK_TRIS_PER_ISLAND
+    if seamy:
+        reasons.append(f"{islands} UV islands across {tris:,} triangles (about {tris // max(islands, 1):,} triangles "
+                        "per island)")
+    if not reasons:
+        return {"level": "low", "message": "no sign of the mesh or UV-seam issues that commonly make decimation "
+                "uneven.", "details": details}
+    level = "high" if messy and seamy else "medium"
+    message = ("likely to simplify unevenly under decimation/LOD reduction: " + "; ".join(reasons) + ". Clean up "
+               "non-manifold/duplicate geometry first, keep UV seams few and deliberate, and where practical "
+               "generate LOD levels from the mesh before its final UV unwrap rather than after.")
+    return {"level": level, "message": message, "details": details}
 
 
 def uv_part_triangles(pd):
@@ -480,6 +520,11 @@ def audit_model(actors: list, path: str, want, units=("m", "m"), density=None) -
             except Exception:
                 infos.append(None)
         res["uv"] = uv_report(infos)
+
+    if "mesh" in want and "uv" in want:        # a heads-up only meaningful with both sections' numbers in hand
+        r = lod_risk(res.get("mesh") or {}, res.get("uv"))
+        if r is not None:
+            res["lod_risk"] = r
 
     if "measure" in want:
         idx_parts = world_parts_indexed(actors)
