@@ -9,7 +9,8 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QPushButton, QSlider
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QSpinBox
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QListView, QListWidget, QStackedWidget, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QListView, QListWidget, QSizePolicy, QStackedWidget, QVBoxLayout
+import theme
 from analysis import EXPORT_FORMATS
 from tag_pills import PillItemDelegate, TagPillEdit
 
@@ -523,6 +524,15 @@ class _VBox:
     def addLayout(self, lay):
         self._lay.addLayout(lay)
 
+    def addStretch(self, stretch: int = 0):
+        self._lay.addStretch(stretch)
+
+    def setSpacing(self, px: int):
+        self._lay.setSpacing(px)
+
+    def setContentsMargins(self, *m):
+        self._lay.setContentsMargins(*m)
+
 
 class _LibraryScanWorker(QThread):
     """Looks for library entries whose file is gone, searching the given folders by content for ones that just moved; also for favourite
@@ -575,6 +585,28 @@ def _library_row_label(e: dict) -> str:
     return "   —   ".join(bits)
 
 
+class _RowsList(QListWidget):
+    """A list that asks for the height of its rows, `most` at most: no empty space under one row, and long lists scroll. Long paths are
+    shortened in the middle (the whole one is in the tooltip)."""
+
+    def __init__(self, most: int = 6, least: int = 1):
+        super().__init__()
+        self.most, self.least = most, least
+        self.setTextElideMode(Qt.ElideMiddle)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setStyleSheet(f"QListWidget {{ background:{theme.PANEL}; border:1px solid {theme.BORDER}; border-radius:6px; padding:4px; }}")
+
+    def height_of(self, rows: int) -> int:
+        return max(rows, 1) * max(self.sizeHintForRow(0), self.fontMetrics().height() + 8) + 2 * self.frameWidth() + 2
+
+    def sizeHint(self):
+        return QSize(400, self.height_of(max(self.least, min(self.most, self.count()))))
+
+    def minimumSizeHint(self):
+        return QSize(120, self.height_of(max(self.least, min(2, self.count()))))
+
+
 class LibraryCleanupDialog(QDialog):
     """Finds library entries (tags, colour, rating) whose file is gone: re-attaches ones found elsewhere by content,
     and offers to forget the rest. Mirrors exactly what the MCP server's gleek_relink_library/gleek_prune_library
@@ -585,6 +617,7 @@ class LibraryCleanupDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Clean up library")
         self.setMinimumWidth(560)
+        self.resize(660, 420)
         self.library_path = library_path
         self._worker = None
         self.progress = None
@@ -598,15 +631,19 @@ class LibraryCleanupDialog(QDialog):
 
         # ----- page 0: choose where to search for moved files -------------------------------------------
         pick = _VBox()
-        note = QLabel("Checks the tagged, coloured and rated files in the folders below for ones that are missing, and "
-                      "searches the same folders for a copy with the same content (so a file that was only moved "
-                      "or renamed keeps its tags). Add the folder a file may have moved to. Favourite folders that are gone "
-                      "and left-over entries of the visual search index are listed too. Nothing changes until you review "
-                      "the results and apply them.")
+        head = QLabel("Find what is out of date")
+        head.setStyleSheet(f"font-size:16px; font-weight:600; color:{theme.TEXT_BRIGHT};")
+        pick.addWidget(head)
+        note = QLabel("Looks for tagged, coloured and rated files that are missing. A file that was only moved or renamed inside these "
+                      "folders keeps its tags, so add the folder it may have moved to.\n"
+                      "Missing favourite folders and old visual search entries are listed too. Nothing changes until you have seen "
+                      "the results and press Apply.")
+        note.setStyleSheet(f"color:{theme.MUTED};")
         note.setWordWrap(True)
+        pick.setSpacing(8)
         pick.addWidget(note)
         pick.addWidget(QLabel("Search these folders:"))
-        self.roots_list = QListWidget()
+        self.roots_list = _RowsList(most=9, least=4)
         for r in roots:
             self.roots_list.addItem(r)
         pick.addWidget(self.roots_list, 1)
@@ -634,27 +671,37 @@ class LibraryCleanupDialog(QDialog):
 
         # ----- page 1: review what was found -------------------------------------------------------------
         results = _VBox()
+        results.setSpacing(10)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
+        self.summary.setStyleSheet(f"font-size:16px; font-weight:600; color:{theme.TEXT_BRIGHT};")
         results.addWidget(self.summary)
-        self.moves_box, self.moves_list = self._section("Will re-link (found elsewhere, tags kept)")
-        results.addWidget(self.moves_box)
-        self.ambi_box, self.ambi_list = self._section("Ambiguous — left alone (more than one match; needs your choice)")
-        results.addWidget(self.ambi_box)
-        self.drop_box, self.drop_list = self._section("No longer found anywhere — will remove their tags")
-        results.addWidget(self.drop_box)
-        self.fav_box, self.fav_list = self._section("Favourite folders that are gone — will come off the favourites (untick to keep)")
-        results.addWidget(self.fav_box)
-        self.index_box, self.index_list = self._section("Visual search index — will remove entries of models that are gone")
-        results.addWidget(self.index_box)
+        self.notes = QLabel()
+        self.notes.setWordWrap(True)
+        self.notes.setStyleSheet(f"color:{theme.MUTED};")
+        results.addWidget(self.notes)
+        self.moves_box, self.moves_list = self._section(
+            "Moved or renamed files", "Found again by their content. Their tags, colour and rating will follow them.")
+        self.drop_box, self.drop_list = self._section(
+            "Missing files", "Not found in the folders you searched. Their tags, colour and rating will be removed.")
+        self.ambi_box, self.ambi_list = self._section(
+            "Files with more than one match", "Left alone: several files have the same content, so the choice is yours.")
+        self.fav_box, self.fav_list = self._section(
+            "Missing favourite folders", "Will come off your favourites. Untick any you want to keep.")
+        self.index_box, self.index_list = self._section(
+            "Visual search: missing models", "Will be removed from the search index.")
+        for box in (self.moves_box, self.drop_box, self.ambi_box, self.fav_box, self.index_box):
+            results.addWidget(box, 100)
+        results.addStretch(1)                                    # a window made taller first shows more rows, then empty space at the end
         res_box = QDialogButtonBox(QDialogButtonBox.Cancel)
         res_box.rejected.connect(self.reject)
         back_btn = QPushButton("Back")
-        back_btn.clicked.connect(lambda: self.stack.setCurrentIndex(0))
+        back_btn.clicked.connect(lambda: self._show_page(0))
         res_box.addButton(back_btn, QDialogButtonBox.ResetRole)
         self.apply_btn = QPushButton("Apply")
         self.apply_btn.clicked.connect(self._apply)
         res_box.addButton(self.apply_btn, QDialogButtonBox.AcceptRole)
+        self.close_btn = res_box.button(QDialogButtonBox.Cancel)
         results.addWidget(res_box)
         self.stack.addWidget(results.widget)
 
@@ -663,10 +710,26 @@ class LibraryCleanupDialog(QDialog):
         self.done_label = QLabel()
         self.done_label.setWordWrap(True)
         done_page.addWidget(self.done_label)
+        done_page.addStretch(1)
         done_box = QDialogButtonBox(QDialogButtonBox.Close)
         done_box.rejected.connect(self.accept)                   # Close maps to RejectRole; treat it as a plain close
         done_page.addWidget(done_box)
         self.stack.addWidget(done_page.widget)
+        self._show_page(0)
+
+    def _show_page(self, i: int):
+        """Show a page, and make the window as tall as that page needs."""
+        for k in range(self.stack.count()):                       # else the stack is always as tall as its tallest page
+            self.stack.widget(k).setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if k == i else QSizePolicy.Ignored)
+        self.stack.setCurrentIndex(i)
+        QTimer.singleShot(0, self._fit)                           # once the texts and lists have been laid out
+
+    def _fit(self):
+        page, m = self.stack.currentWidget().layout(), self.layout().contentsMargins()
+        page.activate()
+        width = self.width() - m.left() - m.right()
+        height = page.totalHeightForWidth(width) if page.hasHeightForWidth() else page.totalSizeHint().height()
+        self.resize(self.width(), min(height + m.top() + m.bottom(), int(self.screen().availableGeometry().height() * 0.9)))
 
     # ----- page 0: folders ------------------------------------------------------------------------------
     def _add_root(self):
@@ -719,72 +782,69 @@ class LibraryCleanupDialog(QDialog):
         ambiguous = relink.get("ambiguous", [])
         drops = [] if incomplete else prune.get("entries", [])       # a file the search did not get to is not gone
         favs, self._index_moved, self._index_gone = extra.get("favourites", []), extra.get("index_moved", []), extra.get("index_gone", [])
-        self._fill(self.moves_list, moves, lambda e: _library_row_label(e) + f"   →   {os.path.basename(e['now'])}")
-        self.moves_box.setVisible(bool(moves))
-        self._fill(self.ambi_list, ambiguous, _library_row_label)
-        self.ambi_box.setVisible(bool(ambiguous))
-        self._fill(self.drop_list, drops, _library_row_label)
-        self.drop_box.setVisible(bool(drops))
-        self._fill(self.fav_list, favs, str)
+        self._fill(self.moves_box, self.moves_list, moves, lambda e: _library_row_label(e) + f"   →   {os.path.basename(e['now'])}",
+                   lambda e: f"{e['was']}\n→ {e['now']}")
+        self._fill(self.drop_box, self.drop_list, drops, _library_row_label, lambda e: e["was"])
+        self._fill(self.ambi_box, self.ambi_list, ambiguous, _library_row_label, lambda e: "\n".join([e["was"], *e.get("candidates", [])]))
+        self._fill(self.fav_box, self.fav_list, favs)
         for i in range(self.fav_list.count()):
             self.fav_list.item(i).setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
             self.fav_list.item(i).setCheckState(Qt.Checked)
-        self.fav_box.setVisible(bool(favs))
-        self._fill(self.index_list, [p for _id, p in self._index_gone], str)
-        self.index_box.setVisible(bool(self._index_gone))
-        others = bool(favs or self._index_moved or self._index_gone)
-        if not (moves or drops or ambiguous or others):
-            self.summary.setText("Nothing to clean up: every tagged, coloured or rated file in these folders was found.")
-        else:
-            bits = []
-            if moves:
-                bits.append(f"{len(moves)} file{'s' if len(moves) != 1 else ''} to re-link")
-            if drops:
-                bits.append(f"{len(drops)} entr{'ies' if len(drops) != 1 else 'y'} to forget")
-            if ambiguous:
-                bits.append(f"{len(ambiguous)} ambiguous (left alone)")
-            if favs:
-                bits.append(f"{len(favs)} favourite folder{'s' if len(favs) != 1 else ''} gone")
-            if self._index_gone:
-                bits.append(f"{len(self._index_gone)} search index entr{'ies' if len(self._index_gone) != 1 else 'y'} to remove")
-            if self._index_moved:
-                bits.append(f"{len(self._index_moved)} search index path{'s' if len(self._index_moved) != 1 else ''} to correct")
-            self.summary.setText("Found: " + ", ".join(bits) + ". A backup of the library is made before anything changes.")
-        truncated = relink.get("truncated") or prune.get("truncated")
-        if truncated:
-            self.summary.setText(self.summary.text() + " (Showing the first 200 of each; run again after applying these.)")
+        self._fill(self.index_box, self.index_list, [p for _id, p in self._index_gone])
+        in_library = bool(moves or drops or favs)
+        todo = len(moves) + len(drops) + len(favs) + len(self._index_gone) + len(self._index_moved)
         offline = extra.get("offline", [])
+        if todo:
+            self.summary.setText(f"{todo} thing{'s' if todo != 1 else ''} to clean up")
+        else:
+            self.summary.setText("Nothing to change" if ambiguous or incomplete else "Nothing to clean up")
+        notes = []
+        if todo:
+            notes.append("Nothing changes until you press Apply." + (" A backup of the library is made first." if in_library else ""))
+        elif not (ambiguous or incomplete):
+            notes.append("Every tagged, coloured or rated file in these folders was found.")
+        if self._index_moved:
+            n = len(self._index_moved)
+            notes.append(f"Visual search: the new place of {n} moved model{'s' if n != 1 else ''} will be filled in.")
+        if relink.get("truncated") or prune.get("truncated"):
+            notes.append("Showing the first 200 of each: run this again after applying these.")
         if offline:
-            self.summary.setText(self.summary.text() + f" Left alone, because their drive is not connected: {len(offline)} favourite "
-                                 f"folder{'s' if len(offline) != 1 else ''}.")
+            notes.append(f"{len(offline)} favourite folder{'s are' if len(offline) != 1 else ' is'} on a drive that is not connected, and left alone.")
         if incomplete:
-            self.summary.setText(self.summary.text() + " These folders are too large to search completely, so nothing is offered for "
-                                 "removal: search fewer folders at a time.")
-        self.apply_btn.setEnabled(bool(moves or drops or others))
-        self.stack.setCurrentIndex(1)
-        QTimer.singleShot(0, self._grow)                                 # once the lists have been laid out
-
-    def _grow(self):
-        """Make room for the results, as far as the screen allows; the lists scroll when it does not."""
-        want = max(self.sizeHint().height(), self.minimumSizeHint().height())
-        self.resize(self.width(), max(self.height(), min(want, int(self.screen().availableGeometry().height() * 0.9))))
+            notes.append("These folders are too large to search completely, so nothing is offered for removal: search fewer at a time.")
+        self.notes.setText("\n".join(notes))
+        self.notes.setVisible(bool(notes))
+        self.apply_btn.setEnabled(bool(todo))
+        self.apply_btn.setVisible(bool(todo))
+        self.close_btn.setText("Cancel" if todo else "Close")
+        self._show_page(1)
 
     # ----- results ------------------------------------------------------------------------------------------
-    def _section(self, title: str):
-        box = QGroupBox(title)
-        lay = QVBoxLayout(box)
-        lst = QListWidget()
-        lay.addWidget(lst)
-        return box, lst
+    def _section(self, title: str, about: str):
+        """(a heading with a line about it and a list, the list)"""
+        box = _VBox()
+        box.setContentsMargins(0, 4, 0, 0)
+        box.setSpacing(4)
+        head, line, lst = QLabel(title), QLabel(about), _RowsList()
+        head.setStyleSheet(f"font-weight:600; color:{theme.ACCENT};")
+        line.setStyleSheet(f"color:{theme.MUTED};")
+        line.setWordWrap(True)
+        head.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        box.addWidget(head)
+        box.addWidget(line)
+        box.addWidget(lst, 1)
+        box.widget.heading, box.widget.title = head, title
+        return box.widget, lst
 
-    def _fill(self, widget: QListWidget, rows: list, label_fn):
+    def _fill(self, box, widget: QListWidget, rows: list, label_fn=str, tip_fn=str):
         widget.clear()
         for e in rows:
             widget.addItem(label_fn(e))
-        # as tall as its rows, five at most, and it scrolls when there is less room: all lists have to fit on a laptop's screen together
-        row, frame, n = max(18, widget.sizeHintForRow(0)), 2 * widget.frameWidth() + 4, max(1, min(5, widget.count()))
-        widget.setMinimumHeight(min(n, 2) * row + frame)
-        widget.setMaximumHeight(n * row + frame)
+            widget.item(widget.count() - 1).setToolTip(tip_fn(e))
+        widget.setMaximumHeight(widget.height_of(len(rows)))
+        widget.updateGeometry()
+        box.heading.setText(f"{box.title}  ({len(rows)})")
+        box.setVisible(bool(rows))
 
     # ----- apply ---------------------------------------------------------------------------------------------
     def _apply(self):
@@ -819,7 +879,7 @@ class LibraryCleanupDialog(QDialog):
         if backups:
             text += " A copy of the library from before this change is in " + backups[0] + "."
         self.done_label.setText(text)
-        self.stack.setCurrentIndex(2)
+        self._show_page(2)
 
     def applied(self) -> bool:
         return self._applied

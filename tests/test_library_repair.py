@@ -147,7 +147,7 @@ def test_the_clean_up_window_does_it_all(lib, index, tmp_path):
     scan.run()
     app.processEvents()
     assert dlg.apply_btn.isEnabled() and dlg.fav_list.count() == 2 and dlg.index_list.count() == 1
-    assert "2 favourite folders gone" in dlg.summary.text() and "1 search index path to correct" in dlg.summary.text()
+    assert dlg.summary.text() == "5 things to clean up" and "(2)" in dlg.fav_box.heading.text() and "1 moved model" in dlg.notes.text()
     from PySide6.QtCore import Qt
     keep = next(dlg.fav_list.item(i) for i in range(2) if dlg.fav_list.item(i).text().endswith("gone 2"))
     keep.setCheckState(Qt.Unchecked)
@@ -173,7 +173,29 @@ def test_nothing_is_offered_for_removal_when_the_search_did_not_finish(lib, tmp_
     dlg._scan_done({"moves": [], "ambiguous": [], "scan_incomplete": True}, {"entries": [{"was": "/a/x.glb"}], "scan_incomplete": True},
                    {"offline": ["Z:/models"]})
     assert dlg.drop_box.isHidden() and not dlg.apply_btn.isEnabled()
-    assert "too large" in dlg.summary.text() and "1 favourite folder." in dlg.summary.text()
+    assert "too large" in dlg.notes.text() and "1 favourite folder is on a drive" in dlg.notes.text()
+    assert dlg.summary.text() == "Nothing to change" and dlg.close_btn.text() == "Close"
+
+
+@needs_qt
+def test_the_window_is_as_tall_as_its_results(lib, tmp_path):
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from panels_dialogs import LibraryCleanupDialog
+    dlg = LibraryCleanupDialog(None, lib.path, [str(tmp_path)])
+    dlg.show()
+    heights = []
+    for n in (0, 1, 30):
+        rows = [{"was": f"/a/{i}.glb", "now": f"/b/{i}.glb"} for i in range(n)]
+        dlg._scan_done({"moves": rows, "ambiguous": []}, {"entries": rows}, {"index_gone": [(str(i), f"/a/{i}.glb") for i in range(n)]})
+        for _ in range(4):
+            app.processEvents()
+        heights.append(dlg.height())
+        if n:                                                                  # every row is seen, up to six; then the list scrolls
+            assert dlg.index_list.height() >= dlg.index_list.height_of(min(n, 2))
+    dlg.close()
+    assert heights[0] < heights[1] < heights[2] <= dlg.screen().availableGeometry().height() * 0.9 + 1
+    assert heights[0] < 200 and heights[1] < 480
 
 
 @needs_qt
