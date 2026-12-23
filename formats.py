@@ -2063,6 +2063,7 @@ def tame_obj_lighting(a: vtkActor):
 CUTOUT_THRESHOLD = 0.5                       # glTF's default alpha cut-off for 'MASK' materials
 ALPHA_SIGNIFICANT = 0.01                # share of texels below alpha 250 before a texture counts as transparent
 CUTOUT_SLOT = "//VTK::Picking::Impl"      # after VTK has multiplied in the texture, so fragOutput0.a is the texture's alpha
+UNTINT_SLOT = "//VTK::DepthPeeling::Impl"    # also after the texture, but before VTK scales the colour of a see-through part by its alpha
 
 
 def detect_cutout(alpha) -> bool:
@@ -2131,9 +2132,13 @@ def cutout_attach(a) -> None:
     shader replacement alone, so it works with the lighting, MatCap and view shaders alike."""
     try:
         sp = a.GetShaderProperty()
+        # A MatCap on: drop the colour map's tint, keep its alpha. Not in the shared slot below: there it put back the full colour of
+        # see-through parts, which the blending of the layers then added up to near white.
+        if getattr(a, "_mc_untint", False):
+            sp.AddFragmentShaderReplacement(UNTINT_SLOT, True, "  if (gkMcOn) fragOutput0.rgb = gkMc;\n" + UNTINT_SLOT + "\n", False)
+        else:
+            sp.ClearFragmentShaderReplacement(UNTINT_SLOT, True)
         parts = []
-        if getattr(a, "_mc_untint", False):           # a MatCap on: drop the colour map's tint, keep its alpha
-            parts.append("  if (gkMcOn) fragOutput0.rgb = gkMc;\n")
         if getattr(a, "_glass", False):                # a faint Fresnel rim on see-through surfaces, so glass can be seen
             parts.append(GLASS_EDGE_CODE % {"op": float(getattr(a, "_glass_op", 1.0))})
         if getattr(a, "_cutout", False):

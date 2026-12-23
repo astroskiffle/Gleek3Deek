@@ -86,7 +86,7 @@ def test_attach_removes_it_when_the_actor_is_not_a_cutout():
     a = Actor()
     a._cutout = False
     cutout_attach(a)
-    assert a.sp.added == [] and a.sp.cleared == [(CUTOUT_SLOT, True)]
+    assert a.sp.added == [] and a.sp.cleared == [(formats.UNTINT_SLOT, True), (CUTOUT_SLOT, True)]
 
 
 def _tr(cutout):

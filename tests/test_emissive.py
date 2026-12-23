@@ -130,7 +130,7 @@ def test_cutout_and_glow_share_the_slot_and_the_cutout_comes_first(monkeypatch):
 def test_no_flags_removes_the_replacement(monkeypatch):
     _with_coords(monkeypatch)
     sp = _attached(Actor(), _cutout=False, _emis_k=0.0, _emis_only=False)
-    assert sp.added == [] and sp.cleared == [CUTOUT_SLOT]
+    assert sp.added == [] and sp.cleared == [formats.UNTINT_SLOT, CUTOUT_SLOT]
 
 
 # ---- other formats (FBX, Collada, 3DS ... through Assimp) -------------------------------------------------------------------
