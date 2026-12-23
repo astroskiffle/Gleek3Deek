@@ -40,9 +40,9 @@ def qimage_to_array(img: QImage) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # The turntable
 # ---------------------------------------------------------------------------
-def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
+def export_turntable(viewer, opts: dict, out_path: str, progress=None, cancelled=None, writing=None) -> str:
     """A full turn of the camera around the model (the animation with no explode). See export_animation for the options."""
-    return export_animation(viewer, dict(opts, explode_from=None, explode_to=None), out_path, progress, cancelled)
+    return export_animation(viewer, dict(opts, explode_from=None, explode_to=None), out_path, progress, cancelled, writing)
 
 
 def webp_supported() -> bool:
@@ -305,12 +305,20 @@ class AnimationPreview:
         v.turntable_restore(self.base)
 
 
-def _write_animation(fmt: str, out_path: str, fps: float, n: int, size, frames: list, stills: list, tmpdir: str, ffmpeg: str) -> str:
+def _write_animation(fmt: str, out_path: str, fps: float, n: int, size, frames: list, stills: list, tmpdir: str, ffmpeg: str,
+                     cancelled=None, writing=None) -> str:
     """The finished pictures of an animation as one file (or a folder of PNG frames). `frames` holds a GIF's arrays, `stills` a WebP's
-    encoded pictures; MP4 and PNG frames wait in `tmpdir`, which is removed here whatever happens."""
+    encoded pictures; MP4 and PNG frames wait in `tmpdir`, which is removed here whatever happens.
+    writing(i, n): called as a GIF is put together, which takes a while; `cancelled` is asked each time. Nothing is saved if it is cancelled."""
+    def encoded(i, total):
+        if writing:
+            writing(i, total)
+        if cancelled and cancelled():
+            raise Cancelled()
+
     try:
         if fmt == "gif":
-            data = T.encode_gif(frames, fps)
+            data = T.encode_gif(frames, fps, progress=encoded)
             with open(out_path, "wb") as fh:
                 fh.write(data)
         elif fmt == "webp":
@@ -335,11 +343,13 @@ def _write_animation(fmt: str, out_path: str, fps: float, n: int, size, frames: 
 
 
 def _progress_window(viewer, frames: int):
-    """(the progress window of an animation export, the function that moves it on)."""
+    """(the progress window of an animation export, the function that moves it on, the one for the writing of the file afterwards)."""
     bar = QProgressDialog("Rendering frames…", "Cancel", 0, frames, viewer)
     bar.setWindowTitle("Export animation")
     bar.setWindowModality(Qt.WindowModal)
     bar.setMinimumDuration(0)
+    bar.setAutoReset(False)                                # else it hides itself at the last frame, while the file is still being written
+    bar.setAutoClose(False)
     t0 = time.perf_counter()
 
     def progress(i, n):
@@ -351,10 +361,16 @@ def _progress_window(viewer, frames: int):
             bar.setLabelText("Writing the file…")
         QApplication.processEvents()
 
-    return bar, progress
+    def writing(i, n):
+        bar.setMaximum(n)
+        bar.setValue(i)
+        bar.setLabelText(f"Writing the file: frame {i} of {n}…")
+        QApplication.processEvents()
+
+    return bar, progress, writing
 
 
-def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
+def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None, writing=None) -> str:
     """Grab a picture for each step of an animation (the camera turning, the parts moving apart, or both), and write the result.
 
     opts: fmt ('gif' | 'webp' | 'mp4' | 'png'), frames, fps, long_side (0 = viewport size), clockwise, follow_light,
@@ -478,10 +494,16 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             viewer.pt_hold(False)
     if use_pt and len(pt_times) > 1:                       # the first picture also builds the scene: leave it out
         remember_pt_rate(sum(pt_times[1:]) / (len(pt_times) - 1), int(opts.get("pt_spp", 128)), size)
-    return _write_animation(fmt, out_path, fps, n, size, frames, stills, tmpdir, ffmpeg)
+    if use_pt:                                             # the live view waits until the file is written: it would slow that down
+        viewer.pt_hold(True)
+    try:
+        return _write_animation(fmt, out_path, fps, n, size, frames, stills, tmpdir, ffmpeg, cancelled, writing)
+    finally:
+        if use_pt:
+            viewer.pt_hold(False)
 
 
-def export_gltf_animation(viewer, clip_index: int, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
+def export_gltf_animation(viewer, clip_index: int, opts: dict, out_path: str, progress=None, cancelled=None, writing=None) -> str:
     """Grab a picture at evenly spaced times across one embedded glTF/GLB animation clip (posed by VTK's own glTF
     importer, the same way the Animation tab's preview does it), and write the result. The camera does not move.
 
@@ -544,7 +566,7 @@ def export_gltf_animation(viewer, clip_index: int, opts: dict, out_path: str, pr
     finally:
         viewer.shot_transparent = was_transparent
         viewer.end_gltf_preview()
-    return _write_animation(fmt, out_path, fps, n, size, frames, stills, tmpdir, ffmpeg)
+    return _write_animation(fmt, out_path, fps, n, size, frames, stills, tmpdir, ffmpeg, cancelled, writing)
 
 
 def run_export(viewer, opts: dict):
@@ -564,10 +586,10 @@ def run_export(viewer, opts: dict):
             return
         if not out.lower().endswith("." + ext):
             out += "." + ext
-    bar, progress = _progress_window(viewer, opts["frames"])
+    bar, progress, writing = _progress_window(viewer, opts["frames"])
 
     try:
-        export_animation(viewer, opts, out, progress, bar.wasCanceled)
+        export_animation(viewer, opts, out, progress, bar.wasCanceled, writing)
         viewer.message.emit(f"Saved {out}")
     except Cancelled:
         viewer.message.emit("Animation export cancelled")
@@ -601,10 +623,10 @@ def run_gltf_export(viewer, clip_index: int, opts: dict):
             return
         if not out.lower().endswith("." + ext):
             out += "." + ext
-    bar, progress = _progress_window(viewer, opts["frames"])
+    bar, progress, writing = _progress_window(viewer, opts["frames"])
 
     try:
-        export_gltf_animation(viewer, clip_index, opts, out, progress, bar.wasCanceled)
+        export_gltf_animation(viewer, clip_index, opts, out, progress, bar.wasCanceled, writing)
         viewer.message.emit(f"Saved {out}")
     except Cancelled:
         viewer.message.emit("Animation export cancelled")

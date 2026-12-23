@@ -112,6 +112,89 @@ def test_lzw_round_trip_on_flat_and_repetitive_data():
         assert _lzw_decode(T.lzw_encode(data), 8) == data
 
 
+def _plain_lzw(data: bytes, min_size: int = 8) -> bytes:
+    """The straightforward encoder the quick one replaced: they must write the same bytes."""
+    clear = 1 << min_size
+    out, acc, nacc = bytearray(), 0, 0
+    size, nxt, table = min_size + 1, clear + 2, {}
+
+    def emit(code):
+        nonlocal acc, nacc
+        acc |= code << nacc
+        nacc += size
+        while nacc >= 8:
+            out.append(acc & 255)
+            acc >>= 8
+            nacc -= 8
+
+    emit(clear)
+    prefix = -1
+    for b in data:
+        if prefix < 0:
+            prefix = b
+            continue
+        c = table.get((prefix, b))
+        if c is not None:
+            prefix = c
+            continue
+        emit(prefix)
+        if nxt < 4096:
+            table[(prefix, b)] = nxt
+            if nxt == (1 << size) and size < 12:
+                size += 1
+            nxt += 1
+        else:
+            emit(clear)
+            table.clear()
+            size, nxt = min_size + 1, clear + 2
+        prefix = b
+    if prefix >= 0:
+        emit(prefix)
+    emit(clear + 1)
+    if nacc:
+        out.append(acc & 255)
+    return bytes(out)
+
+
+def test_the_quick_lzw_writes_the_same_bytes_as_the_plain_one():
+    rng = np.random.default_rng(7)
+    cases = [b"", bytes([5]), bytes(200000), bytes(rng.integers(0, 256, 60000, dtype=np.uint8))]
+    for i in range(150):
+        d = rng.integers(0, int(rng.integers(1, 257)), int(rng.integers(1, 1500)), dtype=np.uint8)
+        if i % 3:
+            d = np.repeat(d, rng.integers(1, int(rng.integers(2, 300)), len(d)))[:60000]
+        cases.append(d.tobytes())
+    for data in cases:
+        want = _plain_lzw(data)
+        assert T.lzw_encode(data) == want
+        if data:                                                 # both ways of walking the picture, whichever would have been picked
+            for walk in (T._lzw_runs, T._lzw_bytes):
+                assert walk(data, 256) == T._lzw_bytes(data, 256)
+
+
+def test_every_colour_gets_the_nearest_palette_entry():
+    pal, lut = T.make_palette([_picture(60, 80, 3)])
+    keys = np.arange(0, 32768, 37)
+    far = ((T._key_color(keys)[:, None, :] - pal[None].astype(np.int64)) ** 2).sum(axis=2)
+    assert (lut[keys] == far.argmin(axis=1)).all()
+
+
+def test_gif_progress_can_stop_the_work():
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def progress(i, n):
+        seen.append((i, n))
+        if i == 2:
+            raise Stop()
+
+    with pytest.raises(Stop):
+        T.encode_gif([_picture(20, 30)] * 5, progress=progress)
+    assert seen == [(1, 5), (2, 5)]
+
+
 def test_gif_has_the_right_structure():
     frames = [np.roll(_picture(40, 60), i * 7, axis=1) for i in range(5)]
     g = _read_gif(T.encode_gif(frames, fps=25))

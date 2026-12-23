@@ -307,69 +307,131 @@ def make_palette(frames: list, max_samples: int = 400000) -> tuple:
         flat = f.reshape(-1, 3)
         step = max(1, len(flat) // per)
         parts.append(_key5(flat[::step]))
-    keys, counts = np.unique(np.concatenate(parts), return_counts=True)
+    counts = np.bincount(np.concatenate(parts), minlength=32768)
+    keys = np.flatnonzero(counts)
+    counts = counts[keys]
     colors = _key_color(keys).astype(np.float64)
     pal = _median_cut(colors, counts, 256)
     # nearest palette colour for each of the 32768 possible 5-bit colours
-    allk = np.arange(32768)
-    allc = _key_color(allk)
-    lut = np.empty(32768, np.uint8)
-    palf = pal.astype(np.int32)
-    for s in range(0, 32768, 2048):
-        d = ((allc[s:s + 2048, None, :] - palf[None, :, :]) ** 2).sum(axis=2)
-        lut[s:s + 2048] = d.argmin(axis=1)
+    # (the squared distance without the colour's own square, the same for every palette entry: whole numbers a float32 holds exactly)
+    allc, palf = _key_color(np.arange(32768)).astype(np.float32), pal.astype(np.float32)
+    lut = ((palf ** 2).sum(axis=1) - 2.0 * (allc @ palf.T)).argmin(axis=1).astype(np.uint8)
     return pal, lut
+
+
+def _lzw_runs(data: bytes, clear: int) -> tuple:
+    """(codes, positions of the clear codes) of the LZW stream, a run of equal bytes at a time: quick on flat colour and smooth gradients.
+    Every prefix of a phrase in an LZW table is in the table too, so the longest known piece of a run is looked up, not walked to."""
+    a = np.frombuffer(data, np.uint8)
+    ends = np.append(np.flatnonzero(a[1:] != a[:-1]) + 1, len(a))
+    values, lengths = a[ends - 1].tolist(), np.diff(ends, prepend=0).tolist()
+    codes, marks, table, known = [clear], [], {}, {}         # known: value -> the codes of that value once, twice, three times...
+    emit, get = codes.append, table.get
+    first = nxt = clear + 2
+    prefix = -1
+    for b, left in zip(values, lengths):
+        while left and prefix >= 0:                          # the phrase still open from the run before
+            c = get((prefix << 8) | b)
+            if c is not None:
+                prefix = c
+                left -= 1
+                continue
+            emit(prefix)
+            if nxt < 4096:
+                table[(prefix << 8) | b] = nxt
+                nxt += 1
+            else:
+                marks.append(len(codes))
+                emit(clear)
+                table.clear()
+                known.clear()
+                nxt = first
+            prefix = -1
+        if not left:
+            continue
+        run = known.get(b)
+        if run is None:
+            run = known[b] = [b]
+        while True:
+            c = get((run[-1] << 8) | b)
+            while c is not None:
+                run.append(c)
+                c = get((c << 8) | b)
+            if left <= len(run):
+                prefix = run[left - 1]
+                break
+            emit(run[-1])
+            left -= len(run)
+            if nxt < 4096:
+                table[(run[-1] << 8) | b] = nxt
+                run.append(nxt)
+                nxt += 1
+            else:
+                marks.append(len(codes))
+                emit(clear)
+                table.clear()
+                known.clear()
+                nxt = first
+                run = known[b] = [b]
+    emit(prefix)
+    return codes, marks
+
+
+def _lzw_bytes(data: bytes, clear: int) -> tuple:
+    """The same codes as _lzw_runs, a byte at a time: quicker on grainy pictures, where hardly two neighbours are equal."""
+    codes, marks, table = [clear], [], {}
+    emit, get = codes.append, table.get
+    first = nxt = clear + 2
+    prefix = data[0] << 8                                    # kept shifted, as are the codes in the table
+    for b in data[1:]:
+        c = get(prefix | b)
+        if c is not None:
+            prefix = c
+            continue
+        emit(prefix >> 8)
+        if nxt < 4096:
+            table[prefix | b] = nxt << 8
+            nxt += 1
+        else:
+            marks.append(len(codes))
+            emit(clear)
+            table.clear()
+            nxt = first
+        prefix = b << 8
+    emit(prefix >> 8)
+    return codes, marks
+
+
+def _pack_codes(codes: np.ndarray, bits: np.ndarray) -> bytes:
+    """Codes of up to 12 bits each written one after another, lowest bit first."""
+    end = np.cumsum(bits)
+    start = end - bits
+    size = (int(end[-1]) + 7) // 8
+    out = np.zeros(size + 3, np.int64)
+    first, spread = start >> 3, codes << (start & 7)
+    for k in range(3):                                       # a code touches at most three bytes; no two codes share a bit, so adding is "or"
+        out += np.bincount(first + k, (spread >> (8 * k)) & 255, minlength=size + 3).astype(np.int64)
+    return out[:size].astype(np.uint8).tobytes()
 
 
 def lzw_encode(data: bytes, min_size: int = 8) -> bytes:
     """GIF flavour of LZW (variable code size from min_size+1 up to 12 bits, clear and end codes)."""
     clear = 1 << min_size
-    eoi = clear + 1
-    out = bytearray()
-    acc = nacc = 0
-    size = min_size + 1
-    nxt = eoi + 1
-    table: dict = {}
-
-    def emit(code, bits):
-        nonlocal acc, nacc
-        acc |= code << nacc
-        nacc += bits
-        while nacc >= 8:
-            out.append(acc & 255)
-            acc >>= 8
-            nacc -= 8
-
-    emit(clear, size)
     if not data:
-        emit(eoi, size)
-        if nacc:
-            out.append(acc & 255)
-        return bytes(out)
-    prefix = data[0]
-    for b in data[1:]:
-        key = (prefix << 8) | b
-        c = table.get(key)
-        if c is not None:
-            prefix = c
-            continue
-        emit(prefix, size)
-        if nxt < 4096:
-            table[key] = nxt
-            if nxt == (1 << size) and size < 12:
-                size += 1
-            nxt += 1
-        else:
-            emit(clear, size)
-            table.clear()
-            size = min_size + 1
-            nxt = eoi + 1
-        prefix = b
-    emit(prefix, size)
-    emit(eoi, size)
-    if nacc:
-        out.append(acc & 255)
-    return bytes(out)
+        codes, marks = [clear], []
+    else:
+        a = np.frombuffer(data, np.uint8)
+        grainy = np.count_nonzero(a[1:] != a[:-1]) > 0.3 * len(a)
+        codes, marks = (_lzw_bytes if grainy else _lzw_runs)(data, clear)
+    codes.append(clear + 1)
+    codes = np.asarray(codes, np.int64)
+    # the n-th code after a clear code is written when the table holds n-1 new entries, which is what its number of bits follows from
+    pos, marks = np.arange(len(codes)), np.asarray([0] + marks, np.int64)
+    entries = clear + 1 + pos - marks[np.maximum(np.searchsorted(marks, pos, side="left") - 1, 0)]
+    bits = np.full(len(codes), min_size + 1, np.int64)
+    for size in range(min_size + 1, 12):
+        bits[entries > (1 << size)] = size + 1
+    return _pack_codes(codes, bits)
 
 
 def _blocks(data: bytes) -> bytes:
@@ -388,7 +450,8 @@ def gif_delay(fps: float) -> int:
 
 
 def encode_gif(frames: list, fps: float = 24.0, loop: int = 0, progress=None) -> bytes:
-    """An animated GIF from RGB uint8 pictures of one size (H x W x 3). loop 0 = forever."""
+    """An animated GIF from RGB uint8 pictures of one size (H x W x 3). loop 0 = forever.
+    progress(i, n) is called after each picture; an exception raised there (a Cancel button) stops the work."""
     if not frames:
         raise ValueError("no frames")
     h, w, _ = frames[0].shape
