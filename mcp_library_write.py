@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 
 import library as lib_mod
 import mcp_assets as assets
@@ -204,6 +205,31 @@ def relink_library(cfg: Config, dry_run: bool = True, folder: str | None = None,
     out["applied"] = done
     out["note"] = "the library was updated; a copy of the old one is in the backup folder. No model file was touched."
     return out
+
+
+def missing_favourites(lib) -> tuple:
+    """(favourite folders that no longer exist, those on a drive or share that is not connected just now)."""
+    gone, offline = [], []
+    for p in lib.fav_paths():
+        if not os.path.isdir(p):
+            (gone if os.path.isdir(Path(p).anchor or os.sep) else offline).append(p)
+    return gone, offline
+
+
+def drop_favourites(cfg: Config, folders: list) -> dict:
+    """Take folders off the favourites (for the app's own clean-up window; not offered to an assistant). The folders themselves, if
+    they are there, are not touched."""
+    _need_on(cfg)
+    lib = _open(cfg)
+    drop = [p for p in folders if lib.is_fav(p)]
+    if not drop:
+        return {"applied": 0}
+    out = _backup_and_log(cfg, lib, "remove_favourites", [{"folder": p} for p in drop])
+    away = {lib_mod._nk(lib.key(p)) for p in drop}
+    lib.favourites = [f for f in lib.favourites if lib_mod._nk(f) not in away]
+    lib._fav_dirty = True
+    _save(lib)
+    return {**out, "applied": len(drop)}
 
 
 def _plan_merge(lib, old_t: str, new_t: str) -> list:

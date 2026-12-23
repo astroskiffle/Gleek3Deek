@@ -2,6 +2,16 @@
 
 (Draft: this release is still being worked on.)
 
+## New
+
+- **A damaged library file offers its last good copy.** If the file with your tags, ratings and favourites cannot be
+  read, the program now offers the newest readable backup, and says how old it is. If you say no, that backup is kept:
+  before, the next few changes replaced it with a nearly empty one.
+
+- **"Clean up library…" finds more:** favourite folders that no longer exist, and left-over entries of the visual
+  search index. Favourites on a drive that is not connected are left alone. If the folders are too large to search
+  completely, nothing is offered for removal.
+
 ## Fixed
 
 - **See-through parts no longer turn near white in MatCap.** Glass, smoke and other see-through parts lost the MatCap's

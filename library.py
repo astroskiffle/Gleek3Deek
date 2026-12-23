@@ -199,6 +199,7 @@ def matches(q: dict, name: str, meta: dict | None) -> bool:
 
 # ----- the store ------------------------------------------------------------------------------
 class Library:
+    damaged: str = ""                                # where a damaged library file was put when it was opened: see best_backup
     _known: tuple = ("", {})                         # (root, path -> comparison key): see _lookup
 
     def __init__(self, path: str):
@@ -289,7 +290,7 @@ class Library:
         return self
 
     def load(self):
-        self.files, self.smart, self.favourites, self.error = {}, {}, [], ""
+        self.files, self.smart, self.favourites, self.error, self.damaged = {}, {}, [], "", ""
         self._dirty, self._dirty_smart, self._fav_dirty = set(), set(), False
         if not os.path.isfile(self.path):
             self._mtime = None
@@ -301,17 +302,55 @@ class Library:
             self.error = f"The library file could not be read: {e}"
             self._mtime = None
         except (ValueError, TypeError) as e:
-            self._set_aside(e)
+            self.damaged = self._set_aside(e)
             self._mtime = None
+            if self.damaged and os.path.isfile(self.path + ".bak"):      # a few saves from now the .bak is a copy of the new, empty library
+                try:
+                    shutil.copy2(self.path + ".bak", self.damaged + ".bak")
+                except OSError:
+                    pass
 
-    def _set_aside(self, why):
+    def best_backup(self):
+        """The newest readable copy of this library that has something in it: {"path", "saved" (a time), "files", "favourites"}, or None.
+        Looks at the .bak beside it and at the copies made before a clean-up."""
+        folder = os.path.join(self.root, "library-backups")
+        try:
+            older = [os.path.join(folder, n) for n in os.listdir(folder) if n.lower().endswith(".json")]
+        except OSError:
+            older = []
+        best = None
+        for p in [self.path + ".bak", *older]:
+            try:
+                saved = os.stat(p).st_mtime
+                files, smart, favs = self._read(p)
+            except (OSError, ValueError, TypeError):
+                continue
+            if (files or smart or favs) and (best is None or saved > best["saved"]):
+                best = {"path": p, "saved": saved, "files": len(files), "favourites": len(favs)}
+        return best
+
+    def restore(self, backup: str) -> bool:
+        """Take over what is in a copy of the library and save it. Anything labelled since wins over the copy; the copy stays as it is."""
+        try:
+            files, smart, favs = self._read(backup)
+        except (OSError, ValueError, TypeError) as e:
+            self.error = f"That copy could not be read: {e}"
+            return False
+        self.files, self.smart = {**files, **self.files}, {**smart, **self.smart}
+        self.favourites = (self.favourites + [f for f in favs if f not in self.favourites])[:MAX_FAVOURITES]
+        self._dirty, self._dirty_smart, self._fav_dirty = set(self.files), set(self.smart), True
+        return self.save()
+
+    def _set_aside(self, why) -> str:
         """Keep a damaged library file under another name: never overwrite a file we could not read."""
         bad = f"{self.path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
         try:
             os.replace(self.path, bad)
             self.notice = f"The library file could not be read ({why}); it was kept as {os.path.basename(bad)}."
+            return bad
         except OSError:
             self.error = f"The library file could not be read: {why}"
+            return ""
 
     def _merge_disk(self):
         """Another copy of the app saved since we loaded: take its changes, then lay ours over them. Raises OSError when the file is

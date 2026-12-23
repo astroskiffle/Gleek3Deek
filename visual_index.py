@@ -231,6 +231,25 @@ class VisualIndex:
             del self.entries[k]
         return len(gone)
 
+    def leftovers(self, files, roots, fingerprint) -> tuple:
+        """Entries under `roots` whose model is not where it was: ([(id, old path, new path)], [(id, old path)]), the ones found
+        elsewhere by content and the ones that are gone. `files` is a complete scan of `roots` as (path, size, ...); an entry from
+        outside them is left alone, because the scan could not have found its model. Changes nothing."""
+        by_size: dict = {}
+        for f in files:
+            by_size.setdefault(str(f[1]), []).append(f[0])
+        moved, gone = [], []
+        for cid, e in self.entries.items():
+            path = e.get("path", "")
+            if not path or os.path.isfile(path) or not inside_any(path, roots):
+                continue
+            new = next((p for p in by_size.get(cid.split(":", 1)[0], []) if fingerprint(p) == cid), None)
+            if new:
+                moved.append((cid, path, new))
+            else:
+                gone.append((cid, path))
+        return moved, gone
+
     def near_duplicate_pairs(self, ids=None, min_score: float = 0.97, max_pairs: int = 2000) -> list:
         """Every pair of entries (optionally restricted to `ids`, else the whole index) whose vectors are at least
         `min_score` similar by cosine similarity, best (most similar) first, as (score, content_id_a, content_id_b).

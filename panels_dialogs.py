@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import os
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QPushButton, QSlider
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QSpinBox
@@ -525,9 +525,10 @@ class _VBox:
 
 
 class _LibraryScanWorker(QThread):
-    """Looks for library entries whose file is gone, searching the given folders by content for ones that just moved.
-    Read-only: nothing is written here. Runs off the UI thread because hashing a real folder tree can take seconds."""
-    done = Signal(dict, dict)
+    """Looks for library entries whose file is gone, searching the given folders by content for ones that just moved; also for favourite
+    folders that are gone and for left-over entries of the visual search index. Read-only: nothing is written here. Runs off the UI
+    thread because hashing a real folder tree can take seconds."""
+    done = Signal(dict, dict, dict)
     failed = Signal(str)
 
     def __init__(self, library_path: str, roots: list):
@@ -542,9 +543,27 @@ class _LibraryScanWorker(QThread):
                                   library=self.library_path, allow_library_write=True)
             relink = libwrite.relink_library(cfg, dry_run=True, limit=200)
             prune = libwrite.prune_library(cfg, dry_run=True, limit=200)
-            self.done.emit(relink, prune)
+            self.done.emit(relink, prune, self._extra(relink.get("scan_incomplete") or prune.get("scan_incomplete")))
         except Exception as e:                                    # never let a thread die silently
             self.failed.emit(str(e))
+
+
+    def _extra(self, incomplete) -> dict:
+        import library
+        import mcp_assets as assets
+        import mcp_library_write as libwrite
+        import time
+        import visual_index
+        lib = library.Library.open_existing(self.library_path)
+        gone, offline = libwrite.missing_favourites(lib) if lib is not None else ([], [])
+        extra = {"favourites": gone, "offline": offline, "index_moved": [], "index_gone": []}
+        index_file = visual_index.visual_index_path(self.library_path)
+        if not incomplete and os.path.isfile(index_file):
+            files, incomplete = assets.scan(self.roots, True, assets._is_model, time.time() + assets.TIME_BUDGET)
+            if not incomplete:                                    # else a model that was not reached would look gone
+                extra["index_moved"], extra["index_gone"] = visual_index.VisualIndex.load(index_file).leftovers(
+                    files, self.roots, library.fingerprint)
+        return extra
 
 
 def _library_row_label(e: dict) -> str:
@@ -579,9 +598,11 @@ class LibraryCleanupDialog(QDialog):
 
         # ----- page 0: choose where to search for moved files -------------------------------------------
         pick = _VBox()
-        note = QLabel("Checks every tagged, coloured or rated file in this library for one that's missing, and "
-                      "searches the folders below for a copy with the same content (so a file that was only moved "
-                      "or renamed keeps its tags). Nothing changes until you review the results and apply them.")
+        note = QLabel("Checks the tagged, coloured and rated files in the folders below for ones that are missing, and "
+                      "searches the same folders for a copy with the same content (so a file that was only moved "
+                      "or renamed keeps its tags). Add the folder a file may have moved to. Favourite folders that are gone "
+                      "and left-over entries of the visual search index are listed too. Nothing changes until you review "
+                      "the results and apply them.")
         note.setWordWrap(True)
         pick.addWidget(note)
         pick.addWidget(QLabel("Search these folders:"))
@@ -622,6 +643,10 @@ class LibraryCleanupDialog(QDialog):
         results.addWidget(self.ambi_box)
         self.drop_box, self.drop_list = self._section("No longer found anywhere — will remove their tags")
         results.addWidget(self.drop_box)
+        self.fav_box, self.fav_list = self._section("Favourite folders that are gone — will come off the favourites (untick to keep)")
+        results.addWidget(self.fav_box)
+        self.index_box, self.index_list = self._section("Visual search index — will remove entries of models that are gone")
+        results.addWidget(self.index_box)
         res_box = QDialogButtonBox(QDialogButtonBox.Cancel)
         res_box.rejected.connect(self.reject)
         back_btn = QPushButton("Back")
@@ -685,20 +710,31 @@ class LibraryCleanupDialog(QDialog):
         self._close_progress()
         QMessageBox.warning(self, "Clean up library", f"The scan could not finish: {msg}")
 
-    def _scan_done(self, relink: dict, prune: dict):
+    def _scan_done(self, relink: dict, prune: dict, extra: dict | None = None):
         self._close_progress()
+        extra = extra or {}
+        incomplete = bool(relink.get("scan_incomplete") or prune.get("scan_incomplete"))
         self._relink_preview, self._prune_preview = relink, prune
         moves = relink.get("moves", [])
         ambiguous = relink.get("ambiguous", [])
-        drops = prune.get("entries", [])
+        drops = [] if incomplete else prune.get("entries", [])       # a file the search did not get to is not gone
+        favs, self._index_moved, self._index_gone = extra.get("favourites", []), extra.get("index_moved", []), extra.get("index_gone", [])
         self._fill(self.moves_list, moves, lambda e: _library_row_label(e) + f"   →   {os.path.basename(e['now'])}")
         self.moves_box.setVisible(bool(moves))
         self._fill(self.ambi_list, ambiguous, _library_row_label)
         self.ambi_box.setVisible(bool(ambiguous))
         self._fill(self.drop_list, drops, _library_row_label)
         self.drop_box.setVisible(bool(drops))
-        if not moves and not drops and not ambiguous:
-            self.summary.setText("Nothing to clean up: every tagged, coloured or rated file was found.")
+        self._fill(self.fav_list, favs, str)
+        for i in range(self.fav_list.count()):
+            self.fav_list.item(i).setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            self.fav_list.item(i).setCheckState(Qt.Checked)
+        self.fav_box.setVisible(bool(favs))
+        self._fill(self.index_list, [p for _id, p in self._index_gone], str)
+        self.index_box.setVisible(bool(self._index_gone))
+        others = bool(favs or self._index_moved or self._index_gone)
+        if not (moves or drops or ambiguous or others):
+            self.summary.setText("Nothing to clean up: every tagged, coloured or rated file in these folders was found.")
         else:
             bits = []
             if moves:
@@ -707,19 +743,37 @@ class LibraryCleanupDialog(QDialog):
                 bits.append(f"{len(drops)} entr{'ies' if len(drops) != 1 else 'y'} to forget")
             if ambiguous:
                 bits.append(f"{len(ambiguous)} ambiguous (left alone)")
+            if favs:
+                bits.append(f"{len(favs)} favourite folder{'s' if len(favs) != 1 else ''} gone")
+            if self._index_gone:
+                bits.append(f"{len(self._index_gone)} search index entr{'ies' if len(self._index_gone) != 1 else 'y'} to remove")
+            if self._index_moved:
+                bits.append(f"{len(self._index_moved)} search index path{'s' if len(self._index_moved) != 1 else ''} to correct")
             self.summary.setText("Found: " + ", ".join(bits) + ". A backup of the library is made before anything changes.")
         truncated = relink.get("truncated") or prune.get("truncated")
         if truncated:
             self.summary.setText(self.summary.text() + " (Showing the first 200 of each; run again after applying these.)")
-        self.apply_btn.setEnabled(bool(moves or drops))
+        offline = extra.get("offline", [])
+        if offline:
+            self.summary.setText(self.summary.text() + f" Left alone, because their drive is not connected: {len(offline)} favourite "
+                                 f"folder{'s' if len(offline) != 1 else ''}.")
+        if incomplete:
+            self.summary.setText(self.summary.text() + " These folders are too large to search completely, so nothing is offered for "
+                                 "removal: search fewer folders at a time.")
+        self.apply_btn.setEnabled(bool(moves or drops or others))
         self.stack.setCurrentIndex(1)
+        QTimer.singleShot(0, self._grow)                                 # once the lists have been laid out
+
+    def _grow(self):
+        """Make room for the results, as far as the screen allows; the lists scroll when it does not."""
+        want = max(self.sizeHint().height(), self.minimumSizeHint().height())
+        self.resize(self.width(), max(self.height(), min(want, int(self.screen().availableGeometry().height() * 0.9))))
 
     # ----- results ------------------------------------------------------------------------------------------
     def _section(self, title: str):
         box = QGroupBox(title)
         lay = QVBoxLayout(box)
         lst = QListWidget()
-        lst.setMaximumHeight(140)
         lay.addWidget(lst)
         return box, lst
 
@@ -727,21 +781,27 @@ class LibraryCleanupDialog(QDialog):
         widget.clear()
         for e in rows:
             widget.addItem(label_fn(e))
+        # as tall as its rows, five at most, and it scrolls when there is less room: all lists have to fit on a laptop's screen together
+        row, frame, n = max(18, widget.sizeHintForRow(0)), 2 * widget.frameWidth() + 4, max(1, min(5, widget.count()))
+        widget.setMinimumHeight(min(n, 2) * row + frame)
+        widget.setMaximumHeight(n * row + frame)
 
     # ----- apply ---------------------------------------------------------------------------------------------
     def _apply(self):
         roots = self.roots()
         self._show_progress("Updating the library…")
-        self._apply_worker = _LibraryApplyWorker(self.library_path, roots)
+        favs = [self.fav_list.item(i).text() for i in range(self.fav_list.count()) if self.fav_list.item(i).checkState() == Qt.Checked]
+        self._apply_worker = _LibraryApplyWorker(self.library_path, roots, favs, self._index_moved, self._index_gone)
         self._apply_worker.done.connect(self._apply_done)
         self._apply_worker.failed.connect(self._apply_failed)
         self._apply_worker.start()
 
     def _apply_failed(self, msg: str):
         self._close_progress()
-        QMessageBox.warning(self, "Clean up library", f"Nothing was changed: {msg}")
+        self._applied = True                                      # some steps may have been done: the app reads the library again
+        QMessageBox.warning(self, "Clean up library", msg)
 
-    def _apply_done(self, relinked: int, forgotten: int, backups: list):
+    def _apply_done(self, relinked: int, forgotten: int, backups: list, more: dict | None = None):
         self._close_progress()
         self._applied = True
         bits = []
@@ -749,6 +809,12 @@ class LibraryCleanupDialog(QDialog):
             bits.append(f"{relinked} file{'s' if relinked != 1 else ''} re-linked")
         if forgotten:
             bits.append(f"{forgotten} entr{'ies' if forgotten != 1 else 'y'} forgotten")
+        for key, one, many in (("favourites", "favourite folder removed", "favourite folders removed"),
+                               ("index_gone", "search index entry removed", "search index entries removed"),
+                               ("index_moved", "search index path corrected", "search index paths corrected")):
+            k = (more or {}).get(key, 0)
+            if k:
+                bits.append(f"{k} {one if k == 1 else many}")
         text = ("The library was updated: " + ", ".join(bits) + "." if bits else "Nothing was changed.")
         if backups:
             text += " A copy of the library from before this change is in " + backups[0] + "."
@@ -760,29 +826,52 @@ class LibraryCleanupDialog(QDialog):
 
 
 class _LibraryApplyWorker(QThread):
-    """Applies the already-previewed re-links and prunes for real: re-attaches files found elsewhere by content, then
-    forgets entries for files that are gone for good. Same backup-before-write discipline as the MCP server's tools
+    """Applies the already-previewed changes for real: re-attaches files found elsewhere by content, then forgets entries for files that
+    are gone for good, then the chosen favourites and the left-over search index entries. Same backup-before-write discipline as the MCP server's tools
     (gleek_relink_library / gleek_prune_library) -- in fact, the very same functions."""
-    done = Signal(int, int, list)
+    done = Signal(int, int, list, dict)
     failed = Signal(str)
 
-    def __init__(self, library_path: str, roots: list):
+    def __init__(self, library_path: str, roots: list, favourites=(), index_moved=(), index_gone=()):
         super().__init__()
         self.library_path, self.roots = library_path, roots
+        self.favourites, self.index_moved, self.index_gone = list(favourites), list(index_moved), list(index_gone)
+
+    def _tidy_index(self) -> dict:
+        import visual_index
+        out = {"index_moved": 0, "index_gone": 0}
+        if not (self.index_moved or self.index_gone):
+            return out
+        index = visual_index.VisualIndex.load(visual_index.visual_index_path(self.library_path))
+        for cid, old, new in self.index_moved:                    # only what is still as it was in the preview
+            if index.entries.get(cid, {}).get("path") == old and os.path.isfile(new):
+                index.entries[cid]["path"] = new
+                out["index_moved"] += 1
+        for cid, old in self.index_gone:
+            if index.entries.get(cid, {}).get("path") == old and not os.path.isfile(old):
+                del index.entries[cid]
+                out["index_gone"] += 1
+        if any(out.values()):
+            index.save()
+        return out
 
     def run(self):
+        backups = []
         try:
             import mcp_core
             import mcp_library_write as libwrite
             cfg = mcp_core.Config(roots=self.roots, out=os.path.dirname(os.path.abspath(self.library_path)),
                                   library=self.library_path, allow_library_write=True)
-            backups = []
             relink = libwrite.relink_library(cfg, dry_run=False, limit=200)
             if relink.get("backup"):
                 backups.append(relink["backup"])
-            prune = libwrite.prune_library(cfg, dry_run=False, limit=200)
+            prune = {} if relink.get("scan_incomplete") else libwrite.prune_library(cfg, dry_run=False, limit=200)
             if prune.get("backup"):
                 backups.append(prune["backup"])
-            self.done.emit(relink.get("applied", 0), prune.get("applied", 0), backups)
+            favs = libwrite.drop_favourites(cfg, self.favourites)
+            if favs.get("backup"):
+                backups.append(favs["backup"])
+            self.done.emit(relink.get("applied", 0), prune.get("applied", 0), backups, {"favourites": favs["applied"], **self._tidy_index()})
         except Exception as e:                                    # never let a thread die silently
-            self.failed.emit(str(e))
+            self.failed.emit(f"Part of the clean-up was done, then it stopped: {e}\n\nA copy of the library from before it is in {backups[0]}."
+                             if backups else f"Nothing was changed: {e}")

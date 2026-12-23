@@ -115,7 +115,7 @@ class MainWindow(PanesMixin, DocksMixin, FileActionsMixin, FolderActionsMixin, L
                                                     str(self.settings.value("library_path", "") or "")))
         self._virtual_query = ""
         if self.library.notice or self.library.error:
-            QTimer.singleShot(0, lambda: self.statusBar().showMessage(self.library.notice or self.library.error, 15000))
+            QTimer.singleShot(0, self._library_opened_badly)
 
         # ---- left: file tree
         self.fs = QFileSystemModel()

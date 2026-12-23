@@ -4,6 +4,7 @@ Methods of MainWindow, split out of main.py. The widget classes they use are in 
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMessageBox, QWidgetAction
 from panels import LibraryCleanupDialog, TagsDialog
@@ -18,6 +19,34 @@ class LibraryMixin:
     def _library_saved(self):
         if self.library.error:
             self.statusBar().showMessage(self.library.error, 10000)
+
+    def _library_opened_badly(self):
+        self.statusBar().showMessage(self.library.notice or self.library.error, 15000)
+        self._offer_library_restore()
+
+    def _offer_library_restore(self):
+        """After a damaged library file was set aside: offer the newest good copy, else the library stays empty."""
+        lib = self.library
+        damaged, lib.damaged = lib.damaged, ""
+        best = lib.best_backup() if damaged else None
+        if best is None:
+            return
+        saved = time.strftime("%d %b %Y, %H:%M", time.localtime(best["saved"]))
+        n, f = best["files"], best["favourites"]
+        if QMessageBox.question(
+                self, "Library file damaged",
+                "The file with your tags, colour labels, ratings and favourites is damaged and could not be read.\n\n"
+                f"There is a good copy from {saved}, with {n} labelled file{'s' if n != 1 else ''} and {f} favourite folder{'s' if f != 1 else ''}. "
+                "Changes made after that are not in it.\n\nUse this copy? If not, the library starts empty. The damaged file is kept either way, "
+                f"as {os.path.basename(damaged)}.", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) != QMessageBox.Yes:
+            return
+        if lib.restore(best["path"]):
+            self._refresh_favourites()
+            for g in self._galleries:
+                g._rebuild()
+            self.statusBar().showMessage(f"Library restored: {n} labelled file{'s' if n != 1 else ''}, as of {saved}", 15000)
+        else:
+            QMessageBox.warning(self, "Library file", lib.error or "The copy could not be used.")
 
     def _edit_tags(self, paths: list):
         lib = self.library
@@ -152,6 +181,7 @@ class LibraryMixin:
             for g in self._galleries:
                 g._rebuild()
             self.statusBar().showMessage(f"Library file: {new}", 8000)
+            self._offer_library_restore()
         else:
             self.library.move_to(old)
             QMessageBox.warning(self, "Library file", self.library.error or "That location could not be used.")
