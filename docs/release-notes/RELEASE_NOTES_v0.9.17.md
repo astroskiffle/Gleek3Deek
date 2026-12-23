@@ -1,6 +1,8 @@
 # Gleek3Deek v0.9.17
 
-(Draft: this release is still being worked on.)
+See-through parts look right in MatCap again, and your library of tags, ratings and favourites is better protected: it can
+go back to its last good copy after damage, and "Clean up library…" finds more that is out of date. Nothing to change in
+your setup.
 
 ## New
 
