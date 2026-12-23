@@ -880,7 +880,7 @@ Any file whose thumbnail can't be generated keeps the generic cube icon. Thumbna
 
 ## Building the Windows .exe
 
-**On your own PC:** double-click `build_exe.bat`. The result is a folder, `dist\Gleek3Deek\`, with `Gleek3Deek.exe` and `Gleek3Deekc.exe` in it (keep the whole folder together; zip the folder to share it). It starts at once. `build_exe.bat onefile` makes a single `dist\Gleek3Deek.exe` instead, which unpacks itself to a temporary folder on every start (about 3 seconds on the PC it was measured on). The build deletes everything in `dist` first, so copy out anything you want to keep; it keeps the ray tracer and MCP add-ons (`extras`) and the library file for the same kind of build. It needs Python 3.10–3.13 and an internet connection for the first build. The GitHub workflow below still builds the single file.
+**On your own PC:** double-click `build_exe.bat`. The result is a folder, `dist\Gleek3Deek\`, with `Gleek3Deek.exe` and `Gleek3Deekc.exe` in it (keep the whole folder together). It starts at once. The build also makes `dist\Gleek3Deek.zip` for sharing or for a release: the program only. Share that file, not a zip of the folder, which also holds your library, search index, notes and add-ons. `build_exe.bat onefile` makes a single `dist\Gleek3Deek.exe` instead, which unpacks itself to a temporary folder on every start (about 3 seconds on the PC it was measured on). The build deletes everything in `dist` first, so copy out anything you want to keep; it keeps the add-ons (`extras`), the library with its backups and search index, and the notes, for the same kind of build. It needs Python 3.10–3.13 and an internet connection for the first build. The GitHub workflow below still builds the single file.
 
 **Automatically on GitHub:** the workflow in `.github/workflows/build-windows.yml` builds the exe on a Windows runner. Publish a release by pushing a version tag:
 
@@ -953,6 +953,7 @@ Gleek3Deek/
 ├── run.bat                   # Windows launcher
 ├── run.sh                    # macOS / Linux launcher
 ├── build_exe.bat             # builds the Windows .exe
+├── release_zip.py            # the release zip that build_exe.bat makes: the program without your saved data
 ├── gleek3deek.spec           # PyInstaller recipe
 ├── requirements-build.txt    # build-only packages
 ├── .github/workflows/build-windows.yml   # automatic exe builds

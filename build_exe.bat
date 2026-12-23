@@ -2,11 +2,11 @@
 setlocal
 cd /d "%~dp0"
 
-for %%F in (main.py extras_path.py mitsuba_probe.py mitsuba_worker.py install_raytracing_exe.bat install_mcp_exe.bat install_formats_exe.bat install_visual_search_exe.bat formats_check.py mcp_server.py scene_nodes.py mcp_core.py mcp_insight.py mcp_notes.py mcp_tidy.py mcp_assets.py mcp_batch.py mcp_library_write.py part_select.py asset_checks.py ground_material.py cad_materials.py panels_animation.py formats.py analysis.py analysis_model.py analysis_audit.py analysis_uv.py analysis_maps.py analysis_tasks.py cli.py render_cli.py gpucheck.py memcheck.py turntable.py media_export.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py filetypes.py preview.py gallery_details.py fileinfo.py thumb_env.py procedural_pano.py library.py fileops.py folderops.py main_widgets.py main_panes.py main_docks.py main_files.py main_folders.py main_library.py main_nav.py main_viewer.py compare.py viewer.py app_info.py viewer_helpers.py viewer_widgets.py viewer_hud.py viewer_shading.py viewer_compare.py viewer_split.py viewer_camera.py viewer_environment.py viewer_ao.py viewer_scene.py viewer_uv.py viewer_uvgen.py viewer_measure.py viewer_analysis.py viewer_maps.py viewer_capture.py viewer_bloom.py viewer_aa.py viewer_perf.py viewer_explode.py viewer_sharp.py turn.py partinfo.py vrml_parser.py usd_reader.py gpu_pref.py bloom.py environment.py panels.py panels_scene.py panels_dialogs.py panels_materials.py visual_index.py visual_index_cli.py mcp_visual.py requirements.txt requirements-build.txt gleek3deek.spec) do (
+for %%F in (main.py extras_path.py mitsuba_probe.py mitsuba_worker.py install_raytracing_exe.bat install_mcp_exe.bat install_formats_exe.bat install_visual_search_exe.bat formats_check.py mcp_server.py scene_nodes.py mcp_core.py mcp_insight.py mcp_notes.py mcp_tidy.py mcp_assets.py mcp_batch.py mcp_library_write.py part_select.py asset_checks.py ground_material.py cad_materials.py panels_animation.py formats.py analysis.py analysis_model.py analysis_audit.py analysis_uv.py analysis_maps.py analysis_tasks.py cli.py render_cli.py gpucheck.py memcheck.py turntable.py media_export.py comfy_client.py comfy_actions.py uvgen.py trellis_tex.py texture_ai.py ai_panel.py matcap.py gallery.py filetypes.py preview.py gallery_details.py fileinfo.py thumb_env.py procedural_pano.py library.py fileops.py folderops.py main_widgets.py main_panes.py main_docks.py main_files.py main_folders.py main_library.py main_nav.py main_viewer.py compare.py viewer.py app_info.py viewer_helpers.py viewer_widgets.py viewer_hud.py viewer_shading.py viewer_compare.py viewer_split.py viewer_camera.py viewer_environment.py viewer_ao.py viewer_scene.py viewer_uv.py viewer_uvgen.py viewer_measure.py viewer_analysis.py viewer_maps.py viewer_capture.py viewer_bloom.py viewer_aa.py viewer_perf.py viewer_explode.py viewer_sharp.py turn.py partinfo.py vrml_parser.py usd_reader.py gpu_pref.py bloom.py environment.py panels.py panels_scene.py panels_dialogs.py panels_materials.py visual_index.py visual_index_cli.py mcp_visual.py release_zip.py requirements.txt requirements-build.txt gleek3deek.spec) do (
     if not exist "%%F" (
         echo.
         echo Missing file: %%F
-        echo Keep build_exe.bat in the SAME folder as: main.py, formats.py, analysis.py, analysis_model.py, analysis_audit.py, analysis_uv.py, analysis_maps.py, analysis_tasks.py, cli.py, render_cli.py, gpucheck.py, memcheck.py, turntable.py, media_export.py, comfy_client.py, comfy_actions.py, uvgen.py, trellis_tex.py, texture_ai.py, ai_panel.py, matcap.py, gallery.py, filetypes.py, preview.py, gallery_details.py, fileinfo.py, thumb_env.py, procedural_pano.py, library.py, fileops.py, folderops.py, main_widgets.py, main_panes.py, main_docks.py, main_files.py, main_folders.py, main_library.py, main_nav.py, main_viewer.py, compare.py, viewer.py, app_info.py, viewer_helpers.py, viewer_widgets.py, viewer_hud.py, viewer_shading.py, viewer_compare.py, viewer_split.py, viewer_camera.py, viewer_environment.py, viewer_ao.py, viewer_scene.py, viewer_uv.py, viewer_uvgen.py, viewer_measure.py, viewer_analysis.py, viewer_maps.py, viewer_capture.py, viewer_bloom.py, viewer_aa.py, viewer_perf.py, viewer_explode.py, viewer_sharp.py, turn.py, partinfo.py, vrml_parser.py, usd_reader.py, gpu_pref.py, bloom.py, environment.py, panels.py, panels_scene.py, panels_dialogs.py, panels_materials.py, visual_index.py, visual_index_cli.py, mcp_visual.py, requirements.txt, requirements-build.txt, gleek3deek.spec
+        echo Keep build_exe.bat in the SAME folder as: main.py, formats.py, analysis.py, analysis_model.py, analysis_audit.py, analysis_uv.py, analysis_maps.py, analysis_tasks.py, cli.py, render_cli.py, gpucheck.py, memcheck.py, turntable.py, media_export.py, comfy_client.py, comfy_actions.py, uvgen.py, trellis_tex.py, texture_ai.py, ai_panel.py, matcap.py, gallery.py, filetypes.py, preview.py, gallery_details.py, fileinfo.py, thumb_env.py, procedural_pano.py, library.py, fileops.py, folderops.py, main_widgets.py, main_panes.py, main_docks.py, main_files.py, main_folders.py, main_library.py, main_nav.py, main_viewer.py, compare.py, viewer.py, app_info.py, viewer_helpers.py, viewer_widgets.py, viewer_hud.py, viewer_shading.py, viewer_compare.py, viewer_split.py, viewer_camera.py, viewer_environment.py, viewer_ao.py, viewer_scene.py, viewer_uv.py, viewer_uvgen.py, viewer_measure.py, viewer_analysis.py, viewer_maps.py, viewer_capture.py, viewer_bloom.py, viewer_aa.py, viewer_perf.py, viewer_explode.py, viewer_sharp.py, turn.py, partinfo.py, vrml_parser.py, usd_reader.py, gpu_pref.py, bloom.py, environment.py, panels.py, panels_scene.py, panels_dialogs.py, panels_materials.py, visual_index.py, visual_index_cli.py, mcp_visual.py, release_zip.py, requirements.txt, requirements-build.txt, gleek3deek.spec
         echo ^(download or clone the whole project, not just this script^)
         pause
         exit /b 1
@@ -89,12 +89,6 @@ if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
 python -m PyInstaller --noconfirm --clean gleek3deek.spec || goto :fail
-set "DATAFAIL="
-call :restore_data ".dist_keep" "dist"
-if errorlevel 1 set "DATAFAIL=1"
-call :restore_data ".dist_keep_onedir" "dist\Gleek3Deek"
-if errorlevel 1 set "DATAFAIL=1"
-
 rem The ray tracer and the MCP package are optional add-ons for the .exe: ship their installers and the Python version they must match.
 set "OUTD=dist"
 if defined GLEEK_ONEDIR set "OUTD=dist\Gleek3Deek"
@@ -105,6 +99,19 @@ if exist "%OUTD%" (
     copy /y install_visual_search_exe.bat "%OUTD%\install_visual_search_exe.bat" >nul
     python -c "import sys;print('%%d.%%d' %% sys.version_info[:2])" > "%OUTD%\exe_python.txt"
 )
+rem Write down what this build consists of, before your own data goes back beside it: the release zip below holds these files and no others.
+set "ZIPLIST="
+if not defined GLEEK_ONEDIR goto :list_done
+python release_zip.py list "dist\Gleek3Deek" "build\release_files.txt"
+if not errorlevel 1 set "ZIPLIST=1"
+:list_done
+
+set "DATAFAIL="
+call :restore_data ".dist_keep" "dist"
+if errorlevel 1 set "DATAFAIL=1"
+call :restore_data ".dist_keep_onedir" "dist\Gleek3Deek"
+if errorlevel 1 set "DATAFAIL=1"
+
 set "KEEPD=.extras_keep"
 if defined GLEEK_ONEDIR set "KEEPD=.extras_keep_onedir"
 if not exist "%KEEPD%" goto :extras_done
@@ -122,6 +129,14 @@ echo The build Python changed ^(%OLDPY% to %NEWPY%^), so the old add-ons do not 
 rmdir /s /q "%KEEPD%"
 :extras_done
 if defined DATAFAIL goto :restorefail
+if not defined GLEEK_ONEDIR goto :zip_done
+if not defined ZIPLIST goto :zip_failed
+echo Making the release zip ^(the program only, without your library, index, notes and add-ons^)...
+python release_zip.py zip "dist\Gleek3Deek" "build\release_files.txt" "dist\Gleek3Deek.zip"
+if not errorlevel 1 goto :zip_done
+:zip_failed
+echo The release zip could not be made. The program itself is fine. Do not zip dist\Gleek3Deek by hand: it holds your library.
+:zip_done
 echo.
 if defined GLEEK_ONEDIR ( echo Done: dist\Gleek3Deek\Gleek3Deek.exe ) else ( echo Done: dist\Gleek3Deek.exe )
 if "%GLEEK_NO_CONSOLE_EXE%"=="1" goto :noconsole
