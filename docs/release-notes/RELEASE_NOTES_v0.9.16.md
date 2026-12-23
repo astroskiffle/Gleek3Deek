@@ -1,0 +1,19 @@
+# Gleek3Deek v0.9.16
+
+(Draft: this release is still being worked on.)
+
+## Faster
+
+- **GIF animations are written faster.** Putting the finished pictures together is 2 to 3 times as fast on a plain or
+  smooth background, and about 1.4 times on grainy pictures. The file is the same, byte for byte.
+
+## Fixed
+
+- **Exporting an animation no longer looks frozen at the end.** The progress window closed itself at the last frame,
+  while a GIF was still being written and the program did not respond. It now stays open and counts the frames
+  as they are written, and **Cancel** works until the end: a cancelled GIF is not saved.
+
+## For people who build the program themselves
+
+- **`build_exe.bat` now also makes the release zip,** `dist\Gleek3Deek.zip`. It holds the program only. A zip made by
+  hand from `dist\Gleek3Deek` also holds your library, search index, notes and add-ons.
