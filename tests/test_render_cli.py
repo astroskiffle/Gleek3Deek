@@ -295,3 +295,56 @@ def test_focus_and_saved_cameras_are_checked(tmp_path):
     with pytest.raises(ValueError):
         _look("--save-camera", str(f))                              # exists: only with --force
     assert _look("--save-camera", str(f), "--force")["save_camera"] == str(f)
+
+
+@pytest.mark.parametrize("extra", [["--views", "front,front", "--screenshot"], ["--views", "sideways", "--screenshot"], ["--views", "", "--screenshot"],
+                                   ["--views", "front,back"], ["--views", "front", "--screenshot", "--maps", "depth"],
+                                   ["--views", "front", "--screenshot", "--view", "top"], ["--views", "front", "--screenshot", "--view=top"],
+                                   ["--views", "front", "--screenshot", "--turntable", "gif"]])
+def test_views_refuses_what_it_cannot_do(tmp_path, capsys, extra):
+    import render_cli
+    m = tmp_path / "a.obj"
+    m.write_text("v 0 0 0\n")
+    assert render_cli.run([str(m), "--out", str(tmp_path / "o"), *extra]) == 2
+    assert "--views" in capsys.readouterr().err and not (tmp_path / "o").exists()
+
+
+def test_views_dry_run_lists_a_folder_per_view(tmp_path, capsys):
+    import os
+    import render_cli
+    m = tmp_path / "a.obj"
+    m.write_text("v 0 0 0\n")
+    assert render_cli.run([str(m), "--out", str(tmp_path / "o"), "--screenshot", "--views", "top, iso", "--dry-run"]) == 0
+    text = capsys.readouterr().out
+    assert "view: top, iso" in text and os.path.join("o", "top", "a_screenshot.png") in text and os.path.join("o", "iso", "a_screenshot.png") in text
+
+
+@pytest.mark.parametrize("extra", [[], ["--ortho"], ["--fov", "50", "--frame", "tight"], ["--floor", "--azimuth", "20", "--elevation", "10", "--zoom", "1.3"]])
+def test_every_view_has_the_camera_of_a_run_of_its_own(tmp_path, monkeypatch, extra):
+    """The model is loaded once for all views, and no view may inherit anything from the one before it."""
+    import viewer
+    if viewer._QtBase is object:
+        pytest.skip("needs the real Qt")
+    import formats
+    import render_cli
+    import render_look
+    m = tmp_path / "a.obj"
+    m.write_text("v 0 0 0\nv 3 0 0\nv 0 1 0\nv 0 0 2\nf 1 2 3\nf 1 3 4\nf 1 2 4\nf 2 3 4\n")
+    cams, loads, load, shot = [], [], formats.load_scene, render_look.shot
+
+    def look_at(v, *a):
+        c = v.renderer.GetActiveCamera()
+        cams.append((c.GetPosition(), c.GetFocalPoint(), c.GetViewUp(), c.GetViewAngle(), c.GetParallelProjection(), c.GetParallelScale()))
+        return shot(v, *a)
+    monkeypatch.setattr(render_look, "shot", look_at)
+    monkeypatch.setattr(formats, "load_scene", lambda *a, **k: (loads.append(1), load(*a, **k))[1])
+    names = ["front", "back", "top", "iso"]
+    base = [str(m), "--screenshot", "--window", "320x240", "--quiet", *extra]
+    assert render_cli.run(base + ["--out", str(tmp_path / "all"), "--views", ",".join(names)]) == 0
+    together, cams[:] = list(cams), []
+    assert len(loads) == 1 and len(together) == 4
+    for n in names:
+        assert render_cli.run(base + ["--out", str(tmp_path / n), "--view", n]) == 0
+        assert (tmp_path / "all" / n / "a_screenshot.png").read_bytes() == (tmp_path / n / "a_screenshot.png").read_bytes()
+    assert cams == together
+    assert not list((tmp_path / "all").rglob("*.part"))

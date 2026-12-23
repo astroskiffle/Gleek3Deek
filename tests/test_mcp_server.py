@@ -25,7 +25,21 @@ FAKE = textwrap.dedent('''
         out = a[a.index("--out") + 1]
         open(os.path.join(os.path.dirname(os.path.dirname(out)), "last_args.txt"), "w").write(" ".join(a))
         from PIL import Image
-        Image.new("RGB", (2000, 1000), (200, 30, 30)).save(os.path.join(out, "m_screenshot.png"))
+        pic, name = Image.new("RGB", (2000, 1000), (200, 30, 30)), os.path.basename(a[1])
+        with open(os.path.join(os.path.dirname(a[1]), "runs.txt"), "a") as f:
+            f.write(" ".join(a) + "\\n")
+        if "--views" in a:
+            for v in a[a.index("--views") + 1].split(","):
+                if v == "back" and "badview" in name:
+                    print("  failed: back: no luck", file=sys.stderr); continue
+                if v == "back" and "crash" in name:
+                    os._exit(9)
+                if "broken" in name:
+                    print("  failed: cannot read it", file=sys.stderr); sys.exit(3)
+                os.makedirs(os.path.join(out, v), exist_ok=True)
+                pic.save(os.path.join(out, v, "m_screenshot.png"))
+            sys.exit(3 if "badview" in name else 0)
+        pic.save(os.path.join(out, "m_screenshot.png"))
         print("  wrote m_screenshot.png"); sys.exit(0)
     if a[:1] == ["export"]:
         if "fail" in a[1]:
@@ -187,8 +201,22 @@ def test_the_views_sheet_has_one_tile_per_view(setup):
     assert os.path.exists(os.path.join(folder, "iso", "m_screenshot.png"))
     with Image.open(os.path.join(folder, "views.png")) as im:
         assert im.width > 2 * 2000 and im.height > 2000 / 2                 # 3 views of 2000 x 1000 in 2 columns
-    args = open(os.path.join(cfg.out, "last_args.txt")).read()
-    assert "--view iso" in args and "--size 300" in args
+    runs = open(os.path.join(models, "runs.txt")).read().splitlines()
+    assert len(runs) == 1 and "--views front,back,iso" in runs[0] and "--size 300" in runs[0]       # the model is loaded once
+
+
+@pytest.mark.parametrize("name, made, why, runs", [
+    ("badview.glb", ["front", "iso"], "the model could not be rendered: no luck", 1),
+    ("broken.glb", [], "the model could not be rendered: cannot read it", 1),
+    ("crash.glb", ["front", "back", "iso"], None, 3),                    # the views the crash cost are made one by one
+])
+def test_a_view_that_fails_does_not_cost_the_others(setup, name, made, why, runs):
+    app, _cfg, models = setup
+    (models / name).write_bytes(b"x")
+    r = json.loads(texts(call(app, "gleek_render_views", {"path": str(models / name), "views": ["front", "back", "iso"]})))
+    assert r["ok"] is bool(made) and r["views"] == made
+    assert r.get("failed", {}) == {v: why for v in ("front", "back", "iso") if v not in made}
+    assert len(open(os.path.join(models, "runs.txt")).read().splitlines()) == runs
 
 
 def test_the_views_sheet_refuses_bad_requests_before_making_anything(setup):

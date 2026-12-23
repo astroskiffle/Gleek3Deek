@@ -11,6 +11,10 @@
   about notes twice for every file, and worked out the same dates and names again, at every letter typed in the search box.
   What it shows is the same.
 
+- **`gleek_render_views` loads the model once** and takes all the views in one go, instead of starting the program and loading
+  the model again for each view. The pictures and the files are the same. On the command line it is the new
+  `render --screenshot --views front,left,iso`.
+
 ## Fixed
 
 - **Exporting an animation no longer looks frozen at the end.** The progress window closed itself at the last frame,

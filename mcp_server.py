@@ -564,8 +564,8 @@ def build_server(cfg: core.Config):
     ) -> list:
         """Render several camera views of one model and lay them out in one labelled picture, so a model can be checked from all sides
         in one call. views: 2 to 7 of front, back, left, right, top, bottom, iso (default front, back, left, right, top, iso); size
-        is the width of each view's window (default 512). The other options are the same as gleek_render and apply to every view. Each view is a
-        separate render, so path tracing is limited to 4 views. The single pictures are kept beside the sheet."""
+        is the width of each view's window (default 512). The other options are the same as gleek_render and apply to every view. The model is
+        loaded once for all views; path tracing is limited to 4 views. The single pictures are kept beside the sheet."""
         p = _params(dict(locals()))
         model = core.check_readable(cfg, path)
         vs = core.check_views(p.pop("views", None) or ["front", "back", "left", "right", "top", "iso"])
@@ -586,19 +586,31 @@ def build_server(cfg: core.Config):
 
     def _render_views_into(model, out_dir, vs, p, cols):
         t0 = time.time()
-        tiles, failed = [], {}
+
+        def picture(v):
+            return next((f for f in core.files_in(out_dir / v) if f.lower().endswith(".png")), None)
+
         for v in vs:
-            if time.time() - t0 > cfg.timeout:
-                failed[v] = "skipped: the time limit for one call was reached"
-                continue
-            sub = out_dir / v
-            sub.mkdir()
-            res = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, sub, dict(p, view=v))), cfg.timeout)
-            pics = [f for f in core.files_in(sub) if f.lower().endswith(".png")]
-            if res.code == 0 and pics:
-                tiles.append((v, pics[0]))
+            (out_dir / v).mkdir()
+        # one run for all views, so the model is loaded once; twice the limit, as a call could last when each view was its own run
+        res = core.run(cfg, core.command(cfg, "render", core.views_args(cfg, model, out_dir, p, vs)), cfg.timeout * 2)
+        tiles, failed = {}, {}
+        for v in vs:
+            pic = picture(v)
+            if pic is None and not res.timed_out and res.code not in (0, 2, 3):      # the run crashed: this view gets one of its own
+                if time.time() - t0 > cfg.timeout:
+                    failed[v] = "skipped: the time limit for one call was reached"
+                    continue
+                one = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, out_dir / v, dict(p, view=v))), cfg.timeout)
+                pic = picture(v) if one.code == 0 else None
+                if pic is None:
+                    failed[v] = core.summarise(one, out_dir / v).get("message") or "no picture was made"
+                    continue
+            if pic is None:
+                failed[v] = core.view_problem(res, v, out_dir / v)
             else:
-                failed[v] = core.summarise(res, sub).get("message") or "no picture was made"
+                tiles[v] = pic
+        tiles = list(tiles.items())
         s = {"ok": bool(tiles), "seconds": round(time.time() - t0, 1), "output_dir": str(out_dir), "views": [v for v, _ in tiles]}
         if failed:
             s["failed"] = failed

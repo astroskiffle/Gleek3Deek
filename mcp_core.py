@@ -457,6 +457,20 @@ def render_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
     return a + window_args(p, cfg) + look_args(cfg, p) + camera_args(cfg, p)
 
 
+def views_args(cfg: Config, model: Path, out_dir: Path, p: dict, views: list) -> list:
+    """render_args for several directions at once: the model is loaded once, and each picture goes in out_dir/<view>."""
+    a = render_args(cfg, model, out_dir, {k: x for k, x in p.items() if k != "view"})
+    return a + ["--views", ",".join(views)]
+
+
+def view_problem(res, view: str, out_dir: Path) -> str:
+    """Why one view of a --views run has no picture: its own message, else what went wrong with the whole run."""
+    own = [ln.strip()[len(f"failed: {view}: "):] for ln in (res.stderr or "").splitlines() if ln.strip().startswith(f"failed: {view}: ")]
+    if own and not res.timed_out:
+        res = Result(3, "", "failed: " + own[0], res.seconds)
+    return summarise(res, out_dir).get("message") or "no picture was made"
+
+
 def animate_args(cfg: Config, model: Path, out_dir: Path, p: dict) -> list:
     """Arguments after `main.py render` for an animation (a turntable when nothing else is set, an explode when it is)."""
     if p.get("preview"):                                    # a quick small look: no path tracing, few frames, a small picture

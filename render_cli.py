@@ -52,6 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sheet-bg", choices=["white", "grey"], default="white", help="reference sheet background")
     p.add_argument("--screenshot", action="store_true", help="also make a plain screenshot")
     p.add_argument("--view", choices=VIEWS, default="front", help="camera direction (default front)")
+    p.add_argument("--views", default=None, metavar="LIST", help="with --screenshot: several camera directions in one run, comma-separated, e.g. "
+                   "front,left,iso. The model is loaded once; each picture goes in a folder of its own in --out, named after the view")
     p.add_argument("--fov", type=float, metavar="DEG", help="field of view in degrees (10-90, default 30)")
     p.add_argument("--ortho", action="store_true", help="orthographic projection instead of perspective")
     p.add_argument("--size", type=int, default=0, metavar="PX", help="long side of the maps in pixels (default: the window size)")
@@ -141,6 +143,22 @@ def parse_window(text: str):
     return w, h
 
 
+def parse_views(args, argv) -> list:
+    """The directions of --views, or [] when it was not given. Raises ValueError."""
+    if args.views is None:
+        return []
+    views = [v.strip().lower() for v in args.views.split(",") if v.strip()]
+    bad = [v for v in views if v not in VIEWS]
+    if bad or not views or len(set(views)) != len(views):
+        raise ValueError("--views must be a comma-separated list of different views from: " + ", ".join(VIEWS))
+    if not args.screenshot or args.maps or args.sheet or args.turntable or args.animate or args.contact_sheet or args.comfy is not None \
+            or args.comfy_workflow:
+        raise ValueError("--views goes with --screenshot and no other kind of picture")
+    if any(a.split("=")[0] == "--view" for a in argv) or args.camera or args.camera_position or args.save_camera:
+        raise ValueError("--views replaces --view, --camera and --camera-position, and cannot be used with --save-camera")
+    return views
+
+
 def parse_maps(text: str):
     """'depth,lines' -> ['depth', 'lines'] in a fixed order; 'all' -> every map. Raises ValueError for unknown names."""
     names = [x.strip().lower() for x in text.split(",") if x.strip()]
@@ -182,7 +200,9 @@ def plan_outputs(args, models, maps, look, use_comfy, out_dir):
             names.append(f"{stem}_ai.png")
         if args.sheet:
             names.append(f"{stem}_sheet.png")
-        if args.screenshot:
+        if args.views:
+            names += [os.path.join(v, f"{stem}_screenshot.png") for v in parse_views(args, [])]
+        elif args.screenshot:
             names.append(f"{stem}_screenshot.png")
         if args.turntable:
             names.append(f"{stem}_turntable" + ("" if args.turntable == "png" else "." + args.turntable))
@@ -314,6 +334,7 @@ def run(argv: list) -> int:
     try:
         win = parse_window(args.window)
         maps = parse_maps(args.maps)
+        views = parse_views(args, argv)
         from part_select import parse_spec
         for flag, text in (("--show-parts", args.show_parts), ("--hide-parts", args.hide_parts)):
             if text is not None:
@@ -388,7 +409,7 @@ def run(argv: list) -> int:
         return 2
     if args.dry_run:
         print(f"dry run: {len(models)} model(s), output folder {out_dir}")
-        print("  view: " + view_name(args, argv) + (", orthographic" if args.ortho else "") + f", window {win[0]}x{win[1]}"
+        print("  view: " + (", ".join(views) or view_name(args, argv)) + (", orthographic" if args.ortho else "") + f", window {win[0]}x{win[1]}"
               + (f", fov {args.fov:g}" if args.fov is not None else ""))
         print("  look: " + (", ".join(f"{k}={look[k]}" for k in look) if look else "defaults"))
         for fp, ex, action in plan_outputs(args, models, maps, look, use_comfy, out_dir):
@@ -454,6 +475,46 @@ def run(argv: list) -> int:
         h, w, _ = arr.shape
         return QImage(np.ascontiguousarray(arr).data, w, h, 3 * w, QImage.Format_RGB888).copy()
 
+    def aim(name):
+        v.set_view(name)
+        if args.ortho:
+            v.set_ortho(True)
+        pump()
+        apply_camera(v, look)
+        pump()
+        v.rw.Render()
+
+    def shoot_views(stem):
+        """--views: a screenshot from each direction. Every one starts from the same camera (set_view builds on the one before it) and
+        with the path tracer started afresh, so the pictures are the ones that separate runs make. Returns how many failed."""
+        from vtkmodules.vtkRenderingCore import vtkCamera
+        cam, start, bad = v.renderer.GetActiveCamera(), vtkCamera(), 0
+        start.DeepCopy(cam)
+        for name in views:
+            try:
+                leave_raytrace(v)
+                cam.DeepCopy(start)
+                aim(name)
+                if look.get("raytrace"):
+                    enable_raytrace(v, look)
+                pic = shot(v, look, args.size)
+                if pic is None or pic.isNull():
+                    raise RuntimeError("the viewport could not be captured")
+                folder = os.path.join(out_dir, name)
+                os.makedirs(folder, exist_ok=True)
+                fn = target_path(folder, stem, "screenshot", args.force)
+                if fn is None:
+                    _say(args, f"  kept existing {name}/{stem}_screenshot.png (use --force to replace)")
+                    continue
+                if not pic.save(fn + ".part", "PNG"):              # whole or not at all: a run that is stopped leaves no half picture
+                    raise RuntimeError(f"could not write {fn}")
+                os.replace(fn + ".part", fn)
+                _say(args, f"  wrote {name}/{os.path.basename(fn)}")
+            except Exception as e:
+                bad += 1
+                print(f"  failed: {name}: {e}", file=sys.stderr)
+        return bad
+
     # the turntable and the contact sheet look best from an angle, so they start from iso unless --view was given
     view = view_name(args, argv)
     sheet_items = []
@@ -480,13 +541,10 @@ def run(argv: list) -> int:
                 pump()
             if args.fov is not None:
                 v.set_fov(args.fov)
-            v.set_view(view)
-            if args.ortho:
-                v.set_ortho(True)
-            pump()
-            apply_camera(v, look)
-            pump()
-            v.rw.Render()
+            if views:
+                failed += 1 if shoot_views(stem) else 0
+                continue
+            aim(view)
             if maps:
                 made = v.render_control_maps({"maps": maps, "canny": args.canny, "lines": args.detail,
                                               "size": args.size, "cutout": not args.no_cutout})
