@@ -14,6 +14,9 @@
 - **`gleek_render_views` loads the model once** and takes all the views in one go, instead of starting the program and loading
   the model again for each view. The pictures and the files are the same. On the command line it is the new
   `render --screenshot --views front,left,iso`.
+- **`gleek_compare_models` loads each model once** instead of once for every view and once more for its numbers. On the command line,
+  `--save-camera` and `--camera` work with `--views` (put `{view}` in the file name), and `--audit FILE` writes the model's counts
+  and textures from the same run.
 
 ## Fixed
 

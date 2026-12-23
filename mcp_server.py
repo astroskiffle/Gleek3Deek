@@ -584,32 +584,43 @@ def build_server(cfg: core.Config):
             core.drop_if_empty(cfg, out_dir)
             raise
 
-    def _render_views_into(model, out_dir, vs, p, cols):
-        t0 = time.time()
-
+    def _shoot(model, folder, vs, p, t0, timeout, camera=None, more=()):
+        """A picture of each view in folder/<view>, all from one run, so the model is loaded once: ({view: picture}, {view: why there is
+        none}). camera: ("--save-camera" or "--camera", folder) keeps or uses camera_<view>.json there. more: options for the run."""
         def picture(v):
-            return next((f for f in core.files_in(out_dir / v) if f.lower().endswith(".png")), None)
+            return next((f for f in core.files_in(folder / v) if f.lower().endswith(".png")), None)
+
+        def camera_args(v):
+            return [camera[0], str(camera[1] / f"camera_{v}.json")] if camera else []
 
         for v in vs:
-            (out_dir / v).mkdir()
-        # one run for all views, so the model is loaded once; twice the limit, as a call could last when each view was its own run
-        res = core.run(cfg, core.command(cfg, "render", core.views_args(cfg, model, out_dir, p, vs)), cfg.timeout * 2)
-        tiles, failed = {}, {}
+            (folder / v).mkdir(parents=True)
+        res = core.run(cfg, core.command(cfg, "render", core.views_args(cfg, model, folder, p, vs) + camera_args("{view}") + list(more)), timeout)
+        pics, failed = {}, {}
         for v in vs:
             pic = picture(v)
             if pic is None and not res.timed_out and res.code not in (0, 2, 3):      # the run crashed: this view gets one of its own
                 if time.time() - t0 > cfg.timeout:
                     failed[v] = "skipped: the time limit for one call was reached"
                     continue
-                one = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, out_dir / v, dict(p, view=v))), cfg.timeout)
+                if camera and camera[0] == "--save-camera":                          # saved just before the crash
+                    (camera[1] / f"camera_{v}.json").unlink(missing_ok=True)
+                q = p if camera and camera[0] == "--camera" else dict(p, view=v)
+                one = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, folder / v, q) + camera_args(v)), cfg.timeout)
                 pic = picture(v) if one.code == 0 else None
                 if pic is None:
-                    failed[v] = core.summarise(one, out_dir / v).get("message") or "no picture was made"
+                    failed[v] = core.summarise(one, folder / v).get("message") or "no picture was made"
                     continue
             if pic is None:
-                failed[v] = core.view_problem(res, v, out_dir / v)
+                failed[v] = core.view_problem(res, v, folder / v)
             else:
-                tiles[v] = pic
+                pics[v] = pic
+        return pics, failed
+
+    def _render_views_into(model, out_dir, vs, p, cols):
+        t0 = time.time()
+        # twice the limit for the run: as long as a call could last when each view was a run of its own
+        tiles, failed = _shoot(model, out_dir, vs, p, t0, cfg.timeout * 2)
         tiles = list(tiles.items())
         s = {"ok": bool(tiles), "seconds": round(time.time() - t0, 1), "output_dir": str(out_dir), "views": [v for v, _ in tiles]}
         if failed:
@@ -696,9 +707,14 @@ def build_server(cfg: core.Config):
         visual side of the comparison."""
         return roundtrip_tools.compare_roundtrip(cfg, before, after)
 
-    def _model_numbers(model) -> dict:
-        res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("textures",))), cfg.timeout)
-        f = ((core.parse_info(res) or {}).get("files") or [{}])[0]
+    def _model_numbers(model, audit) -> dict:
+        """audit: the file the render run was asked to write (removed here). Without it the model is audited in a run of its own."""
+        try:
+            f = json.loads(audit.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            res = core.run(cfg, core.command(cfg, "info", core.info_args(model, ("textures",))), cfg.timeout)
+            f = ((core.parse_info(res) or {}).get("files") or [{}])[0]
+        audit.unlink(missing_ok=True)
         info, tex = f.get("info") or {}, f.get("textures") or {}
         return {"triangles": info.get("tris"), "parts": info.get("parts"), "materials": info.get("mats"),
                 "textures": tex.get("unique_images"), "texture_memory_mb": None if tex.get("vram_bytes") is None
@@ -706,42 +722,47 @@ def build_server(cfg: core.Config):
 
     def _compare_models_into(a, b, out_dir, vs, p):
         t0 = time.time()
-        rows, per_view, failed = [], {}, {}
+        rows, per_view, failed, pics = [], {}, {}, {}
+        audits = {side: out_dir / f"{side}_audit.json" for side in ("before", "after")}
+        for model, side, flag in ((a, "before", "--save-camera"), (b, "after", "--camera")):
+            todo, q = [v for v in vs if v not in failed], dict(p)
+            if not todo:
+                break
+            if side == "after":                                         # the saved cameras replace view, focus and framing
+                q = {k: x for k, x in q.items() if k not in ("view", "focus", "frame", "zoom", "azimuth", "elevation")}
+                q.setdefault("width", p.get("width") or 1024)
+                q.setdefault("height", p.get("height") or 768)
+            left = max(cfg.timeout, 3 * cfg.timeout - (time.time() - t0) - (cfg.timeout if side == "before" else 0))
+            _got, why = _shoot(model, out_dir / side, todo, q, t0, left, (flag, out_dir), ["--audit", str(audits[side])])
+            failed.update({v: f"{side}: {text}" for v, text in why.items()})
+            for v in todo:                                              # <side>/<view> becomes <view>_<side>
+                folder = out_dir / f"{v}_{side}"
+                try:
+                    (out_dir / side / v).rename(folder)
+                except OSError:                                         # held open by another program: it stays where it is
+                    folder = out_dir / side / v
+                pics[v, side] = next((f for f in core.files_in(folder) if f.lower().endswith(".png")), None)
+            try:
+                (out_dir / side).rmdir()
+            except OSError:
+                pass
+        failed = {v: failed[v] for v in vs if v in failed}
         for v in vs:
-            if time.time() - t0 > cfg.timeout:
-                failed[v] = "skipped: the time limit for one call was reached"
+            if v in failed:
                 continue
-            cam = out_dir / f"camera_{v}.json"
-            pics = []
-            for model, side, extra in ((a, "before", ["--save-camera", str(cam)]), (b, "after", ["--camera", str(cam)])):
-                sub = out_dir / f"{v}_{side}"
-                sub.mkdir()
-                q = dict(p, view=v)
-                if side == "after":                                     # the saved camera replaces view, focus and framing
-                    q = {k: x for k, x in q.items() if k not in ("view", "focus", "frame", "zoom", "azimuth", "elevation")}
-                    q.setdefault("width", p.get("width") or 1024)
-                    q.setdefault("height", p.get("height") or 768)
-                res = core.run(cfg, core.command(cfg, "render", core.render_args(cfg, model, sub, q) + extra), cfg.timeout)
-                got = [f for f in core.files_in(sub) if f.lower().endswith(".png")]
-                if res.code != 0 or not got:
-                    failed[v] = f"{side}: " + (core.summarise(res, sub).get("message") or "no picture was made")
-                    break
-                pics.append(got[0])
-            if len(pics) != 2:
-                continue
-            metrics, diff = insight.compare_pictures(pics[0], pics[1], 8, "resize")
+            metrics, diff = insight.compare_pictures(pics[v, "before"], pics[v, "after"], 8, "resize")
             dpng = out_dir / f"{v}_difference.png"
             diff.save(dpng, "PNG")
             per_view[v] = {k: metrics[k] for k in ("noticeable_pct", "noticeable_verdict", "changed_pct", "verdict", "rmse")
                            if k in metrics}
             if metrics.get("most_changed_areas"):
                 per_view[v]["most_changed_areas"] = metrics["most_changed_areas"]
-            rows += [(f"{v}: {a.name}", pics[0]), (f"{v}: {b.name}", pics[1]), (f"{v}: difference", str(dpng))]
+            rows += [(f"{v}: {a.name}", pics[v, "before"]), (f"{v}: {b.name}", pics[v, "after"]), (f"{v}: difference", str(dpng))]
         s = {"ok": bool(rows), "seconds": round(time.time() - t0, 1), "output_dir": str(out_dir),
              "before": str(a), "after": str(b), "views": per_view}
         if failed:
             s["failed"] = failed
-        na, nb = _model_numbers(a), _model_numbers(b)
+        na, nb = _model_numbers(a, audits["before"]), _model_numbers(b, audits["after"])
         s["numbers"] = {"before": na, "after": nb}
         if na.get("triangles") and nb.get("triangles"):
             s["numbers"]["triangles_kept_pct"] = round(nb["triangles"] / na["triangles"] * 100.0, 2)

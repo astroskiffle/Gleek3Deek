@@ -53,7 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--screenshot", action="store_true", help="also make a plain screenshot")
     p.add_argument("--view", choices=VIEWS, default="front", help="camera direction (default front)")
     p.add_argument("--views", default=None, metavar="LIST", help="with --screenshot: several camera directions in one run, comma-separated, e.g. "
-                   "front,left,iso. The model is loaded once; each picture goes in a folder of its own in --out, named after the view")
+                   "front,left,iso. The model is loaded once; each picture goes in a folder of its own in --out, named after the view. "
+                   "--camera and --save-camera then need {view} in the file name, e.g. camera_{view}.json")
     p.add_argument("--fov", type=float, metavar="DEG", help="field of view in degrees (10-90, default 30)")
     p.add_argument("--ortho", action="store_true", help="orthographic projection instead of perspective")
     p.add_argument("--size", type=int, default=0, metavar="PX", help="long side of the maps in pixels (default: the window size)")
@@ -123,6 +124,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--cell", type=int, default=384, metavar="PX", help="contact sheet: size of each picture (default 384)")
     from render_look import add_look_arguments
     add_look_arguments(p)
+    p.add_argument("--audit", metavar="FILE", help="also write the model's counts, size and textures to FILE (JSON, as --info --textures gives them; one model "
+                   "only). It is made from the model already loaded for the pictures")
     p.add_argument("--dry-run", action="store_true", help="show the settings and the files that would be written or kept, then stop without rendering")
     p.add_argument("--watch", action="store_true", help="after rendering, keep running and render a model again whenever its file changes (Ctrl+C to stop)")
     p.add_argument("--watch-interval", type=float, default=1.0, metavar="SEC", help="--watch: how often to look for changes (default 1)")
@@ -154,9 +157,23 @@ def parse_views(args, argv) -> list:
     if not args.screenshot or args.maps or args.sheet or args.turntable or args.animate or args.contact_sheet or args.comfy is not None \
             or args.comfy_workflow:
         raise ValueError("--views goes with --screenshot and no other kind of picture")
-    if any(a.split("=")[0] == "--view" for a in argv) or args.camera or args.camera_position or args.save_camera:
-        raise ValueError("--views replaces --view, --camera and --camera-position, and cannot be used with --save-camera")
+    if any(a.split("=")[0] == "--view" for a in argv) or args.camera_position:
+        raise ValueError("--views replaces --view and --camera-position")
+    for flag, path in (("--camera", args.camera), ("--save-camera", args.save_camera)):
+        if path and "{view}" not in os.path.basename(path):
+            raise ValueError(f"with --views, {flag} needs {{view}} in the file name, for example camera_{{view}}.json")
     return views
+
+
+def args_for_view(args, name: str):
+    """The options for one view of --views: {view} in the camera files' names stands for the view."""
+    one = argparse.Namespace(**vars(args))
+    for key in ("camera", "save_camera"):
+        path = getattr(one, key)
+        if path:
+            folder, base = os.path.split(path)
+            setattr(one, key, os.path.join(folder, base.replace("{view}", name)))
+    return one
 
 
 def parse_maps(text: str):
@@ -185,6 +202,20 @@ def unique_stems(paths):
         seen[stem] = n
         out.append(stem if n == 1 else f"{stem}_{n}")
     return out
+
+
+def write_audit(actors, path: str, target: str) -> bool:
+    """--audit. A problem here is told, but never costs the pictures."""
+    try:
+        from analysis_tasks import audit_model
+        text = json.dumps(audit_model(actors, path, {"info", "textures"}), ensure_ascii=False)
+        with open(target + ".part", "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(target + ".part", target)
+        return True
+    except Exception as e:
+        print(f"  the audit could not be made: {e}", file=sys.stderr)
+        return False
 
 
 def plan_outputs(args, models, maps, look, use_comfy, out_dir):
@@ -347,13 +378,18 @@ def run(argv: list) -> int:
         return 2
     from render_look import parse_look, apply_look, apply_camera, enable_raytrace, leave_raytrace, shot
     try:
-        look = parse_look(args)
+        looks = {name: parse_look(args_for_view(args, name)) for name in views}
+        look = looks[views[0]] if views else parse_look(args)
+        sizes = {lk["camera_file"]["window"] for lk in looks.values() if "camera_file" in lk}
+        if len(sizes) > 1 and "--window" not in argv:
+            raise ValueError("the saved cameras have different window sizes: give --window")
     except ValueError as e:
         print("error: " + str(e), file=sys.stderr)
         return 2
     if "camera_file" in look and "--window" not in argv:
         win = look["camera_file"]["window"]                       # the saved camera's own window: the same picture again
-    look["_window"] = win
+    for lk in (look, *looks.values()):
+        lk["_window"] = win
     if look.get("raytrace"):
         import pt_backend
         ok, why = pt_backend.probe()
@@ -406,6 +442,10 @@ def run(argv: list) -> int:
     models = _models(args.path, args.recursive, args.max_files)
     if not models:
         print("error: no models found", file=sys.stderr)
+        return 2
+    if args.audit and (len(models) != 1 or (os.path.exists(args.audit) and not args.force)):
+        print("error: --audit " + ("is for one model, not a folder of them" if len(models) != 1 else
+                                   f"{args.audit} already exists (add --force to replace it)"), file=sys.stderr)
         return 2
     if args.dry_run:
         print(f"dry run: {len(models)} model(s), output folder {out_dir}")
@@ -475,7 +515,7 @@ def run(argv: list) -> int:
         h, w, _ = arr.shape
         return QImage(np.ascontiguousarray(arr).data, w, h, 3 * w, QImage.Format_RGB888).copy()
 
-    def aim(name):
+    def aim(name, look):
         v.set_view(name)
         if args.ortho:
             v.set_ortho(True)
@@ -494,7 +534,7 @@ def run(argv: list) -> int:
             try:
                 leave_raytrace(v)
                 cam.DeepCopy(start)
-                aim(name)
+                aim(name, looks[name])
                 if look.get("raytrace"):
                     enable_raytrace(v, look)
                 pic = shot(v, look, args.size)
@@ -525,6 +565,8 @@ def run(argv: list) -> int:
         try:
             actors = load_scene(path)
             vb.say(f"loaded {os.path.basename(path)}: {len(actors)} part(s) in {time.monotonic() - t_model:.1f}s")
+            if args.audit:                                         # before the viewer has done anything to the parts
+                write_audit(actors, path, args.audit)
             v.show_model(actors, os.path.basename(path), path)
             pump()
             apply_look(v, look)
@@ -544,7 +586,7 @@ def run(argv: list) -> int:
             if views:
                 failed += 1 if shoot_views(stem) else 0
                 continue
-            aim(view)
+            aim(view, look)
             if maps:
                 made = v.render_control_maps({"maps": maps, "canny": args.canny, "lines": args.detail,
                                               "size": args.size, "cutout": not args.no_cutout})

@@ -28,10 +28,24 @@ FAKE = textwrap.dedent('''
         pic, name = Image.new("RGB", (2000, 1000), (200, 30, 30)), os.path.basename(a[1])
         with open(os.path.join(os.path.dirname(a[1]), "runs.txt"), "a") as f:
             f.write(" ".join(a) + "\\n")
+        def camera(v):
+            if "--save-camera" in a:
+                f = a[a.index("--save-camera") + 1].replace("{view}", v)
+                if os.path.exists(f):
+                    print("error: camera exists", file=sys.stderr); sys.exit(2)
+                open(f, "w").write("camera of " + v)
+            if "--camera" in a and not os.path.exists(a[a.index("--camera") + 1].replace("{view}", v)):
+                print("error: no such camera", file=sys.stderr); sys.exit(2)
+        if "--audit" in a and "noaudit" not in name:
+            json.dump({"info": {"tris": 500, "parts": 2, "mats": 1}, "textures": {"unique_images": 3, "vram_bytes": 1048576}},
+                      open(a[a.index("--audit") + 1], "w"))
+        if "--views" not in a:
+            camera("")
         if "--views" in a:
             for v in a[a.index("--views") + 1].split(","):
                 if v == "back" and "badview" in name:
                     print("  failed: back: no luck", file=sys.stderr); continue
+                camera(v)
                 if v == "back" and "crash" in name:
                     os._exit(9)
                 if "broken" in name:
@@ -403,3 +417,48 @@ def test_a_refused_render_leaves_no_empty_folder(setup):
         core._run_lock.release()
     assert '"ok": false' in r and '"ok": false' in v and '"ok": false' in s
     assert not [d for d in os.listdir(cfg.out) if os.path.isdir(os.path.join(cfg.out, d))] if os.path.exists(cfg.out) else True
+
+
+def _compare(app, models, before, after, views=("front", "back")):
+    for n in (before, after):
+        (models / n).write_bytes(b"x")
+    r = json.loads(texts(call(app, "gleek_compare_models", {"before": str(models / before), "after": str(models / after), "views": list(views)})))
+    f = models / "runs.txt"
+    runs = f.read_text().splitlines() if f.exists() else []
+    return r, runs
+
+
+def test_comparing_two_models_loads_each_of_them_once(setup):
+    app, _cfg, models = setup
+    r, runs = _compare(app, models, "one.glb", "two.glb")
+    assert r["ok"] and sorted(r["views"]) == ["back", "front"] and "failed" not in r
+    assert len(runs) == 2 and all("--views front,back" in x for x in runs)
+    assert "--save-camera" in runs[0] and "--camera" in runs[1] and "--save-camera" not in runs[1]
+    want = {"triangles": 500, "parts": 2, "materials": 1, "textures": 3, "texture_memory_mb": 1.0, "file_mb": 0.0}
+    assert r["numbers"] == {"before": want, "after": want, "triangles_kept_pct": 100.0}
+    assert sorted(os.listdir(r["output_dir"])) == ["back_after", "back_before", "back_difference.png", "camera_back.json", "camera_front.json",
+                                                   "comparison.png", "front_after", "front_before", "front_difference.png"]
+    assert os.listdir(os.path.join(r["output_dir"], "back_after")) == ["m_screenshot.png"]
+
+
+def test_comparing_models_without_the_audit_file_audits_them_separately(setup):
+    app, _cfg, models = setup
+    r, _runs = _compare(app, models, "noaudit1.glb", "noaudit2.glb")
+    assert r["ok"] and r["numbers"]["before"]["triangles"] == 1000
+
+
+@pytest.mark.parametrize("before, after, failed, runs", [
+    ("badview.glb", "two.glb", {"back": "before: the model could not be rendered: no luck"}, 2),
+    ("one.glb", "badview.glb", {"back": "after: the model could not be rendered: no luck"}, 2),
+    ("broken.glb", "two.glb", {v: "before: the model could not be rendered: cannot read it" for v in ("front", "back")}, 1),
+    ("crash1.glb", "crash2.glb", {}, 4),
+])
+def test_comparing_models_when_something_fails(setup, before, after, failed, runs):
+    app, _cfg, models = setup
+    r, made = _compare(app, models, before, after)
+    assert r.get("failed", {}) == failed and len(made) == runs
+    assert r["ok"] is (len(failed) < 2) and sorted(r["views"]) == sorted({"front", "back"} - set(failed))
+    if "badview" in after:
+        assert "--views front,back" in made[1]
+    elif "badview" in before:
+        assert "--views front " in made[1]                               # nothing to compare the other view with

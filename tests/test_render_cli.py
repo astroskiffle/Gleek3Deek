@@ -300,7 +300,8 @@ def test_focus_and_saved_cameras_are_checked(tmp_path):
 @pytest.mark.parametrize("extra", [["--views", "front,front", "--screenshot"], ["--views", "sideways", "--screenshot"], ["--views", "", "--screenshot"],
                                    ["--views", "front,back"], ["--views", "front", "--screenshot", "--maps", "depth"],
                                    ["--views", "front", "--screenshot", "--view", "top"], ["--views", "front", "--screenshot", "--view=top"],
-                                   ["--views", "front", "--screenshot", "--turntable", "gif"]])
+                                   ["--views", "front", "--screenshot", "--turntable", "gif"], ["--views", "front", "--screenshot", "--camera", "c.json"],
+                                   ["--views", "front", "--screenshot", "--save-camera", "c.json"]])
 def test_views_refuses_what_it_cannot_do(tmp_path, capsys, extra):
     import render_cli
     m = tmp_path / "a.obj"
@@ -348,3 +349,42 @@ def test_every_view_has_the_camera_of_a_run_of_its_own(tmp_path, monkeypatch, ex
         assert (tmp_path / "all" / n / "a_screenshot.png").read_bytes() == (tmp_path / n / "a_screenshot.png").read_bytes()
     assert cams == together
     assert not list((tmp_path / "all").rglob("*.part"))
+
+
+def test_views_keep_and_reuse_a_camera_each_and_write_the_audit(tmp_path, monkeypatch):
+    """What gleek_compare_models does: the second model from the cameras of the first, all views in one run, with the model's numbers."""
+    import json
+    import viewer
+    if viewer._QtBase is object:
+        pytest.skip("needs the real Qt")
+    import cli
+    import render_cli
+    import render_look
+    one, two = tmp_path / "one.obj", tmp_path / "two.obj"
+    one.write_text("v 0 0 0\nv 3 0 0\nv 0 1 0\nv 0 0 2\nf 1 2 3\nf 1 3 4\nf 1 2 4\nf 2 3 4\n")
+    two.write_text("v 0 0 0\nv 5 0 0\nv 0 1 0\nv 0 0 2\nf 1 2 3\nf 1 3 4\n")
+    cams, shot = [], render_look.shot
+
+    def look_at(v, *a):
+        c = v.renderer.GetActiveCamera()
+        cams.append((c.GetPosition(), c.GetFocalPoint(), c.GetViewAngle()))
+        return shot(v, *a)
+    monkeypatch.setattr(render_look, "shot", look_at)
+    base = ["--screenshot", "--quiet", "--window", "320x240"]
+    many = ["--views", "front,iso"]
+    keep = str(tmp_path / "cam_{view}.json")
+    audit = tmp_path / "audit.json"
+    assert render_cli.run([str(one), *base, *many, "--out", str(tmp_path / "a"), "--save-camera", keep, "--audit", str(audit)]) == 0
+    assert render_cli.run([str(two), *base, *many, "--out", str(tmp_path / "b"), "--camera", keep]) == 0
+    assert cams[2:] == cams[:2] and cams[0] != cams[1]
+    want = cli.audit_file(str(one), {"info", "textures"}, ("m", "m"))
+    got = json.loads(audit.read_text(encoding="utf-8"))
+    assert got["info"]["tris"] == 4 and {k: json.loads(json.dumps(want[k])) for k in got} == got
+    for n in ("front", "iso"):
+        alone = str(tmp_path / f"alone_{n}.json")
+        assert render_cli.run([str(one), *base, "--out", str(tmp_path / n), "--view", n, "--save-camera", alone]) == 0
+        assert json.load(open(alone)) == json.load(open(tmp_path / f"cam_{n}.json"))
+        assert render_cli.run([str(two), *base, "--out", str(tmp_path / (n + "2")), "--camera", alone]) == 0
+        for all_, single in (("a/" + n + "/one", n + "/one"), ("b/" + n + "/two", n + "2/two")):
+            assert (tmp_path / (all_ + "_screenshot.png")).read_bytes() == (tmp_path / (single + "_screenshot.png")).read_bytes()
+    assert render_cli.run([str(one), *base, "--out", str(tmp_path / "c"), "--audit", str(audit)]) == 2      # never replaced without --force
