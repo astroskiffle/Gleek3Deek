@@ -33,7 +33,7 @@ from tag_pills import PillItemDelegate
 from turn import IDENTITY, TurnStore, apply_to_actors, encode as turn_encode
 from library import COLORS, RATING_MAX, matches, meta_matches, parse_query, query_uses_metadata
 from formats import (ALL_EXTS, ASSIMP, CAD, USD, VRML, EXT_COLORS, LoadError, NATIVE, _log_size, _shader_error_since, asset_ext,
-                     cutout_attach, human_size, load_scene)
+                     cutout_attach, load_scene)
 from thumb_env import ThumbEnv, look_signature
 
 
@@ -1228,6 +1228,13 @@ class Gallery(QListWidget):
             cur = self._current_file()
             scroll = self.verticalScrollBar().value()
         shown = []
+        metas: dict = {}
+
+        def meta(path):
+            if path not in metas:
+                metas[path] = self._meta(path)
+            return metas[path]
+
         q = parse_query(self._filter)
         meta_q = query_uses_metadata(q)
         for e in self._entries:
@@ -1236,12 +1243,13 @@ class Gallery(QListWidget):
             elif e["dir"]:
                 if not meta_q and matches(q, e["name"], None):
                     shown.append(e)
-            elif matches(q, e["name"], self._meta(e["path"])):
+            elif matches(q, e["name"], meta(e["path"])):
                 shown.append(e)
         _label, key, rev = SORTS[self._sort]
         dirs = sorted((e for e in shown if e["dir"]), key=lambda e: e["name"].lower())
         files = sorted((e for e in shown if not e["dir"]), key=key, reverse=rev)
         colors = {k: c for k, _l, c in COLORS}
+        noted = notes.summaries([e["path"] for e in files if not e.get("related")], self.notes_dir)
         self.setUpdatesEnabled(False)
         self.clear()
         self._items = {}
@@ -1253,16 +1261,17 @@ class Gallery(QListWidget):
                 it.setData(gallery_details.ROLE_COLS, gallery_details.row_cells(e, None))
             else:
                 pm = self._thumbs.get(e["path"])
-                m = self._meta(e["path"]) or {}
+                m = meta(e["path"]) or {}
+                cells = gallery_details.row_cells(e, m)
                 it = QListWidgetItem(QIcon(pm) if pm is not None else asset_icon(e["ext"]), e["name"])
                 it.setData(Qt.UserRole, (e["path"], False))
                 it.setData(ROLE_RELATED, bool(e.get("related")))
-                it.setData(gallery_details.ROLE_COLS, gallery_details.row_cells(e, m))
+                it.setData(gallery_details.ROLE_COLS, cells)
                 it.setData(ROLE_RATING, int(m.get("rating", 0) or 0))
-                nsum = None if e.get("related") else notes.summary(e["path"], self.notes_dir)
+                nsum = noted.get(e["path"])
                 it.setData(ROLE_NOTES, nsum)
-                when = datetime.fromtimestamp(e["mtime"]).strftime("%Y-%m-%d %H:%M")
-                tip = f'{e["path"]}\n{human_size(e["size"])}  ·  {when}'
+                when = cells[2] or datetime.fromtimestamp(e["mtime"]).strftime("%Y-%m-%d %H:%M")
+                tip = f'{e["path"]}\n{cells[1]}  ·  {when}'
                 if m.get("tags"):
                     tip += "\nTags: " + ", ".join(m["tags"])
                 if nsum:

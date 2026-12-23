@@ -440,3 +440,14 @@ def test_a_rebuild_keeps_everything_the_program_saved_beside_itself():
     assert vi.visual_index_path(library.LIB_NAME).startswith(library.LIB_NAME)
     assert "\\notes" in part and "\\library-backups" in part
     assert '\\" /' not in part                                     # a quoted path ending in \ is misread by some Windows programs
+
+
+def test_a_library_moved_to_another_folder_still_finds_its_files(tmp_path):
+    """The library remembers the key of each file it was asked about: the keys follow its folder."""
+    m = put(tmp_path / "models" / "a.glb")
+    lib = library.Library(str(tmp_path / library.LIB_NAME))
+    assert lib.get(str(m))["rating"] == 0
+    lib.set_rating([str(m)], 4)
+    assert lib.get(str(m))["rating"] == 4
+    (tmp_path / "other").mkdir()
+    assert lib.move_to(str(tmp_path / "other" / "lib.json")) and lib.get(str(m))["rating"] == 4

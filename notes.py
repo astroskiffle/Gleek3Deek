@@ -79,6 +79,33 @@ def summary(model: str, fallback_dir: str = ""):
     return None
 
 
+def summaries(models: list, fallback_dir: str = "") -> dict:
+    """summary() of many models at once: {model: (open, resolved)} for the ones with notes. A folder with many of them is looked
+    through once, instead of asking the disk about every model."""
+    def note_files(folder: str):
+        try:
+            with os.scandir(folder) as scan:
+                return {n for n in (os.path.normcase(e.name) for e in scan) if n.endswith(SUFFIX)}
+        except OSError:
+            return None                                          # cannot be listed: ask for each file
+
+    spare = note_files(fallback_dir) if fallback_dir and os.path.isdir(fallback_dir) else set()
+    groups: dict = {}
+    for m in models:
+        groups.setdefault(os.path.dirname(m), []).append(m)
+    out = {}
+    for folder, group in groups.items():
+        beside = note_files(folder) if len(group) > 16 else None
+        for m in group:
+            if beside is not None and spare is not None and os.path.normcase(os.path.basename(m) + SUFFIX) not in beside \
+                    and not (spare and os.path.normcase(os.path.basename(fallback_path(m, fallback_dir))) in spare):
+                continue
+            s = summary(m, fallback_dir)
+            if s is not None:
+                out[m] = s
+    return out
+
+
 def move_sidecar(old_model: str, new_model: str, fallback_dir: str = "") -> bool:
     """A model was renamed or moved inside the app: its notes file follows it. Never overwrites anything."""
     done = False

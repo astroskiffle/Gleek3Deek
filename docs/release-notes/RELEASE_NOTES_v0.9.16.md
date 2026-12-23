@@ -7,6 +7,10 @@
 - **GIF animations are written faster.** Putting the finished pictures together is 2 to 3 times as fast on a plain or
   smooth background, and about 1.4 times on grainy pictures. The file is the same, byte for byte.
 
+- **Searching, sorting, tagging and rating in a big folder respond about 3 times as fast.** The gallery asked the disk
+  about notes twice for every file, and worked out the same dates and names again, at every letter typed in the search box.
+  What it shows is the same.
+
 ## Fixed
 
 - **Exporting an animation no longer looks frozen at the end.** The progress window closed itself at the last frame,

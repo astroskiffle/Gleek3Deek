@@ -199,6 +199,8 @@ def matches(q: dict, name: str, meta: dict | None) -> bool:
 
 # ----- the store ------------------------------------------------------------------------------
 class Library:
+    _known: tuple = ("", {})                         # (root, path -> comparison key): see _lookup
+
     def __init__(self, path: str):
         self.path = path
         self.root = os.path.dirname(os.path.abspath(path))
@@ -214,6 +216,18 @@ class Library:
         self.load()
 
     # ----- paths
+    def _lookup(self, path: str) -> str:
+        """The comparison key of a file, remembered: the gallery asks for every file it shows, at every letter typed in the search box."""
+        if self._known[0] != self.root or len(self._known[1]) > 50000:
+            self._known = (self.root, {})
+        known = self._known[1]
+        k = known.get(path)
+        if k is None:
+            k = _nk(self.key(path))
+            if os.path.isabs(path):
+                known[path] = k
+        return k
+
     def key(self, path: str) -> str:
         p = os.path.abspath(path)
         try:
@@ -382,7 +396,7 @@ class Library:
 
     # ----- reading metadata
     def get(self, path: str) -> dict:
-        e = self.files.get(_nk(self.key(path)))
+        e = self.files.get(self._lookup(path))
         return {"tags": list(e["tags"]), "color": e["color"], "rating": e["rating"]} if e else \
             {"tags": [], "color": "", "rating": 0}
 

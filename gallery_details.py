@@ -39,9 +39,12 @@ def row_cells(entry: dict, meta: dict | None) -> tuple:
     m = meta or {}
     if entry.get("dir"):
         return ("Folder", "", "", "", "")
-    when = datetime.fromtimestamp(entry["mtime"]).strftime("%Y-%m-%d %H:%M") if entry.get("mtime") else ""
+    fixed = entry.get("_cells")                         # what only depends on the file is worked out once
+    if fixed is None:
+        when = datetime.fromtimestamp(entry["mtime"]).strftime("%Y-%m-%d %H:%M") if entry.get("mtime") else ""
+        fixed = entry["_cells"] = (type_label(entry), human_size(entry["size"]), when)
     stars = "★" * int(m.get("rating", 0) or 0)
-    return (type_label(entry), human_size(entry["size"]), when, stars, ", ".join(m.get("tags") or []))
+    return (*fixed, stars, ", ".join(m.get("tags") or []))
 
 
 def parse_widths(text, count: int = len(COLUMNS)) -> list:

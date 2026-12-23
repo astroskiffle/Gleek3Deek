@@ -240,3 +240,33 @@ def test_ctrl_click_on_empty_space_clears_a_selection_made_by_a_note():
                               viewer=types.SimpleNamespace(highlight_parts=lambda i: calls.append(("view", i))))
     pm.MaterialsPanel._on_part_picked(s, -1, True)
     assert calls == ["list", ("view", [])]
+
+
+def test_many_summaries_at_once_equal_the_single_ones(tmp_path):
+    """The gallery's badges: beside the model, in the spare folder, damaged, and in folders with few and with many models."""
+    import json
+    fb = tmp_path / "notes"
+    fb.mkdir()
+    models = []
+    for sub, count in (("many", 60), ("few", 4)):
+        (tmp_path / sub).mkdir()
+        for i in range(count):
+            m = str(tmp_path / sub / f"Mödel {i}.glb")
+            models.append(m)
+            text = json.dumps({"notes": [{"id": "a", "status": "open"}, {"id": "b", "status": "resolved"}][:1 + i % 2]})
+            if i % 3 == 0:
+                open(notes.sidecar_path(m), "w", encoding="utf-8").write("broken" if i % 9 == 0 else text)
+            if i % 4 == 0:
+                open(notes.fallback_path(m, str(fb)), "w", encoding="utf-8").write(text)
+    for spare in ("", str(fb), str(tmp_path / "missing")):
+        want = {m: notes.summary(m, spare) for m in models}
+        assert notes.summaries(models, spare) == {m: v for m, v in want.items() if v is not None} and any(want.values())
+    assert notes.summaries([]) == {}
+
+
+def test_many_summaries_do_not_ask_the_disk_about_every_model(tmp_path, monkeypatch):
+    models = [str(tmp_path / f"{i}.glb") for i in range(200)]
+    asked = []
+    monkeypatch.setattr(notes, "summary", lambda *a: asked.append(a))
+    notes.summaries(models)
+    assert asked == []
