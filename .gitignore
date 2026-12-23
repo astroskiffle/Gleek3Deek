@@ -22,3 +22,4 @@ gleek3deek-library.json.bak
 .venv-rt/
 rt_prototype/rt_proto_out/
 .extras_keep*
+.dist_keep*

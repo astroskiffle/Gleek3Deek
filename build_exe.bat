@@ -72,9 +72,12 @@ echo Installing optional automatic UV generation ^(xatlas, safe to fail^)...
 python -m pip install xatlas
 python -c "import importlib.util as u; print('Bundled in the exe:', [n for n in ('assimp_py','DracoPy','meshoptimizer','xatlas') if u.find_spec(n)])"
 
-rem Keep the tags / ratings library if it sits next to a previously built exe
-if exist dist\gleek3deek-library.json copy /y dist\gleek3deek-library.json "%TEMP%\g3d-library-keep.json" >nul
-if exist dist\Gleek3Deek\gleek3deek-library.json copy /y dist\Gleek3Deek\gleek3deek-library.json "%TEMP%\g3d-library-keep-onedir.json" >nul
+rem Keep what the program saved next to a previously built exe: the library (tags, ratings), its backups, the visual-search index and
+rem the notes of models in read-only folders. It is copied aside here and put back below. If it cannot be copied, nothing is deleted.
+call :keep_data "dist" ".dist_keep"
+if errorlevel 1 goto :keepfail
+call :keep_data "dist\Gleek3Deek" ".dist_keep_onedir"
+if errorlevel 1 goto :keepfail
 rem Keep the ray tracer add-on (the extras folder made by install_raytracing_exe.bat) across rebuilds: it is moved aside here and back below.
 if exist "dist\extras" if exist ".extras_keep" rmdir /s /q ".extras_keep"
 if exist "dist\extras" move "dist\extras" ".extras_keep" >nul
@@ -86,8 +89,11 @@ if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
 python -m PyInstaller --noconfirm --clean gleek3deek.spec || goto :fail
-if exist "%TEMP%\g3d-library-keep.json" if exist dist copy /y "%TEMP%\g3d-library-keep.json" dist\gleek3deek-library.json >nul
-if exist "%TEMP%\g3d-library-keep-onedir.json" if exist dist\Gleek3Deek copy /y "%TEMP%\g3d-library-keep-onedir.json" dist\Gleek3Deek\gleek3deek-library.json >nul
+set "DATAFAIL="
+call :restore_data ".dist_keep" "dist"
+if errorlevel 1 set "DATAFAIL=1"
+call :restore_data ".dist_keep_onedir" "dist\Gleek3Deek"
+if errorlevel 1 set "DATAFAIL=1"
 
 rem The ray tracer and the MCP package are optional add-ons for the .exe: ship their installers and the Python version they must match.
 set "OUTD=dist"
@@ -115,6 +121,7 @@ goto :extras_done
 echo The build Python changed ^(%OLDPY% to %NEWPY%^), so the old add-ons do not fit: run install_raytracing_exe.bat, install_mcp_exe.bat, install_formats_exe.bat and install_visual_search_exe.bat again.
 rmdir /s /q "%KEEPD%"
 :extras_done
+if defined DATAFAIL goto :restorefail
 echo.
 if defined GLEEK_ONEDIR ( echo Done: dist\Gleek3Deek\Gleek3Deek.exe ) else ( echo Done: dist\Gleek3Deek.exe )
 if "%GLEEK_NO_CONSOLE_EXE%"=="1" goto :noconsole
@@ -126,5 +133,53 @@ exit /b 0
 :fail
 echo.
 echo Build failed. Scroll up for the first error message.
+if exist ".dist_keep_onedir" echo Your library, index and notes are safe in .dist_keep_onedir: the next successful build puts them back.
+if exist ".dist_keep" echo Your library, index and notes are safe in .dist_keep: the next successful build puts them back.
 pause
 exit /b 1
+
+:keepfail
+echo.
+echo Your library, visual-search index or notes in the dist folder could not be copied aside, so the build stopped before deleting anything.
+echo Close every program that may be using them, check there is free disk space, then run this again.
+pause
+exit /b 1
+
+:restorefail
+echo.
+echo The program was built, but your library, visual-search index or notes could not all be put back into dist.
+echo They are safe in .dist_keep or .dist_keep_onedir, in the folder this script is in. Copy the contents of .dist_keep into dist, and the
+echo contents of .dist_keep_onedir into dist\Gleek3Deek, before you use the program.
+pause
+exit /b 1
+
+rem :keep_data FROM TO    copies the program's own data (never the program) out of a dist folder. xcopy: 1 = nothing to copy, 2 and above = failed.
+:keep_data
+set "HAVE="
+if exist "%~1\gleek3deek-library.json*" set "HAVE=1"
+for %%D in (notes library-backups) do if exist "%~1\%%D\" set "HAVE=1"
+if not defined HAVE exit /b 0
+if not exist "%~2" mkdir "%~2"
+if not exist "%~2\." exit /b 1
+if not exist "%~1\gleek3deek-library.json*" goto :keep_folders
+xcopy "%~1\gleek3deek-library.json*" "%~2" /H /K /R /Y /I /Q >nul
+if errorlevel 1 exit /b 1
+:keep_folders
+if exist "%~1\notes\" xcopy "%~1\notes" "%~2\notes" /E /H /K /R /Y /I /Q >nul
+if exist "%~1\notes\" if errorlevel 2 exit /b 1
+if exist "%~1\library-backups\" xcopy "%~1\library-backups" "%~2\library-backups" /E /H /K /R /Y /I /Q >nul
+if exist "%~1\library-backups\" if errorlevel 2 exit /b 1
+exit /b 0
+
+rem :restore_data FROM TO    puts it back. The copy is never deleted: once everything is back it becomes FROM_last, until the next build replaces it.
+rem Without a TO folder (the other kind of build) the copy waits for the next build.
+:restore_data
+if not exist "%~1\" exit /b 0
+if not exist "%~2\" exit /b 0
+xcopy "%~1" "%~2" /E /H /K /R /Y /I /Q >nul
+if errorlevel 1 exit /b 1
+for %%D in (notes library-backups) do if exist "%~1\%%D\" if not exist "%~2\%%D\" exit /b 1
+for %%F in ("%~1\*") do if not exist "%~2\%%~nxF" exit /b 1
+if exist "%~1_last" rmdir /s /q "%~1_last"
+move "%~1" "%~1_last" >nul
+exit /b 0
