@@ -4,20 +4,28 @@ name: render check
 # compares every picture with the references in gpu_reference_ci/. These are made by this job itself, because the
 # pictures in gpu_reference/ come from a real graphics card and differ slightly.
 #
-# First run: there are no references yet, so the job makes them and uploads them as the "gpu_reference_ci" artifact.
-# Look at the pictures, unpack them into gpu_reference_ci/ in the repository and commit. After that every push is
-# compared against them. While it is new, a failure does not turn the whole run red (continue-on-error): once the
-# pictures are steady, remove that line to make it a gate.
+# A picture that no longer matches turns the run red. Look at <case>_diff.png (reference | now | difference) in the
+# "gpucheck_out" artifact of the run:
+#   - not meant: it is a bug, fix it;
+#   - meant: renew the references in the same change. Start this workflow by hand (Actions > render check > Run workflow)
+#     with "renew" ticked, look at the pictures in the "gpu_reference_ci" artifact, unpack them into gpu_reference_ci/ and commit.
+# Do not leave it red: from 6 to 23 December 2026 it did not count, and a real bug (see-through parts near white in MatCap)
+# stayed hidden among wanted changes. If every case fails at once with no change to the drawing code, the runner's
+# Mesa was probably updated (compare the "Graphics:" line with an older run): renew the references then too.
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      renew:
+        description: "Make new reference pictures (as an artifact) instead of comparing"
+        type: boolean
+        default: false
 
 jobs:
   render:
     runs-on: ubuntu-24.04
-    continue-on-error: true
     env:
       QT_QPA_PLATFORM: xcb
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -38,13 +46,15 @@ jobs:
         run: python -m pip install PySide6==6.7.2 vtk==9.3.1 numpy assimp-py
       - name: Are there references yet?
         id: refs
+        env:
+          RENEW: ${{ inputs.renew }}
         run: |
-          if ls gpu_reference_ci/*.png >/dev/null 2>&1; then echo "have=yes" >> "$GITHUB_OUTPUT"; else echo "have=no" >> "$GITHUB_OUTPUT"; fi
-      - name: Make the references (first run only)
+          if [ "$RENEW" != "true" ] && ls gpu_reference_ci/*.png >/dev/null 2>&1; then echo "have=yes" >> "$GITHUB_OUTPUT"; else echo "have=no" >> "$GITHUB_OUTPUT"; fi
+      - name: Make the references (none yet, or "renew" was ticked)
         if: steps.refs.outputs.have == 'no'
         run: |
           xvfb-run -a -s "-screen 0 1280x1024x24" python main.py gpucheck --update --ref gpu_reference_ci --out gpucheck_out
-          echo "::notice::No references in gpu_reference_ci/ yet. Download the gpu_reference_ci artifact, check the pictures and commit them."
+          echo "::notice::New references made. Download the gpu_reference_ci artifact, check the pictures and commit them."
       - name: Compare with the references
         if: steps.refs.outputs.have == 'yes'
         run: xvfb-run -a -s "-screen 0 1280x1024x24" python main.py gpucheck --ref gpu_reference_ci --out gpucheck_out
