@@ -163,13 +163,6 @@ BLOOM_SIZES = [("Small", 0.02), ("Medium", 0.04), ("Large", 0.07)]            # 
 EMISSIVE_STRENGTHS = [("Half", 0.5), ("Normal", 1.0), ("Double", 2.0), ("Four times", 4.0)]   # glow added to the lit look
 
 
-def _setting_float(settings, key: str, default: float) -> float:
-    try:
-        return float(settings.value(key, default))
-    except (TypeError, ValueError):
-        return default
-
-
 VIEW_LABELS = [("front", "Front\t1"), ("back", "Back\t2"), ("right", "Right\t3"),
                ("left", "Left\t4"), ("top", "Top\t5"), ("bottom", "Bottom\t6"),
                ("iso", "Isometric\t7")]

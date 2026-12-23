@@ -286,7 +286,7 @@ def test_export_animation_explodes_turns_and_restores(tmp_path):
         style0, cam0 = v._explode_style(), v.renderer.GetActiveCamera().GetPosition()
         seen = []
         orig = v.set_explode
-        v.set_explode = lambda f, render=True: (seen.append(round(f, 3)), orig(f, render))[1]
+        v.set_explode = lambda f, render=True, per_unit=None: (seen.append(round(f, 3)), orig(f, render, per_unit))[1]
         out = str(tmp_path / "frames")
         opts = {"fmt": "png", "frames": 8, "fps": 24, "long_side": 100, "explode_from": 0.0, "explode_to": 1.0,
                 "explode_style": "x" if style0 != "x" else "y", "ease": "linear", "hold": 1, "pingpong": True, "turn": 90,
@@ -393,7 +393,8 @@ def test_per_unit_explode_ranks_and_ground_lock():
         v.set_explode_split("off")
         r = v.explode_unit_ranks("outer")
         assert len(r) == len(v.actors) and r.min() == 0.0 and r.max() == 1.0
-        assert list(v.explode_unit_ranks("inner")) != list(r) or len(set(r)) == 1
+        far = np.linalg.norm(v._explode_full()[0], axis=1)
+        assert list(v.explode_unit_ranks("inner")) != list(r) or np.allclose(far, far[0])      # (parts that travel equally far tie)
         pos0 = [a.GetPosition() for a in v.actors]
         v.set_explode(1.0, per_unit=np.zeros(len(v.actors)))                  # each part's own amount: none
         assert [a.GetPosition() for a in v.actors] == pos0

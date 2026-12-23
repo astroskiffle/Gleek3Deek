@@ -290,7 +290,6 @@ def check_heatmaps(v, app, rep, path, stem, out_dir, args, pump):
     viewer loaded against the ones in the file."""
     import numpy as np
     from formats import _mapper_data
-    from analysis import uv_heat_density, uv_heat_stretch
     v.uv_ensure()
     if not _wait(app, lambda: v._uv_task is not None, args.timeout) or not v._uv_ready:
         rep.check("WARN", "heatmap: UV analysis finished", "not finished in time")

@@ -82,14 +82,14 @@ def test_shortcuts_html_skips_an_empty_section():
 
 
 @needs_qt
-def test_shortcuts_dialog_opens_and_shows_known_shortcuts(qtbot):
+def test_shortcuts_dialog_opens_and_shows_known_shortcuts():
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     groups = [("Viewing & shading", [("W", "Wireframe")])]
     dlg = main_widgets.ShortcutsDialog(groups)
     try:
         text = dlg.findChild(main_widgets.QTextBrowser).toPlainText()
-        assert "Wireframe" in text
+        assert app is not None and "Wireframe" in text
     finally:
         dlg.close()
 

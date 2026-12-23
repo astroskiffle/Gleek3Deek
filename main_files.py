@@ -15,7 +15,7 @@ import folderops
 from panels import BatchRenameDialog, TransferDialog
 from library import push_recent
 from turn import IDENTITY
-from gallery import ORIENT, orient_state, set_orient_state
+from gallery import orient_state, set_orient_state
 from main_widgets import fileops_companion_count
 
 

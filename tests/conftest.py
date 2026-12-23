@@ -43,6 +43,21 @@ if _stubbed:
 
 import pytest  # noqa: E402
 
+if "PySide6" not in _stubbed:                      # real Qt: the tests must never read or change the user's own settings
+    from settings_isolation import isolate_settings
+    isolate_settings("gleek_tests_")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_settings():
+    """What one test makes the program remember (a panel's last choices, say) must not decide how the next one starts."""
+    yield
+    if "PySide6" not in _stubbed and "PySide6.QtCore" in sys.modules:
+        from settings_isolation import app_settings
+        s = app_settings()
+        s.clear()
+        s.sync()
+
 
 @pytest.fixture(autouse=True)
 def _release_viewers():

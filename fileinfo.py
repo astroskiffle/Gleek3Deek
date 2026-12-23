@@ -10,7 +10,7 @@ import struct
 from datetime import datetime
 
 import filetypes
-from formats import ALL_EXTS, ASSIMP, BLENDER, CAD, NATIVE, NO_MESH, UNSUPPORTED_PROPRIETARY, asset_ext, human_size
+from formats import ASSIMP, BLENDER, CAD, NATIVE, NO_MESH, UNSUPPORTED_PROPRIETARY, asset_ext, human_size
 
 # ext -> (name, what it is). Related-file kinds are described after the model kinds.
 TYPE_INFO = {

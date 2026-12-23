@@ -24,7 +24,9 @@ import visual_index as vi
 def _scan_models(folders):
     roots = [os.path.realpath(f) for f in folders]
     files, incomplete = assets.scan(roots, True, assets._is_model, time.time() + assets.TIME_BUDGET)
-    return [(p, lib_mod.fingerprint(p)) for p, _size, _mtime in files], incomplete
+    models = [(p, lib_mod.fingerprint(p)) for p, _size, _mtime in files]
+    readable = [m for m in models if m[1]]              # a file that cannot be opened has no id to index it under
+    return readable, incomplete, not incomplete and len(readable) == len(models)
 
 
 def _render_thumb(model_path: str, out_dir: str):
@@ -63,6 +65,9 @@ def run(argv: list) -> int:
         print(f"No library file at {library_path}. Open Gleek3Deek once (it creates one), or pass --library FILE.")
         return 2
     index = vi.VisualIndex.load(vi.visual_index_path(library_path))
+    if index.unread == "locked":
+        print(f"{index.path} could not be opened just now (another program may be using it). Try again.", file=sys.stderr)
+        return 2
 
     if args.search:
         if not index.entries:
@@ -74,8 +79,7 @@ def run(argv: list) -> int:
         hits = index.search(qvec, top=max(args.top, 1) * (4 if roots else 1))
         shown = 0
         for _cid, score, path in hits:
-            real = os.path.realpath(path)
-            if roots and not any(real == r or real.startswith(r + os.sep) for r in roots):
+            if roots and not vi.inside_any(path, roots):
                 continue
             if not os.path.isfile(path):
                 continue
@@ -89,7 +93,7 @@ def run(argv: list) -> int:
 
     if not args.folders:
         ap.error("give at least one folder to index, or --search \"query\" to search the existing index")
-    models, incomplete = _scan_models(args.folders)
+    models, incomplete, saw_all = _scan_models(args.folders)
     # Refresh already-indexed entries whose model was renamed or moved since it was last seen (same content_id, so
     # this never touches a not-yet-indexed model) before deciding what's still pending, so it happens even on a
     # "nothing to do" run below.
@@ -103,7 +107,7 @@ def run(argv: list) -> int:
         # drop_missing(models) would treat every entry from any other folder ever indexed as "missing" and delete
         # it (a real bug this had: running this on one already-complete folder wiped the rest of the index).
         roots = [os.path.realpath(f) for f in args.folders]
-        dropped = 0 if incomplete else index.drop_missing_in_scope((cid for _p, cid in models), roots)
+        dropped = 0 if not saw_all else index.drop_missing_in_scope((cid for _p, cid in models), roots)
         if dropped:
             print(f"Removed {dropped} stale entr{'y' if dropped == 1 else 'ies'} for files no longer found.")
         if dropped or refreshed:

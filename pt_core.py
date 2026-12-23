@@ -298,11 +298,6 @@ def _lit_faces(m) -> np.ndarray:
     return lit.reshape(4, len(f)).any(axis=0)  # JPEG noise in the black areas is not a glow
 
 
-def _glows_anywhere(m) -> bool:
-    """Whether the part's emissive map is lit anywhere the part uses it (see _lit_faces)."""
-    return bool(len(m.faces)) and bool(_lit_faces(m).any())
-
-
 def glow_both_sides(m: PtMesh) -> PtMesh:
     """A glowing sheet that is lit from either side (a flame card: double-sided, alpha-blended) shines on both faces. The
     renderer's area light shines only the way its surface faces, so the faces that glow get a second copy facing the other way

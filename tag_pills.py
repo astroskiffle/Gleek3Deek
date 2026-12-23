@@ -19,7 +19,7 @@ from __future__ import annotations
 import theme
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLayout, QLineEdit, QPushButton, QStyle, QStyledItemDelegate,
+from PySide6.QtWidgets import (QLayout, QLineEdit, QPushButton, QStyle, QStyledItemDelegate,
                                 QVBoxLayout, QWidget, QWidgetItem)
 
 PILL_BG = theme.RAISED_2

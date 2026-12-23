@@ -45,8 +45,8 @@ def test_scan_done_with_nothing_found_says_so_and_disables_apply(app, tmp_path):
     assert dlg.stack.currentIndex() == 1
     assert "Nothing to clean up" in dlg.summary.text()
     assert not dlg.apply_btn.isEnabled()
-    assert not dlg.moves_box.isVisible()
-    assert not dlg.drop_box.isVisible()
+    assert dlg.moves_box.isHidden()
+    assert dlg.drop_box.isHidden()
 
 
 @needs_qt
@@ -65,7 +65,7 @@ def test_scan_done_fills_each_section_and_enables_apply(app, tmp_path):
     assert "Gone.glb" in dlg.drop_list.item(0).text()
     assert "tags: old" in dlg.drop_list.item(0).text()
     for box in (dlg.moves_box, dlg.ambi_box, dlg.drop_box):
-        assert box.isVisible()
+        assert not box.isHidden()
     assert dlg.apply_btn.isEnabled()                                 # there's something to apply (moves or drops)
 
 
@@ -77,7 +77,7 @@ def test_scan_done_with_only_ambiguous_entries_leaves_apply_disabled(app, tmp_pa
     dlg._scan_done({"moves": [], "ambiguous": [{"was": "/a/Dup.glb", "candidates": [], "tags": [], "colour": "", "rating": 0}]},
                    {"entries": []})
     assert not dlg.apply_btn.isEnabled()
-    assert dlg.ambi_box.isVisible()
+    assert not dlg.ambi_box.isHidden()
 
 
 def test_library_row_label_shows_name_folder_and_tags():

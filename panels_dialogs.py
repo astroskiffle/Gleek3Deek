@@ -568,6 +568,7 @@ class LibraryCleanupDialog(QDialog):
         self.setMinimumWidth(560)
         self.library_path = library_path
         self._worker = None
+        self.progress = None
         self._relink_preview = None
         self._prune_preview = None
         self._applied = False
@@ -662,22 +663,30 @@ class LibraryCleanupDialog(QDialog):
         if not roots:
             QMessageBox.information(self, "Clean up library", "Add at least one folder to search.")
             return
-        self.progress = QProgressDialog("Checking the library and searching for moved files…", "", 0, 0, self)
-        self.progress.setCancelButton(None)
-        self.progress.setWindowModality(Qt.WindowModal)
-        self.progress.setMinimumDuration(0)
-        self.progress.show()
+        self._show_progress("Checking the library and searching for moved files…")
         self._worker = _LibraryScanWorker(self.library_path, roots)
         self._worker.done.connect(self._scan_done)
         self._worker.failed.connect(self._scan_failed)
         self._worker.start()
 
+    def _show_progress(self, text: str):
+        self.progress = QProgressDialog(text, "", 0, 0, self)
+        self.progress.setCancelButton(None)
+        self.progress.setWindowModality(Qt.WindowModal)
+        self.progress.setMinimumDuration(0)
+        self.progress.show()
+
+    def _close_progress(self):
+        if self.progress is not None:
+            self.progress.close()
+            self.progress = None
+
     def _scan_failed(self, msg: str):
-        self.progress.close()
+        self._close_progress()
         QMessageBox.warning(self, "Clean up library", f"The scan could not finish: {msg}")
 
     def _scan_done(self, relink: dict, prune: dict):
-        self.progress.close()
+        self._close_progress()
         self._relink_preview, self._prune_preview = relink, prune
         moves = relink.get("moves", [])
         ambiguous = relink.get("ambiguous", [])
@@ -722,22 +731,18 @@ class LibraryCleanupDialog(QDialog):
     # ----- apply ---------------------------------------------------------------------------------------------
     def _apply(self):
         roots = self.roots()
-        self.progress = QProgressDialog("Updating the library…", "", 0, 0, self)
-        self.progress.setCancelButton(None)
-        self.progress.setWindowModality(Qt.WindowModal)
-        self.progress.setMinimumDuration(0)
-        self.progress.show()
+        self._show_progress("Updating the library…")
         self._apply_worker = _LibraryApplyWorker(self.library_path, roots)
         self._apply_worker.done.connect(self._apply_done)
         self._apply_worker.failed.connect(self._apply_failed)
         self._apply_worker.start()
 
     def _apply_failed(self, msg: str):
-        self.progress.close()
+        self._close_progress()
         QMessageBox.warning(self, "Clean up library", f"Nothing was changed: {msg}")
 
     def _apply_done(self, relinked: int, forgotten: int, backups: list):
-        self.progress.close()
+        self._close_progress()
         self._applied = True
         bits = []
         if relinked:

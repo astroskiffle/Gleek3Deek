@@ -7,7 +7,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication
 from cad_materials import combine_facts
-from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts, world_parts_indexed
+from analysis import angle_at, fmt_num, measure_model, unit_scale, UNITS, world_parts_indexed
 from formats import _mapper_data
 from vtkmodules.vtkCommonCore import vtkIdList
 from vtkmodules.vtkCommonDataModel import vtkPlane
@@ -63,10 +63,6 @@ class MeasureMixin:
     """Methods of Viewer: Measurements: size and volume, the point-to-point tool and the cross-section"""
 
     # ----- measurements: size / volume, point-to-point tool, cross-section ------------------
-    def _world_parts(self) -> list:
-        """[(world-space points, triangles)] for the visible parts."""
-        return world_parts(self.actors)
-
     def measure_calculate(self):
         if not self.actors:
             return

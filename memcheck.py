@@ -21,7 +21,6 @@ import gc
 import json
 import os
 import sys
-import tempfile
 import time
 
 WARMUP = 3                # rounds ignored at the start: caches, shader programs and the first GPU upload settle here

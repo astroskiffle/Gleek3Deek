@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 import numpy as np
-from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
 from settings_isolation import app_settings
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (

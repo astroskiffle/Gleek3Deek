@@ -13,9 +13,10 @@ from datetime import datetime
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import (
-    QEvent, QItemSelectionModel, QMimeData, QObject, QRunnable, QSettings, QSize, QStandardPaths, Qt, QThreadPool, QTimer, QUrl,
+    QEvent, QItemSelectionModel, QMimeData, QObject, QRunnable, QSize, QStandardPaths, Qt, QThreadPool, QTimer, QUrl,
     Signal)
 from settings_isolation import app_settings
+from settings_util import setting_int as _setting_int  # noqa: F401  (main.py takes it from here)
 from PySide6.QtGui import (
     QBrush, QColor, QDrag, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtCore import QPointF, QRectF
@@ -379,12 +380,13 @@ class ThumbnailManager(QObject):
         while self.pending and n < 24:
             path, cf = self.pending[0]
             if cf.exists():                   # cache hit: cheap
-                self.pending.popleft()
-                n += 1
                 pm = QPixmap(str(cf))
                 if not pm.isNull():
+                    self.pending.popleft()
+                    n += 1
                     self.ready.emit(path, pm)
-                continue
+                    continue
+                self._unlink(cf)              # cut short by a crash or a full disk: draw it again, or it would stay blank for good
             if self.inflight >= 2 or len(self.render_q) >= 2:
                 return                        # resumed by done / render callbacks
             self.pending.popleft()
@@ -531,13 +533,6 @@ SORTS = [
     ("Smallest first", lambda e: e["size"], False),
     ("Type", lambda e: (e["ext"], e["name"].lower()), False),
 ]
-
-
-def _setting_int(settings, key: str, default: int) -> int:
-    try:
-        return int(settings.value(key, default))
-    except (TypeError, ValueError):
-        return default
 
 
 class TagColumnList(QListWidget):
@@ -1574,7 +1569,7 @@ class Gallery(QListWidget):
         for k, label, hexc in COLORS:
             n = count("color", k)
             a = cm.addAction(color_dot_icon(hexc), f"{label}  ({n})",
-                             lambda _=False, k=k: self.select_matching("color", k, label))
+                             lambda _=False, k=k, label=label: self.select_matching("color", k, label))
             a.setEnabled(n > 0)
         n = count("color", "")
         cm.addAction(f"No colour  ({n})", lambda _=False: self.select_matching("color", "", "no colour")).setEnabled(n > 0)
@@ -1641,11 +1636,6 @@ class Gallery(QListWidget):
         ud = item.data(Qt.UserRole) if item is not None else None
         if ud and ud[1] and os.path.isdir(ud[0]):
             self.rename_folder_requested.emit(ud[0])
-
-    def _emit_file(self, signal):
-        path = self._current_file()
-        if path:
-            signal.emit(path)
 
     def _context_menu(self, pos):
         item = self.itemAt(pos)

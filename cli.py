@@ -507,9 +507,12 @@ def audit_isolated(path: str, argv_opts: list, timeout: int) -> dict:
         cmd = [sys.executable, os.path.abspath(__file__), "--worker", path] + argv_opts
     t0 = time.time()
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        # the child writes UTF-8 whatever the console's code page is; an odd byte in a loader's message must not stop the batch
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"file": path, "status": "error", "error": f"Timed out after {timeout} s", "seconds": float(timeout)}
+    except OSError as e:
+        return {"file": path, "status": "error", "error": f"The loader could not be started: {e}", "seconds": 0.0}
     for line in reversed(p.stdout.splitlines()):
         line = line.strip()
         if line.startswith("{"):

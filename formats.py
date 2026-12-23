@@ -23,7 +23,6 @@ from vtkmodules.util import numpy_support
 from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, reference, vtkDoubleArray, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkCompositeDataSet, vtkImageData, vtkPolyData
 from vtkmodules.vtkFiltersCore import vtkAppendPolyData, vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter
-from vtkmodules.vtkCommonMath import vtkMatrix4x4
 from vtkmodules.vtkCommonTransforms import vtkTransform
 from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
 from vtkmodules.vtkFiltersGeometry import vtkCompositeDataGeometryFilter
@@ -1099,27 +1098,6 @@ def _load_step(path: str) -> vtkPolyData:
         shutil.rmtree(td, ignore_errors=True)
 
 
-def _drop_empty_texture(a):
-    """A picture the importer could not read leaves a texture with no image; drawing it can crash the graphics driver."""
-    try:
-        t = a.GetTexture()
-        if t is None:
-            return
-        alg = t.GetInputAlgorithm()
-        if alg is None:
-            a.SetTexture(None)
-            return
-        alg.Update()
-        img = alg.GetOutputDataObject(0)
-        if img is None or img.GetNumberOfPoints() == 0:
-            a.SetTexture(None)
-    except Exception:
-        try:
-            a.SetTexture(None)
-        except Exception:
-            pass
-
-
 def _vrml_version_problem(path: str) -> str:
     """'' for a VRML 2.0 (VRML97) file; otherwise why VTK's reader cannot open it."""
     try:
@@ -1340,7 +1318,7 @@ def _load_vrml_mesh(path: str) -> vtkPolyData:
 
 def _run(cmd: list[str], timeout: int = 600):
     flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                           creationflags=flags)
 
 

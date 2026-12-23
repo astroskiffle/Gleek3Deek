@@ -8,11 +8,11 @@ a new sub-folder per call, so nothing is ever replaced or moved (the one thing r
 """
 from __future__ import annotations
 
-import base64
 import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -178,6 +178,32 @@ def new_out_dir(cfg: Config, stem: str, now: float | None = None) -> Path:
         except FileExistsError:
             continue
     raise ToolError("could not make an output folder")
+
+
+BACKUP_DIR = "library-backups"
+
+
+def backup_library(cfg: Config, lib_path: str) -> str:
+    """Copy the library file into the output folder, under a new name each time, and return the copy's path. Every tool that is about
+    to change the library calls this first; an OSError means there is no copy, so nothing may be changed."""
+    folder = cfg.out / BACKUP_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = "gleek3deek-library-" + time.strftime("%Y%m%d-%H%M%S")
+    copy, n = folder / f"{stem}.json", 1
+    while copy.exists():
+        n += 1
+        copy = folder / f"{stem}-{n}.json"
+    shutil.copy2(lib_path, copy)
+    return str(copy)
+
+
+def append_log(cfg: Config, log_name: str, tool: str, row: dict) -> str:
+    """Add one line about a change to an audit log in the output folder and return the log's path. Raises OSError when it cannot."""
+    cfg.out.mkdir(parents=True, exist_ok=True)
+    path = cfg.out / log_name
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": tool, **row}, ensure_ascii=False) + "\n")
+    return str(path)
 
 
 def list_models(cfg: Config, folder: str, recursive: bool = False, limit: int = 200) -> dict:
@@ -711,7 +737,3 @@ def compact_audit(data: dict, parts_limit: int = 100, parts_sort: str = "order")
     if "files" in out:
         out["files"] = files
     return out
-
-
-def b64(data: bytes) -> str:
-    return base64.b64encode(data).decode("ascii")

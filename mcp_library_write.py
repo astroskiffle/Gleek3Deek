@@ -8,19 +8,16 @@ by the app in the meantime are kept). No Qt here: plain Python, so it can be tes
 """
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import time
 
 import library as lib_mod
 import mcp_assets as assets
-from mcp_core import Config, ToolError, check_readable
+from mcp_core import Config, ToolError, append_log, backup_library, check_readable
 
 MAX_CHANGES = 100                                  # most files one set_metadata call may change
 MAX_TAGS_PER_CALL = 20                             # most tags one change may add, remove or set
 LOG_NAME = "gleek-library-changes.log"
-BACKUP_DIR = "library-backups"
 OPS = ("path", "rating", "color", "add_tags", "remove_tags", "set_tags")
 
 
@@ -92,23 +89,12 @@ def _plan_one(cfg: Config, lib, ch) -> dict:
 
 def _backup_and_log(cfg: Config, lib, what: str, rows: list) -> dict:
     """Before the library is written: a copy of it in the output folder and a line in the audit log. If either fails, nothing is changed."""
-    out = cfg.out
     try:
-        bdir = out / BACKUP_DIR
-        bdir.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        copy = bdir / f"gleek3deek-library-{stamp}.json"
-        n = 1
-        while copy.exists():
-            n += 1
-            copy = bdir / f"gleek3deek-library-{stamp}-{n}.json"
-        shutil.copy2(lib.path, copy)
-        with open(out / LOG_NAME, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": what, "library": lib.path,
-                                "backup": str(copy), "changes": rows}, ensure_ascii=False) + "\n")
+        copy = backup_library(cfg, lib.path)
+        log = append_log(cfg, LOG_NAME, what, {"library": lib.path, "backup": copy, "changes": rows})
     except OSError as e:
         raise ToolError(f"could not write the backup or the audit log in the output folder, so nothing was changed: {e}")
-    return {"backup": str(copy), "audit_log": str(out / LOG_NAME)}
+    return {"backup": copy, "audit_log": log}
 
 
 def _save(lib) -> None:

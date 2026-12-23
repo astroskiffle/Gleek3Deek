@@ -13,9 +13,12 @@ import getpass
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import time
 import uuid
+
+from library import file_signature
 
 SUFFIX = ".g3dnotes.json"
 VERSION = 1
@@ -102,7 +105,7 @@ class NoteStore:
         self.notes: list = []
         self.error = ""
         self._base_ids: set = set()                  # ids that were on disk when we last read it
-        self._mtime = None
+        self._sig = None
         self.load()
 
     # ----- where the file is
@@ -122,24 +125,25 @@ class NoteStore:
     # ----- reading and writing
     def load(self):
         p = self.path
+        self._sig = file_signature(p)                # before reading: a save that lands in between is then seen as a change
         notes = read_file(p) if os.path.isfile(p) else None
+        if notes is None:
+            self._sig = None                         # locked just now, or damaged: save() looks again before it writes
         self.notes = notes or []
         self._base_ids = {n["id"] for n in self.notes}
-        self._mtime = self._stat(p)
-
-    @staticmethod
-    def _stat(p: str):
-        try:
-            return os.stat(p).st_mtime_ns
-        except OSError:
-            return None
 
     def _merge_disk(self):
-        """Someone else (or another copy of the app) saved since we read: keep their new notes and newer edits."""
+        """Someone else (or another copy of the app) saved since we read: keep their new notes and newer edits. Raises OSError when
+        the file is there but cannot be opened: writing then would lose what is in it."""
         p = self.path
-        if self._stat(p) == self._mtime:
+        if file_signature(p) == self._sig:
             return
-        disk = read_file(p) or []
+        disk = read_file(p)
+        if disk is None:
+            if os.path.isfile(p):
+                with open(p, "rb"):                  # damaged files open (save() keeps a copy of them); locked ones do not
+                    pass
+            disk = []
         mine = {n["id"]: n for n in self.notes}
         for d in disk:
             m = mine.get(d["id"])
@@ -159,13 +163,17 @@ class NoteStore:
     def save(self) -> bool:
         """Write the notes (an empty list removes the file). True on success; the reason is in `.error` otherwise."""
         self.error = ""
-        self._merge_disk()
+        try:
+            self._merge_disk()
+        except OSError as e:
+            self.error = f"Could not save the notes: {e}"
+            return False
         p = self.path
         try:
             if not self.notes:
                 if os.path.isfile(p):
                     os.remove(p)
-                self._base_ids, self._mtime = set(), None
+                self._base_ids, self._sig = set(), None
                 return True
             os.makedirs(os.path.dirname(p), exist_ok=True)
             data = {"version": VERSION, "model": os.path.basename(self.model), "notes": self.notes}
@@ -174,11 +182,14 @@ class NoteStore:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     json.dump(data, fh, indent=1, ensure_ascii=False)
                 if os.path.isfile(p):
-                    try:
-                        with open(p, "rb") as a, open(p + ".bak", "wb") as b:
-                            b.write(a.read())
-                    except OSError:
-                        pass
+                    keep = p + ".bak"
+                    if read_file(p) is None:                # damaged: the ordinary .bak is replaced by the next save, this copy is not
+                        keep = f"{p}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
+                    for dst in {keep, p + ".bak"}:
+                        try:
+                            shutil.copyfile(p, dst)
+                        except OSError:
+                            pass
                 os.replace(tmp, p)
             except BaseException:
                 try:
@@ -195,14 +206,14 @@ class NoteStore:
                         json.dump({"version": VERSION, "model": os.path.basename(self.model), "notes": self.notes},
                                   fh, indent=1, ensure_ascii=False)
                     self._base_ids = {n["id"] for n in self.notes}
-                    self._mtime = self._stat(fb)
+                    self._sig = file_signature(fb)
                     return True
                 except OSError as e2:
                     e = e2
             self.error = f"Could not save the notes: {e}"
             return False
         self._base_ids = {n["id"] for n in self.notes}
-        self._mtime = self._stat(p)
+        self._sig = file_signature(p)
         return True
 
     # ----- reading the data

@@ -107,8 +107,6 @@ class ActionStore:
         if action.get("builtin") or any(action["name"] == b["name"] for b in BUILTINS):
             raise cc.ComfyError("That name belongs to a built-in action; choose another")
         os.makedirs(self.folder, exist_ok=True)
-        if replace and replace != action["name"]:
-            self.delete(replace)
         d = {FILE_TAG: 1, "name": action["name"], "prompt": action.get("prompt", ""),
              "max_input": int(action.get("max_input", 1024)), "keep_size": bool(action.get("keep_size", True)),
              "workflow": action["workflow"]}
@@ -116,6 +114,8 @@ class ActionStore:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(d, fh, indent=1)
         os.replace(tmp, self._path(action["name"]))
+        if replace and os.path.normcase(self._path(replace)) != os.path.normcase(self._path(action["name"])):     # only once the new file is safely there
+            self.delete(replace)
 
     def delete(self, name: str) -> bool:
         try:

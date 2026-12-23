@@ -5,7 +5,6 @@ and only when a function is called. The MCP server (mcp_server.py) is the only c
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from cad_materials import no_volume_reason
 from mcp_core import ToolError

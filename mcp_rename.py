@@ -10,19 +10,13 @@ discipline as mcp_library_write.py. Every call previews by default (dry_run). No
 """
 from __future__ import annotations
 
-import json
 import os
-import shutil
-import time
 
 import fileops
-import library as lib_mod
 import mcp_assets as assets
-import notes as notes_mod
-from mcp_core import Config, ToolError, check_readable
+from mcp_core import Config, ToolError, append_log, backup_library, check_readable
 
 LOG_NAME = "gleek-rename-log.log"
-BACKUP_DIR = "library-backups"
 
 
 def _need_on(cfg: Config) -> None:
@@ -37,24 +31,12 @@ def _backup_library(cfg: Config, lib_path: str) -> str | None:
     library file to back up (renaming still goes ahead; there is just nothing to keep tags/notes attached to)."""
     if not lib_path or not os.path.isfile(lib_path):
         return None
-    out = cfg.out
-    bdir = out / BACKUP_DIR
-    bdir.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    copy = bdir / f"gleek3deek-library-{stamp}.json"
-    n = 1
-    while copy.exists():
-        n += 1
-        copy = bdir / f"gleek3deek-library-{stamp}-{n}.json"
-    shutil.copy2(lib_path, copy)
-    return str(copy)
+    return backup_library(cfg, lib_path)
 
 
 def _log(cfg: Config, row: dict) -> dict:
     try:
-        cfg.out.mkdir(parents=True, exist_ok=True)
-        with open(cfg.out / LOG_NAME, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": "gleek_rename_model", **row}, ensure_ascii=False) + "\n")
+        append_log(cfg, LOG_NAME, "gleek_rename_model", row)
     except OSError:
         pass                                        # the rename itself already succeeded; a log failure should not undo it
     return {"audit_log": str(cfg.out / LOG_NAME)}
@@ -103,20 +85,7 @@ def rename_model(cfg: Config, path: str, new_name: str, dry_run: bool = True) ->
         os.rename(real, dst)
     except OSError as e:
         raise ToolError(f"could not rename the file: {e}")
-    kept_tags = kept_notes = False
-    if lib_path and os.path.isfile(lib_path):
-        try:
-            lib = lib_mod.Library.open_existing(lib_path)
-            if lib is not None:
-                lib.rename(real, dst)                  # writes the library itself; keeps tags, colour and rating
-                assets.LIB_CACHE.pop("v", None)
-                kept_tags = True
-        except Exception:
-            pass                                       # the rename on disk already succeeded; this is best-effort
-    try:
-        kept_notes = notes_mod.move_sidecar(real, dst)
-    except Exception:
-        pass
+    kept_tags, kept_notes = assets.follow_moves(lib_path, [(real, dst)])
     out["renamed"] = True
     out["kept_tags"] = kept_tags
     out["kept_notes"] = kept_notes

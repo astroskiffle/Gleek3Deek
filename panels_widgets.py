@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFormLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 
 class CollapsibleSection(QWidget):
@@ -70,3 +70,22 @@ class NoteLabel(QLabel):
     def setText(self, text):
         super().setText(text)
         self.setVisible(bool(text))
+
+
+def hint_label(text: str) -> QLabel:
+    """A small grey note under or beside a control."""
+    lab = QLabel(text)
+    lab.setObjectName("barLabel")
+    lab.setTextFormat(Qt.PlainText)                     # text such as <ref_image_0> must show as typed
+    lab.setWordWrap(True)
+    return lab
+
+
+def stacked_form() -> QFormLayout:
+    """A form for narrow panels: each label sits above its field, so neither is cut off."""
+    f = QFormLayout()
+    f.setRowWrapPolicy(QFormLayout.WrapAllRows)
+    f.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+    f.setContentsMargins(0, 0, 0, 0)
+    f.setVerticalSpacing(4)
+    return f

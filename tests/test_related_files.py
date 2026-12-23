@@ -238,6 +238,7 @@ def test_details_view_shrinks_the_rating_font_so_five_stars_always_fit(app, tmp_
     it = g._items[path]
     g.setCurrentItem(it)
     g.set_rating_selected(5)
+    it = g._items[path]                                  # a rating rebuilds the rows
     assert it.data(gd.ROLE_COLS)[3] == "★★★★★"
 
     pm = QPixmap(gd.DEFAULT_WIDTHS[4] + 20, gd.ROW_H)

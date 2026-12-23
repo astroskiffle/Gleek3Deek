@@ -87,21 +87,39 @@ class ViewerOpsMixin:
         the path is re-added on every signal, not just the first. The reload itself is debounced (some editors emit
         several change events for one save) and re-checks everything before acting: the toggle could have been
         turned off, or a different model opened, in the time the timer was waiting."""
-        if self._watch_on and path == self.current_path and os.path.isfile(path):
+        if not (self._watch_on and path == self.current_path):
+            return
+        if os.path.isfile(path):
             self._watcher.addPath(path)                 # re-arm: the old watch for this path may already be gone
-            self._watch_timer.start(400)
+        self._watch_waits = 0                           # (not there: deleted, and probably about to be written again)
+        self._watch_timer.start(400)
+
+    WATCH_WAITS = 25                                    # looks, 0.4 s apart, for a watched file that was deleted to come back
 
     def _reload_watched_file(self):
         path = self.current_path
-        if not (self._watch_on and path and os.path.isfile(path) and self.stack.currentWidget() is self.viewer):
+        if not (self._watch_on and path and self.stack.currentWidget() is self.viewer):
             return
+        if not os.path.isfile(path):                    # the exporter deleted it and is still writing the new one
+            self._watch_waits = getattr(self, "_watch_waits", 0) + 1
+            if self._watch_waits <= ViewerOpsMixin.WATCH_WAITS:
+                self._watch_timer.start(400)
+            return
+        if path not in self._watcher.files():
+            self._watcher.addPath(path)
         self.token += 1
         task = LoadTask(self.token, path)
         task.signals.done.connect(self._on_reloaded)
-        task.signals.failed.connect(lambda _tok, msg: self.statusBar().showMessage(
-            f"Could not reload {os.path.basename(path)} after it changed on disk: {msg}", 15000))
+        task.signals.failed.connect(lambda tok, msg: self._on_reload_failed(tok, path, msg))
         self._tasks[self.token] = task
         self.pool.start(task)
+
+    def _on_reload_failed(self, token: int, path: str, msg: str):
+        self._tasks.pop(token, None)
+        if token != self.token:
+            return                                      # another model was opened, or a newer save is being read already
+        self.statusBar().showMessage(f"Could not reload {os.path.basename(path)} after it changed on disk: {msg}", 15000)
+        self._watch_path(path)                          # often a half-written file: the rest of the save triggers another try
 
     def _on_reloaded(self, token: int, actors, path: str):
         self._tasks.pop(token, None)

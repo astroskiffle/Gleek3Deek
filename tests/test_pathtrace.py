@@ -1741,6 +1741,9 @@ def test_the_worker_is_used_only_where_mitsuba_cannot_load_in_process(tmp_path, 
 
 
 class _HalfDenoiser(FakeTracer):
+    def guides(self, cam):
+        return False
+
     def denoise(self, arr):
         out = arr.copy()
         out[..., :3] *= 0.5
@@ -1782,7 +1785,7 @@ def test_denoise_choice_for_screenshots_and_turntable_frames(monkeypatch, tmp_pa
         v.pt_denoise = True
         seen = []
         orig = v.grab_pathtraced
-        v.grab_pathtraced = lambda ls=0, spp=None, den=None: (seen.append(den), orig(ls, spp, den))[1]
+        v.grab_pathtraced = lambda ls=0, spp=None, den=None, *a, **k: (seen.append(den), orig(ls, spp, den, *a, **k))[1]
         media_export.export_turntable(v, {"fmt": "png", "frames": 8, "fps": 24, "long_side": 120, "clockwise": True,
                                           "follow_light": False, "pt_spp": 8, "denoise": "full"}, str(tmp_path / "f"))
         assert seen == ["full"] * 8
@@ -2071,8 +2074,8 @@ def test_explode_animation_moves_parts_in_place_when_it_can(monkeypatch, tmp_pat
         assert len(list((tmp_path / "f").glob("*.png"))) == 6
         assert FakeTracer.built == built + 1                     # one rig scene, not one per picture
         assert len(MovingFake.moves) == 6
-        last = MovingFake.moves[-1]
-        moved = [d for k, d in last.items() if k < 2]
+        first = MovingFake.moves[0]                              # (the scene is built fully apart, so the last picture needs no shift)
+        moved = [d for k, d in first.items() if k < 2]
         assert any(abs(t[0]) > 0.1 for t in moved)               # the parts really moved apart along X
         assert v.explode == 0.0
     finally:

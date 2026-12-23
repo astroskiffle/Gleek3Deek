@@ -27,7 +27,6 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 
 MAP_KEYS = ["depth", "normal", "canny", "lines", "parts"]
 VIEWS = ["front", "back", "left", "right", "top", "bottom", "iso"]
@@ -427,7 +426,8 @@ def run(argv: list) -> int:
     import time
     import cli_info
     vb = cli_info.Verbose(args.verbose)
-    app = QApplication(sys.argv[:1])
+    # --watch and `visual-index` call run() again in the same process, and Qt refuses to make a second application
+    app = QApplication.instance() or QApplication(sys.argv[:1])
     v = Viewer()
     v.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
     v.resize(*win)

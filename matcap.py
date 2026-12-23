@@ -8,7 +8,7 @@ import math
 import os
 from pathlib import Path
 import numpy as np
-from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
 from settings_isolation import app_settings
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
@@ -288,7 +288,6 @@ def render_matcap_sphere(spec: dict, size: int = 132) -> QImage:
     x = (xs + 0.5 - r) / r
     y = -(ys + 0.5 - r) / r
     d2 = x * x + y * y
-    inside = d2 < 1.0
     z = np.sqrt(np.clip(1.0 - d2, 0.0, 1.0))
     if spec.get("type") == "image":
         n = int(spec["n"])

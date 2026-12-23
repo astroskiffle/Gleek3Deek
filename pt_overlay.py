@@ -7,7 +7,6 @@ the same colours, the same one size on screen, the same positions (projected thr
 annotation layer in the normal view, nothing here is hidden by the model."""
 from __future__ import annotations
 
-import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 

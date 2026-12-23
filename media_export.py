@@ -305,6 +305,55 @@ class AnimationPreview:
         v.turntable_restore(self.base)
 
 
+def _write_animation(fmt: str, out_path: str, fps: float, n: int, size, frames: list, stills: list, tmpdir: str, ffmpeg: str) -> str:
+    """The finished pictures of an animation as one file (or a folder of PNG frames). `frames` holds a GIF's arrays, `stills` a WebP's
+    encoded pictures; MP4 and PNG frames wait in `tmpdir`, which is removed here whatever happens."""
+    try:
+        if fmt == "gif":
+            data = T.encode_gif(frames, fps)
+            with open(out_path, "wb") as fh:
+                fh.write(data)
+        elif fmt == "webp":
+            data = T.encode_webp_anim(stills, size, fps)
+            with open(out_path, "wb") as fh:
+                fh.write(data)
+        elif fmt == "mp4":
+            cmd = T.ffmpeg_args(ffmpeg, os.path.join(tmpdir, "frame_%04d.png"), fps, out_path)
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, creationflags=flags)
+            if r.returncode != 0:
+                raise RuntimeError("ffmpeg failed: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1])
+        else:
+            os.makedirs(out_path, exist_ok=True)
+            stem = Path(out_path).name
+            for i in range(n):
+                shutil.copyfile(os.path.join(tmpdir, f"frame_{i:04d}.png"), os.path.join(out_path, f"{stem}_{i:04d}.png"))
+    finally:
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+    return out_path
+
+
+def _progress_window(viewer, frames: int):
+    """(the progress window of an animation export, the function that moves it on)."""
+    bar = QProgressDialog("Rendering frames…", "Cancel", 0, frames, viewer)
+    bar.setWindowTitle("Export animation")
+    bar.setWindowModality(Qt.WindowModal)
+    bar.setMinimumDuration(0)
+    t0 = time.perf_counter()
+
+    def progress(i, n):
+        bar.setValue(i)
+        if i < n:
+            left = (time.perf_counter() - t0) / max(1, i) * (n - i)
+            bar.setLabelText(f"Rendering frame {i} of {n}…" + (f"  about {T.format_duration(left)} left" if i >= 2 and left >= 5 else ""))
+        else:
+            bar.setLabelText("Writing the file…")
+        QApplication.processEvents()
+
+    return bar, progress
+
+
 def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
     """Grab a picture for each step of an animation (the camera turning, the parts moving apart, or both), and write the result.
 
@@ -413,6 +462,10 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
                 img.save(os.path.join(tmpdir, f"frame_{i:04d}.png"), "PNG")
             if progress:
                 progress(i + 1, n)
+    except BaseException:                                  # cancelled or failed: the frames made so far are of no use
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        raise
     finally:
         viewer.shot_transparent = was_transparent
         viewer._ground_lock = None
@@ -425,29 +478,7 @@ def export_animation(viewer, opts: dict, out_path: str, progress=None, cancelled
             viewer.pt_hold(False)
     if use_pt and len(pt_times) > 1:                       # the first picture also builds the scene: leave it out
         remember_pt_rate(sum(pt_times[1:]) / (len(pt_times) - 1), int(opts.get("pt_spp", 128)), size)
-    try:
-        if fmt == "gif":
-            data = T.encode_gif(frames, fps)
-            with open(out_path, "wb") as fh:
-                fh.write(data)
-        elif fmt == "webp":
-            with open(out_path, "wb") as fh:
-                fh.write(T.encode_webp_anim(stills, size, fps))
-        elif fmt == "mp4":
-            cmd = T.ffmpeg_args(ffmpeg, os.path.join(tmpdir, "frame_%04d.png"), fps, out_path)
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, creationflags=flags)
-            if r.returncode != 0:
-                raise RuntimeError("ffmpeg failed: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1])
-        else:
-            os.makedirs(out_path, exist_ok=True)
-            stem = Path(out_path).name
-            for i in range(n):
-                shutil.copyfile(os.path.join(tmpdir, f"frame_{i:04d}.png"), os.path.join(out_path, f"{stem}_{i:04d}.png"))
-    finally:
-        if tmpdir:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-    return out_path
+    return _write_animation(fmt, out_path, fps, n, size, frames, stills, tmpdir, ffmpeg)
 
 
 def export_gltf_animation(viewer, clip_index: int, opts: dict, out_path: str, progress=None, cancelled=None) -> str:
@@ -506,32 +537,14 @@ def export_gltf_animation(viewer, clip_index: int, opts: dict, out_path: str, pr
                 img.save(os.path.join(tmpdir, f"frame_{i:04d}.png"), "PNG")
             if progress:
                 progress(i + 1, n)
+    except BaseException:                                  # cancelled or failed: the frames made so far are of no use
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        raise
     finally:
         viewer.shot_transparent = was_transparent
         viewer.end_gltf_preview()
-    try:
-        if fmt == "gif":
-            data = T.encode_gif(frames, fps)
-            with open(out_path, "wb") as fh:
-                fh.write(data)
-        elif fmt == "webp":
-            with open(out_path, "wb") as fh:
-                fh.write(T.encode_webp_anim(stills, size, fps))
-        elif fmt == "mp4":
-            cmd = T.ffmpeg_args(ffmpeg, os.path.join(tmpdir, "frame_%04d.png"), fps, out_path)
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, creationflags=flags)
-            if r.returncode != 0:
-                raise RuntimeError("ffmpeg failed: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1])
-        else:
-            os.makedirs(out_path, exist_ok=True)
-            stem = Path(out_path).name
-            for i in range(n):
-                shutil.copyfile(os.path.join(tmpdir, f"frame_{i:04d}.png"), os.path.join(out_path, f"{stem}_{i:04d}.png"))
-    finally:
-        if tmpdir:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-    return out_path
+    return _write_animation(fmt, out_path, fps, n, size, frames, stills, tmpdir, ffmpeg)
 
 
 def run_export(viewer, opts: dict):
@@ -551,21 +564,7 @@ def run_export(viewer, opts: dict):
             return
         if not out.lower().endswith("." + ext):
             out += "." + ext
-    bar = QProgressDialog("Rendering frames…", "Cancel", 0, opts["frames"], viewer)
-    bar.setWindowTitle("Export animation")
-    bar.setWindowModality(Qt.WindowModal)
-    bar.setMinimumDuration(0)
-
-    t0 = time.perf_counter()
-
-    def progress(i, n):
-        bar.setValue(i)
-        if i < n:
-            left = (time.perf_counter() - t0) / max(1, i) * (n - i)
-            bar.setLabelText(f"Rendering frame {i} of {n}…" + (f"  about {T.format_duration(left)} left" if i >= 2 and left >= 5 else ""))
-        else:
-            bar.setLabelText("Writing the file…")
-        QApplication.processEvents()
+    bar, progress = _progress_window(viewer, opts["frames"])
 
     try:
         export_animation(viewer, opts, out, progress, bar.wasCanceled)
@@ -602,21 +601,7 @@ def run_gltf_export(viewer, clip_index: int, opts: dict):
             return
         if not out.lower().endswith("." + ext):
             out += "." + ext
-    bar = QProgressDialog("Rendering frames…", "Cancel", 0, opts["frames"], viewer)
-    bar.setWindowTitle("Export animation")
-    bar.setWindowModality(Qt.WindowModal)
-    bar.setMinimumDuration(0)
-
-    t0 = time.perf_counter()
-
-    def progress(i, n):
-        bar.setValue(i)
-        if i < n:
-            left = (time.perf_counter() - t0) / max(1, i) * (n - i)
-            bar.setLabelText(f"Rendering frame {i} of {n}…" + (f"  about {T.format_duration(left)} left" if i >= 2 and left >= 5 else ""))
-        else:
-            bar.setLabelText("Writing the file…")
-        QApplication.processEvents()
+    bar, progress = _progress_window(viewer, opts["frames"])
 
     try:
         export_gltf_animation(viewer, clip_index, opts, out, progress, bar.wasCanceled)

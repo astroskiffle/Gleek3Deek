@@ -75,6 +75,9 @@ def run(argv: list) -> int:
         print(f"error: could not create {args.out}: {e}", file=sys.stderr)
         return 2
     out_path = os.path.join(args.out, stem + EXT[kind])
+    if args.force and os.path.exists(out_path) and os.path.samefile(out_path, args.path):       # the source is never changed, not even with --force
+        print("error: the exported file would replace the model it is made from; choose another --out folder or --name", file=sys.stderr)
+        return 2
     if os.path.exists(out_path) and not args.force:
         print(f"kept existing {os.path.basename(out_path)} (use --force to replace)")
         print(json.dumps({"ok": True, "skipped": True, "path": out_path}))
@@ -103,6 +106,18 @@ def run(argv: list) -> int:
     want_mats = not args.no_materials
     up = 2 if actors and all(getattr(a, "_cad", False) for a in actors) else 1  # as the viewer's own export dialog decides it
 
+    existed = os.path.exists(out_path)
+
+    def stopped(why) -> int:
+        """Report a failed export. A half-written new file goes: the next run would take it for a finished one and keep it."""
+        if not existed and os.path.isfile(out_path):
+            try:
+                os.remove(out_path)
+            except OSError:
+                pass
+        print(f"error: {why}", file=sys.stderr)
+        return 3
+
     try:
         if kind in ("obj", "glb") and keep is None:
             from exporters import snapshot_export_scene, write_glb_scene, write_obj_scene
@@ -126,15 +141,12 @@ def run(argv: list) -> int:
             if n_out != n_in:
                 stats["faces_before"] = n_in
     except ValueError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 3
+        return stopped(e)
     except Exception as e:
-        print(f"error: could not export: {e}", file=sys.stderr)
-        return 3
+        return stopped(f"could not export: {e}")
 
     if not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
-        print("error: the file could not be written (check the folder is writable)", file=sys.stderr)
-        return 3
+        return stopped("the file could not be written (check the folder is writable)")
     result = {"ok": True, "skipped": False, "path": out_path, "format": args.format, "size": os.path.getsize(out_path)}
     result.update(stats)
     bits = [f"{result.get('objects', 0)} objects", f"{result.get('faces', 0):,} faces"]

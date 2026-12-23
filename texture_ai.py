@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QStandardPaths, QThread, QTimer, Qt, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QStandardPaths, QThread, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox,
@@ -27,26 +27,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
 
 import comfy_actions as ca
 import comfy_client as cc
+from panels_widgets import hint_label as _hint, stacked_form as _form
 from formats import set_prop_texture
 
 PROVENANCE = "AI-edited with Gleek3Deek through ComfyUI"
-
-
-def _hint(text: str) -> QLabel:
-    lab = QLabel(text)
-    lab.setObjectName("barLabel")
-    lab.setTextFormat(Qt.PlainText)
-    lab.setWordWrap(True)
-    return lab
-
-
-def _form() -> QFormLayout:
-    f = QFormLayout()
-    f.setRowWrapPolicy(QFormLayout.WrapAllRows)
-    f.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-    f.setContentsMargins(0, 0, 0, 0)
-    f.setVerticalSpacing(4)
-    return f
 
 
 def _show_row(form: QFormLayout, widget, on: bool):

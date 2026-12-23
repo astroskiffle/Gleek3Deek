@@ -6,19 +6,18 @@ gets a number instead, exactly as the app's own dual-pane file manager behaves. 
 always stays where it was); pass move=true to take the source away instead -- for example, landing a model a
 Blender MCP session just regenerated into a folder the library watches, without leaving the scratch copy behind.
 A companion another model in the same folder also uses is always copied, even in move mode, since taking it would
-break that other model. An OBJ brings its .mtl and textures, a glTF its .bin and images, a Collada file its images.
+break that other model. A moved model keeps its tags, colour, rating and review notes, as in the app (the library is
+backed up first). An OBJ brings its .mtl and textures, a glTF its .bin and images, a Collada file its images.
 Every call previews by default (dry_run); a real transfer appends one line to an audit log in the output folder.
 No Qt here.
 """
 from __future__ import annotations
 
-import json
 import os
-import time
 
 import fileops
 import mcp_assets as assets
-from mcp_core import Config, ToolError, check_readable
+from mcp_core import Config, ToolError, append_log, backup_library, check_readable
 
 MAX_MODELS = 50                                    # most paths one call may copy
 LOG_NAME = "gleek-copy-log.log"
@@ -31,13 +30,11 @@ def _need_on(cfg: Config) -> None:
         raise ToolError("no output folder: start the server with --out FOLDER")
 
 
-def _log(cfg: Config, dest: str, move: bool, result) -> dict:
+def _log(cfg: Config, dest: str, move: bool, result, extra: dict) -> dict:
     try:
-        cfg.out.mkdir(parents=True, exist_ok=True)
-        with open(cfg.out / LOG_NAME, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": "gleek_copy_models", "dest": dest,
-                                "move": move, "models": [{"from": s, "to": d} for s, d, _m in result.models],
-                                "files": result.copies, "errors": result.errors}, ensure_ascii=False) + "\n")
+        append_log(cfg, LOG_NAME, "gleek_copy_models",
+                   {"dest": dest, "move": move, "models": [{"from": s, "to": d} for s, d, _m in result.models],
+                    "files": result.copies, "errors": result.errors, **extra})
     except OSError:
         pass                                        # the transfer itself already succeeded; a log failure should not undo it
     return {"audit_log": str(cfg.out / LOG_NAME)}
@@ -80,11 +77,24 @@ def copy_models(cfg: Config, paths: list, dest: str, dry_run: bool = True, move:
     if not plan.bundles:
         out["note"] = f"nothing to {verb}: every model was skipped (see skipped)." if plan.skipped else f"nothing to {verb}."
         return out
+    lib_path, backup = assets.find_library(cfg), None
+    if move and lib_path and os.path.isfile(lib_path):       # the labels will follow the files, so the library is about to change
+        try:
+            backup = backup_library(cfg, lib_path)
+        except OSError as e:
+            raise ToolError(f"could not back up the library, so nothing was changed: {e}")
     result = fileops.execute(plan)
+    gone = [(s, d) for s, d, moved in result.models if moved]
+    extra = {}
+    if gone:                                                 # as in the app: tags, colour, rating and review notes go with the model
+        kept_tags, kept_notes = assets.follow_moves(lib_path, gone)
+        extra = {"backup": backup, "kept_tags": kept_tags, "kept_notes": kept_notes}
+        if backup and not kept_tags:
+            out["warning"] = "the models were moved, but the library could not be updated: gleek_relink_library can re-attach their labels"
     out["copied"] = len(result.models)
     out["copied_models"] = [{"from": s, "to": d} for s, d, _moved in result.models]
     out["files_written"] = len(result.copies) + len(result.moves)
-    out.update(_log(cfg, dest_real, move, result))
+    out.update(_log(cfg, dest_real, move, result, extra))
     if result.errors:
         out["errors"] = result.errors
         out["note"] = (f"{len(result.errors)} of {len(plan.bundles)} model(s) could not be {verbed}; see errors. "

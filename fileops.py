@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 COMPANION_EXTS = (".obj", ".gltf", ".dae")        # the formats whose dependencies we can read
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".tif", ".tiff", ".dds", ".gif", ".webp", ".hdr", ".exr"}
 _HEAD = 64 * 1024                                  # where "mtllib" is looked for in an OBJ
+_BLOCK = 1024 * 1024                               # how much is read at a time when two files are compared whole
 _MTL_MAX = 4 * 1024 * 1024
 _GLTF_MAX = 64 * 1024 * 1024
 _GLB_JSON_MAX = 16 * 1024 * 1024
@@ -98,18 +99,30 @@ def _inside(path: str, folder: str) -> bool:
 
 
 def _same_content(a: str, b: str) -> bool:
-    """Same size and same first and last 64 KB: enough to tell an identical copy from a different file."""
+    """Byte for byte the same? Sizes and the start and end are looked at first, so different files are told apart at once; only two
+    that agree there are read whole. (The start and end alone are not enough: two uncompressed textures of one size with plain
+    borders agree in both, and the model would then quietly use the wrong one.)"""
     try:
-        sa = os.path.getsize(a)
-        if sa != os.path.getsize(b):
+        size = os.path.getsize(a)
+        if size != os.path.getsize(b):
             return False
         with open(a, "rb") as fa, open(b, "rb") as fb:
             if fa.read(_HEAD) != fb.read(_HEAD):
                 return False
-            if sa > _HEAD:
-                fa.seek(max(0, sa - _HEAD))
-                fb.seek(max(0, sa - _HEAD))
-                return fa.read(_HEAD) == fb.read(_HEAD)
+            if size > _HEAD:
+                tail = max(0, size - _HEAD)
+                fa.seek(tail)
+                fb.seek(tail)
+                if fa.read(_HEAD) != fb.read(_HEAD):
+                    return False
+                fa.seek(_HEAD)
+                fb.seek(_HEAD)
+                while True:
+                    block = fa.read(_BLOCK)
+                    if block != fb.read(_BLOCK):
+                        return False
+                    if not block:
+                        break
         return True
     except OSError:
         return False
@@ -381,18 +394,22 @@ def _move_file(src: str, dst: str):
         return
     except OSError:
         pass                                           # another drive, or locked: copy and then remove
+    _copy_file(src, dst)
     try:
-        shutil.copy2(src, dst)
-        if os.path.getsize(dst) != os.path.getsize(src):
-            raise OSError("the copy is incomplete")
-    except OSError:
-        if os.path.exists(dst):
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
+        os.remove(src)
+    except OSError:                                    # still in use: the move did not happen, so do not leave a second copy behind
+        _discard(dst)
         raise
-    os.remove(src)
+
+
+def _discard(path: str):
+    """Remove a file this module has just written itself (a copy of a read-only file is read-only too)."""
+    try:
+        if os.path.exists(path):
+            os.chmod(path, 0o600)
+            os.remove(path)
+    except OSError:
+        pass
 
 
 def _copy_file(src: str, dst: str):
@@ -401,12 +418,10 @@ def _copy_file(src: str, dst: str):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     try:
         shutil.copy2(src, dst)
+        if os.path.getsize(dst) != os.path.getsize(src):
+            raise OSError("the copy is incomplete")
     except OSError:
-        if os.path.exists(dst):
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
+        _discard(dst)
         raise
 
 

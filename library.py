@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 
 LIB_NAME = "gleek3deek-library.json"
 RATING_MAX = 5
@@ -71,6 +72,17 @@ def fingerprint(path: str) -> str:
         return f"{size}:{h.hexdigest()[:16]}"
     except OSError:
         return ""
+
+
+def file_signature(path: str):
+    """What tells one saved version of a file from the next: modified time, size and file id; None when there is no file. The time
+    alone is not enough: two saves within one tick of the file system's clock share it, and the second would go unnoticed. (Every
+    store that uses this saves by replacing the file, so each version has an id of its own.)"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
 
 
 def resolve_library_path(base_dir: str, fallback_dir: str, override: str = "") -> str:
@@ -221,14 +233,22 @@ class Library:
         if not isinstance(d, dict) or d.get("gleek3deek_library") != 1:
             raise ValueError("not a Gleek3Deek library")
         files, smart, favs = {}, {}, []
+        for name, kind in (("files", dict), ("smart_folders", dict), ("favourite_folders", list)):
+            if d.get(name) and not isinstance(d[name], kind):
+                raise ValueError(f"'{name}' is not in the expected form")
         for p in (d.get("favourite_folders") or []):
             if isinstance(p, str) and p.strip() and p not in favs:
                 favs.append(p)
         for p, e in (d.get("files") or {}).items():
             if not isinstance(e, dict):
                 continue
-            ent = {"p": str(p), "tags": clean_tags(e.get("tags")), "color": normalise_color(e.get("color")),
-                   "rating": max(0, min(RATING_MAX, int(e.get("rating", 0) or 0))), "fp": str(e.get("fp") or "")}
+            try:                                     # one odd value in a hand-edited file must not cost the whole library
+                rating = max(0, min(RATING_MAX, int(e.get("rating", 0) or 0)))
+            except (TypeError, ValueError, OverflowError):
+                rating = 0
+            tags = e.get("tags")
+            ent = {"p": str(p), "tags": clean_tags(tags if isinstance(tags, (list, tuple)) else [tags] if isinstance(tags, str) else []),
+                   "color": normalise_color(e.get("color")), "rating": rating, "fp": str(e.get("fp") or "")}
             if ent["tags"] or ent["color"] or ent["rating"]:
                 files[_nk(ent["p"])] = ent
         for n, qtext in (d.get("smart_folders") or {}).items():
@@ -248,9 +268,9 @@ class Library:
         self.notice = ""
         self._dirty, self._dirty_smart = set(), set()
         try:
+            self._mtime = file_signature(path)
             self.files, self.smart, self.favourites = cls._read(path)
-            self._mtime = os.path.getmtime(path)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError):
             return None
         return self
 
@@ -261,22 +281,31 @@ class Library:
             self._mtime = None
             return
         try:
+            self._mtime = file_signature(self.path)      # before reading: a save that lands in between is then seen as a change
             self.files, self.smart, self.favourites = self._read(self.path)
-            self._mtime = os.path.getmtime(self.path)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError) as e:
-            bad = f"{self.path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
-            try:
-                os.replace(self.path, bad)           # never overwrite a file we could not read
-                self.notice = f"The library file could not be read ({e}); it was kept as {os.path.basename(bad)}."
-            except OSError:
-                self.error = f"The library file could not be read: {e}"
+        except OSError as e:                         # locked or unreachable just now, not damaged: leave it alone, save() reads it again
+            self.error = f"The library file could not be read: {e}"
+            self._mtime = None
+        except (ValueError, TypeError) as e:
+            self._set_aside(e)
             self._mtime = None
 
+    def _set_aside(self, why):
+        """Keep a damaged library file under another name: never overwrite a file we could not read."""
+        bad = f"{self.path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
+        try:
+            os.replace(self.path, bad)
+            self.notice = f"The library file could not be read ({why}); it was kept as {os.path.basename(bad)}."
+        except OSError:
+            self.error = f"The library file could not be read: {why}"
+
     def _merge_disk(self):
-        """Another copy of the app saved since we loaded: take its changes, then lay ours over them."""
+        """Another copy of the app saved since we loaded: take its changes, then lay ours over them. Raises OSError when the file is
+        there but cannot be read just now: writing then would throw the other copy's changes away."""
         try:
             files, smart, favs = self._read(self.path)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        except (ValueError, TypeError) as e:         # damaged since we read it: keep it, and save what we have
+            self._set_aside(e)
             return
         for nk in self._dirty:
             if nk in self.files:
@@ -293,8 +322,9 @@ class Library:
             self.favourites = favs
 
     def save(self) -> bool:
+        tmp = ""
         try:
-            if os.path.isfile(self.path) and os.path.getmtime(self.path) != self._mtime:
+            if os.path.isfile(self.path) and file_signature(self.path) != self._mtime:
                 self._merge_disk()
             d = {"gleek3deek_library": 1,
                  "files": {e["p"]: {k: v for k, v in (("tags", e["tags"]), ("color", e["color"]),
@@ -303,7 +333,7 @@ class Library:
                  "smart_folders": dict(sorted(self.smart.items(), key=lambda kv: kv[0].lower())),
                  "favourite_folders": list(self.favourites)}
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-            tmp = self.path + ".tmp"
+            tmp = f"{self.path}.{uuid.uuid4().hex[:8]}.tmp"      # a name of its own: the app and the MCP server may save at the same moment
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, indent=1, ensure_ascii=False)
             if os.path.isfile(self.path):
@@ -312,13 +342,20 @@ class Library:
                 except OSError:
                     pass
             os.replace(tmp, self.path)
-            self._mtime = os.path.getmtime(self.path)
+            tmp = ""
+            self._mtime = file_signature(self.path)
             self._dirty, self._dirty_smart, self._fav_dirty = set(), set(), False
             self.error = ""
             return True
         except OSError as e:
             self.error = f"The library could not be saved: {e}"
             return False
+        finally:
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
     def move_to(self, new_path: str) -> bool:
         """Use another library file: an existing one is opened, otherwise the current data is copied there."""

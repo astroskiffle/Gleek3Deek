@@ -7,11 +7,10 @@ left alone. Previews by default, and every removal is written to an audit log in
 """
 from __future__ import annotations
 
-import json
 import os
 import time
 
-from mcp_core import Config, ToolError
+from mcp_core import Config, ToolError, append_log
 
 LOG_NAME = "gleek-tidy.log"
 MIN_AGE_DEFAULT = 10                               # minutes a folder must have been left alone
@@ -84,9 +83,7 @@ def tidy_outputs(cfg: Config, dry_run: bool = True, min_age_minutes: float = MIN
             removed.append(top_dir)
     if removed:
         try:
-            with open(os.path.join(cfg.out, LOG_NAME), "a", encoding="utf-8") as f:
-                f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": "gleek_tidy_renders", "removed": removed},
-                                   ensure_ascii=False) + "\n")
+            append_log(cfg, LOG_NAME, "gleek_tidy_renders", {"removed": removed})
         except OSError:
             out["log_warning"] = "the folders were removed but the audit log could not be written"
     out["removed"] = len(removed)

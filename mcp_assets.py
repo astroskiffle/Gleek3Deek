@@ -9,7 +9,6 @@ not do even that. No Qt here: plain Python, so it can be tested without a window
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import sys
@@ -97,6 +96,29 @@ def load_view(cfg: Config) -> LibView:
     return view
 
 
+def follow_moves(lib_path: str, moves: list) -> tuple:
+    """Models were just moved or renamed on disk, as (old path, new path) pairs: their tags, colours and ratings, and their review notes,
+    follow them. Returns (the library is up to date, at least one notes file moved). Never raises: the files are already in their new
+    place, so this does what it can and says how it went. The caller backs the library up first."""
+    kept_labels = kept_notes = False
+    if lib_path and os.path.isfile(lib_path):
+        try:
+            lib = lib_mod.Library.open_existing(lib_path)
+            if lib is not None:
+                for old, new in moves:
+                    lib.rename(old, new)                              # writes the library itself
+                kept_labels = not lib.error
+        except Exception:
+            kept_labels = False
+        LIB_CACHE.pop("v", None)
+    for old, new in moves:
+        try:
+            kept_notes = notes_mod.move_sidecar(old, new) or kept_notes
+        except Exception:
+            pass
+    return kept_labels, kept_notes
+
+
 # ----- folders and scanning
 
 def _inside(root: str, p: str) -> bool:
@@ -125,9 +147,11 @@ def scope_roots(cfg: Config, folder: str | None, scope: str, view: LibView) -> l
 def scan(roots, recursive: bool, keep, deadline: float, cap: int = MAX_SCAN):
     """Every file under `roots` that `keep(name)` accepts, as (path, size, mtime). Symbolic links are skipped. Returns
     (files, incomplete) where incomplete says the file cap or the time budget stopped the scan."""
-    out, seen_dirs, n, incomplete = [], set(), 0, False
+    out, seen_dirs, n = [], set(), 0
     stack = [os.path.realpath(r) for r in roots]
     while stack:
+        if time.time() > deadline:                      # also when nothing matches: a huge folder tree without one model must stop too
+            return out, True
         d = stack.pop()
         if d in seen_dirs:
             continue
@@ -153,7 +177,7 @@ def scan(roots, recursive: bool, keep, deadline: float, cap: int = MAX_SCAN):
                 out.append((e.path, st.st_size, st.st_mtime))
             except OSError:
                 continue
-    return out, incomplete
+    return out, False
 
 
 def _is_model(name: str) -> bool:
@@ -417,19 +441,15 @@ def check_folder(cfg: Config, folder: str, recursive: bool = True, duplicates: b
                         missing.append(os.path.relpath(ref, os.path.dirname(path)).replace("\\", "/"))
             if missing:
                 broken.append({"model": path, "missing": missing[:20], "missing_count": len(missing)})
-        elif ext != ".glb":
+        else:
             unreadable_folders.add(os.path.normcase(os.path.dirname(path)))           # texture names cannot be read for this format
     out["missing_files"] = {"count": len(broken), "models": broken[:limit], "truncated": len(broken) > limit}
     # 2. pictures, .mtl and .bin files no readable model refers to (only in folders where every model's references can be read)
-    models_by_folder: dict = {}
-    for path, _s, _m in models:
-        models_by_folder.setdefault(os.path.normcase(os.path.dirname(path)), 0)
-        models_by_folder[os.path.normcase(os.path.dirname(path))] += 1
+    readable_folders = {os.path.normcase(os.path.dirname(m[0])) for m in models if os.path.splitext(m[0])[1].lower() in READABLE_REFS}
     unused, skipped = [], 0
     for path, size, _m in support:
         d = os.path.normcase(os.path.dirname(path))
-        has_readable = any(os.path.normcase(os.path.dirname(m[0])) == d and os.path.splitext(m[0])[1].lower() in READABLE_REFS for m in models)
-        if not has_readable:
+        if d not in readable_folders:
             continue                                                                  # no model here whose references we can read
         if d in unreadable_folders:
             skipped += 1                                                              # an FBX (or similar) here may use it

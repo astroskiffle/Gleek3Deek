@@ -325,7 +325,6 @@ def _revolve(profile, seg=_SEG):
     ca, sa = np.cos(a), np.sin(a)
     P = np.stack([prof[:, None, 0] * ca, prof[:, None, 0] * sa, np.repeat(prof[:, None, 1], seg + 1, 1)], axis=2)   # (rings, seg+1, 3)
     N = np.stack([prof[:, None, 2] * ca, prof[:, None, 2] * sa, np.repeat(prof[:, None, 3], seg + 1, 1)], axis=2)
-    quad = lambda A, i, j: A[i:i + 1 + 1, j:j + 2]
     pos, nor = [], []
     for i in range(len(prof) - 1):
         for j in range(seg):

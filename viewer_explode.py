@@ -126,9 +126,6 @@ def spread_offsets(lo, hi, offsets, axes=(0, 1, 2), gap: float = 0.0, rounds: in
 
 
 class ExplodeMixin:
-    def _explode_init(self):
-        self.explode = 0.0
-
     def _explode_style(self) -> str:
         s = str(self.settings.value("explode_style", "radial"))
         return s if s in {k for k, _l in STYLES} else "radial"
@@ -211,7 +208,6 @@ class ExplodeMixin:
         tf.PassVertsOff()
         tf.Update()
         conn = ns.vtk_to_numpy(tf.GetOutput().GetPolys().GetConnectivityArray()).astype(np.int64).reshape(-1, 3)
-        npts = pd.GetNumberOfPoints()
         orig = ns.vtk_to_numpy(pd.GetPoints().GetData()).astype(float).copy()
         ext = float(np.ptp(orig, axis=0).max()) or 1.0
         _u, weld = np.unique(np.round(orig / (ext * 1e-6)).astype(np.int64), axis=0, return_inverse=True)   # points at one place are one

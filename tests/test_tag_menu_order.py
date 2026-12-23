@@ -100,7 +100,8 @@ def test_select_matching_tag_submenu_is_alphabetical_not_by_frequency(app, tmp_p
     g.fill_select_menu(menu)
     tag_menu = next(a.menu() for a in menu.actions() if a.text() == "Tag")
     # The "Untagged" entry is a plain QAction; the tag picker itself is the one QWidgetAction after it.
-    lst = next(a.defaultWidget() for a in tag_menu.actions() if a.defaultWidget() is not None)
+    from PySide6.QtWidgets import QWidgetAction
+    lst = next(a.defaultWidget() for a in tag_menu.actions() if isinstance(a, QWidgetAction))
     labels = [lst.item(i).text().split("  (")[0] for i in range(lst.count())]
     assert labels == sorted(labels, key=str.lower)
     assert set(labels) == {"apple", "vehicle", "zebra"}

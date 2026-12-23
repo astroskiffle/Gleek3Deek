@@ -15,11 +15,11 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QStandardPaths, QThread, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QImage, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 import comfy_client as cc
+from panels_widgets import hint_label as _hint, stacked_form as _form
 from texture_ai import ProgressRow
 import theme
 
@@ -33,23 +33,6 @@ def array_to_png(arr) -> bytes:
     buf.open(QIODevice.WriteOnly)
     img.save(buf, "PNG")
     return bytes(buf.data())
-
-
-def _hint(text: str) -> QLabel:
-    lab = QLabel(text)
-    lab.setObjectName("barLabel")
-    lab.setTextFormat(Qt.PlainText)                     # text such as <ref_image_0> must show as typed
-    lab.setWordWrap(True)
-    return lab
-
-
-def _form() -> QFormLayout:
-    f = QFormLayout()
-    f.setRowWrapPolicy(QFormLayout.WrapAllRows)          # label above its field: never cut off
-    f.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-    f.setContentsMargins(0, 0, 0, 0)
-    f.setVerticalSpacing(4)
-    return f
 
 
 class _Worker(QThread):
@@ -618,7 +601,7 @@ class AIPanel(QWidget):
             self._act_fill()
 
     def _act_run(self):
-        from texture_ai import ActionWorker, png_bytes, to_send_png, qimage_to_rgb
+        from texture_ai import ActionWorker, to_send_png, qimage_to_rgb
         a = self._act_current()
         if a is None or not self.viewer.actors:
             self.act_msg.setText("Open a model first." if a else "Choose an action.")

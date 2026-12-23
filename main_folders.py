@@ -14,7 +14,7 @@ import folderops
 from panels import TransferDialog
 from library import push_recent
 from turn import IDENTITY
-from gallery import ORIENT, orient_state, set_orient_state
+from gallery import orient_state, set_orient_state
 
 
 def folder_name_problem(name: str) -> str:

@@ -13,9 +13,7 @@ Gleek3Deek - ultra-light native 3D asset manager + viewer.
 
 from __future__ import annotations
 
-import html
 import os
-import shutil
 import sys
 import tempfile
 import traceback
@@ -68,36 +66,23 @@ if len(sys.argv) > 3 and sys.argv[1] == "cad-worker":          # the CAD (OpenCA
     sys.exit(cad_worker(sys.argv[2], sys.argv[3]))
 
 
-from PySide6.QtCore import (
-    QByteArray, QDir, QEasingCurve, QEvent, QFile, QFileSystemWatcher, QMimeData, QObject, QSettings, QStandardPaths,
-    Qt, QThreadPool, QTimer, QUrl, QVariantAnimation, Signal)
+from PySide6.QtCore import QDir, QFileSystemWatcher, QSize, QStandardPaths, Qt, QThreadPool, QTimer, QUrl
 from settings_isolation import app_settings
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
-from PySide6.QtCore import QPointF, QRectF, QSize
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QTextBrowser, QComboBox, QDialog, QFileDialog, QInputDialog, QLineEdit, QMenu, QMessageBox,
-    QPushButton, QSizePolicy, QSlider, QTabWidget)
-from PySide6.QtWidgets import QDockWidget, QScrollArea, QTabBar
-from PySide6.QtWidgets import (
-    QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
-    QHeaderView, QMainWindow, QSplitter, QStackedWidget, QToolButton, QTreeView, QVBoxLayout, QWidget,
-    QAbstractItemView, QStyle, QStyledItemDelegate, QStyleOptionViewItem)
+    QApplication, QComboBox, QFileSystemModel, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView, QListWidget,
+    QMainWindow, QMenu, QSizePolicy, QSlider, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QFile  # noqa: F401  (this and the next line: the tests reach these classes through this module)
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog  # noqa: F401
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (registers GL backend)
 import vtkmodules.vtkInteractionStyle  # noqa: F401  (registers styles)
 import vtkmodules.vtkRenderingFreeType  # noqa: F401  (text for the axes gizmo)
-from formats import ALL_EXTS, asset_ext
-import fileops
-import folderops
+from formats import ALL_EXTS
 from preview import PreviewPane
-from compare import CameraLink, neighbour
-from panels import BatchRenameDialog, TagsDialog, TransferDialog
-from library import (
-    COLORS, Library, parse_query, push_recent, query_is_empty, resolve_library_path, split_tags)
-from gallery import Gallery, LoadTask, asset_icon, drop_plan, ORIENT, SORTS, ThumbnailManager, _setting_int, scan_assets
-from procedural_pano import is_procedural
+from library import Library, resolve_library_path
+from gallery import LoadTask, SORTS, ThumbnailManager, _setting_int
 from viewer import ABOUT, APP_NAME, Viewer
-from main_widgets import AboutDialog, DARK_QSS, FavouriteDelegate, FolderTree, Pane, PanelDock, ShortcutsDialog, TabDragOut, _ICON_CACHE, _draw_tool_icon, about_html, fileops_companion_count, tool_icon
+from main_widgets import AboutDialog, DARK_QSS, FavouriteDelegate, FolderTree, Pane, ShortcutsDialog, tool_icon
 from main_panes import PanesMixin
 from main_docks import DocksMixin
 from main_files import FileActionsMixin

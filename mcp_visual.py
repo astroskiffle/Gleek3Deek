@@ -41,6 +41,22 @@ def _library_path(cfg: Config) -> str:
     return lib
 
 
+def _load_index(cfg: Config) -> vi.VisualIndex:
+    """The index beside the library. One that is there but cannot be opened just now is refused here: it would look empty, and a build
+    would spend minutes rendering models it already has."""
+    index = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
+    if index.unread == "locked":
+        raise ToolError("the visual index file is there but could not be opened just now (another program may be using it): try again")
+    return index
+
+
+def _save_index(index: vi.VisualIndex) -> None:
+    try:
+        index.save()
+    except OSError as e:
+        raise ToolError(f"the visual index could not be saved: {e}")
+
+
 def _render_thumb(cfg: Config, model: Path, out_dir: Path) -> str | None:
     """One small screenshot of `model` in `out_dir`, reusing the same render command gleek_render uses. Returns its path,
     or None if the render produced nothing (an unreadable or empty model)."""
@@ -68,7 +84,10 @@ def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "all
     roots = assets.scope_roots(cfg, folder, scope, view)
     files, incomplete = assets.scan(roots, True, assets._is_model, time.time() + assets.TIME_BUDGET)
     all_models = [(path, lib_mod.fingerprint(path)) for path, _size, _mtime in files]
-    lib = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
+    readable = [m for m in all_models if m[1]]           # a file that cannot be opened has no id to index it under ...
+    saw_all = not incomplete and len(readable) == len(all_models)      # ... and is no reason to forget the entry it may already have
+    all_models = readable
+    lib = _load_index(cfg)
     # Refresh already-indexed entries whose model was renamed or moved since it was last seen, before deciding what's
     # still pending -- same content_id, so this never touches a not-yet-indexed model, and it has to happen even when
     # nothing new needs embedding (the early-return branch below).
@@ -78,9 +97,9 @@ def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "all
         # Only prune entries that are truly gone from disk. `all_models` above is scoped to `folder`/`scope`, so a
         # plain drop_missing(all_models) would make every entry from outside that scope look "missing" and delete
         # it; drop_missing_in_scope only ever considers entries whose own path actually falls under `roots`.
-        dropped = 0 if incomplete else lib.drop_missing_in_scope((cid for _p, cid in all_models), roots)
+        dropped = 0 if not saw_all else lib.drop_missing_in_scope((cid for _p, cid in all_models), roots)
         if dropped or refreshed:
-            lib.save()
+            _save_index(lib)
         return {"ok": True, "candidates": len(all_models), "pending_before": 0, "embedded": 0, "failed": 0,
                 "stopped_early": False, "total_in_index": len(lib), "dropped_stale": dropped,
                 "refreshed_paths": refreshed,
@@ -92,12 +111,12 @@ def visual_index_build(cfg: Config, folder: str | None = None, scope: str = "all
                                     deadline=time.time() + BUILD_TIME_BUDGET)
     finally:
         core.drop_if_empty(cfg, out_dir)
-    lib.save()
+    _save_index(lib)
     stats["ok"] = True
     stats["candidates"] = len(all_models)
     stats["refreshed_paths"] = refreshed
     if incomplete:
-        stats["incomplete"] = f"the folder scan stopped early: narrow 'folder' to cover the rest"
+        stats["incomplete"] = "the folder scan stopped early: narrow 'folder' to cover the rest"
     stats["note"] = ("thumbnails were rendered into the output folder and then removed; only their embedding vectors "
                       "were kept, in " + lib.path)
     return stats
@@ -114,7 +133,7 @@ def visual_search(cfg: Config, query: str, top: int = 20, min_score: float | Non
         raise ToolError("query must be 300 characters or fewer")
     if isinstance(top, bool) or not isinstance(top, int) or not 1 <= top <= MAX_SEARCH_TOP:
         raise ToolError(f"top must be a whole number from 1 to {MAX_SEARCH_TOP}")
-    lib = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
+    lib = _load_index(cfg)
     if not lib.entries:
         return {"ok": True, "total": 0, "models": [],
                 "message": "the visual index is empty: run gleek_visual_index_build first (needs --allow-visual-index)"}
@@ -125,8 +144,7 @@ def visual_search(cfg: Config, query: str, top: int = 20, min_score: float | Non
     hits = lib.search(qvec, top=min(MAX_SEARCH_TOP, max(top * 4, top)), min_score=min_score)
     models = []
     for cid, score, path in hits:
-        if roots and not any(os.path.realpath(path).startswith(os.path.realpath(r) + os.sep)
-                              or os.path.realpath(path) == os.path.realpath(r) for r in roots):
+        if roots and not vi.inside_any(path, roots):
             continue
         if not os.path.isfile(path):
             continue
@@ -151,7 +169,7 @@ def find_near_duplicates(cfg: Config, folder: str | None = None, scope: str = "a
         raise ToolError("min_score must be a number from -1.0 to 1.0")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_SEARCH_TOP:
         raise ToolError(f"limit must be a whole number from 1 to {MAX_SEARCH_TOP}")
-    lib = vi.VisualIndex.load(vi.visual_index_path(_library_path(cfg)))
+    lib = _load_index(cfg)
     if not lib.entries:
         return {"ok": True, "total": 0, "pairs": [],
                 "message": "the visual index is empty: run gleek_visual_index_build first (needs --allow-visual-index)"}
@@ -161,10 +179,7 @@ def find_near_duplicates(cfg: Config, folder: str | None = None, scope: str = "a
     def in_scope(path: str) -> bool:
         if not os.path.isfile(path):
             return False
-        if not roots:
-            return True
-        real = os.path.realpath(path)
-        return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + os.sep) for r in roots)
+        return not roots or vi.inside_any(path, roots)
 
     ids = [cid for cid, e in lib.entries.items() if in_scope(e["path"])]
     if len(ids) > MAX_DUP_SCAN:

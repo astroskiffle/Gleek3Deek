@@ -13,9 +13,8 @@ from PySide6.QtWidgets import QTextBrowser, QDialog, QPushButton, QSizePolicy
 from PySide6.QtWidgets import QDockWidget, QTabBar
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QToolButton, QTreeView, QVBoxLayout, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 from gallery import Gallery, asset_icon, drop_plan
-from thumb_env import default_panorama
 
-from viewer import ABOUT, APP_NAME, Viewer
+from viewer import ABOUT
 import theme
 
 

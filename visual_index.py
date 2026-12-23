@@ -58,6 +58,17 @@ def visual_index_path(library_path: str) -> str:
     return str(library_path) + INDEX_SUFFIX
 
 
+def inside_any(path: str, roots) -> bool:
+    """Whether `path` is one of the folders `roots` or somewhere below one, links resolved. The one test every visual-search caller
+    uses. (Comparing with `root + separator` never matches when the root is a whole drive: "D:\\" already ends in one.)"""
+    real = os.path.normcase(os.path.realpath(path))
+    for r in roots:
+        root = os.path.normcase(os.path.realpath(r))
+        if real == root or real.startswith(root.rstrip("\\/") + os.sep):
+            return True
+    return False
+
+
 class EmbedderUnavailable(RuntimeError):
     """Raised instead of ImportError so callers can give one plain message regardless of which package is missing."""
 
@@ -134,6 +145,7 @@ class VisualIndex:
         self.path = path
         self.model = CLIP_MODEL
         self.entries: dict = {}
+        self.unread = ""                           # "locked" or "damaged" when the file is there but could not be read
 
     @classmethod
     def load(cls, path: str) -> "VisualIndex":
@@ -149,11 +161,22 @@ class VisualIndex:
                             self.entries[str(cid)] = {"vector": [float(x) for x in e["vector"]],
                                                        "path": str(e.get("path") or ""),
                                                        "built": str(e.get("built") or "")}
-            except (OSError, ValueError, TypeError, json.JSONDecodeError):
-                pass                                # an unreadable index is treated as empty; build() repopulates it
+                else:
+                    self.unread = "damaged"
+            except OSError:
+                self.unread = "locked"
+            except (ValueError, TypeError, AttributeError):
+                self.unread = "damaged"            # treated as empty; build() repopulates it, and save() keeps the old file
         return self
 
     def save(self):
+        """Write the index. Raises OSError when the file on disk could not be opened at load: this index then only looks empty, and
+        writing it would throw away every vector already there."""
+        if self.unread == "locked":
+            raise OSError(f"{self.path} could not be read earlier, so it was not overwritten: try again")
+        if self.unread == "damaged" and os.path.isfile(self.path):
+            os.replace(self.path, f"{self.path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+        self.unread = ""
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"gleek3deek_visual_index": 1, "model": self.model,
@@ -177,9 +200,12 @@ class VisualIndex:
         indexed" by content_id is also exactly why a plain rebuild alone was never enough to fix it, since nothing
         before this treated an existing entry's path as something that could go stale. Returns how many were updated."""
         updated = 0
+        current = {(str(content_id), path) for path, content_id in models}
         for path, content_id in models:
-            entry = self.entries.get(str(content_id))
-            if entry is not None and entry.get("path") != path:
+            cid = str(content_id)
+            entry = self.entries.get(cid)
+            # identical copies share one id: the entry is only out of date when none of them is at the path it holds
+            if entry is not None and entry.get("path") != path and (cid, entry.get("path")) not in current:
                 entry["path"] = path
                 updated += 1
         return updated
@@ -200,13 +226,7 @@ class VisualIndex:
         safe to call after a scan limited to those folders, since an entry from outside them was never a candidate
         the scan could have found in the first place, "missing" or not. Returns how many were removed."""
         keep = set(keep_ids)
-        real_roots = [os.path.realpath(r) for r in roots]
-
-        def in_scope(path: str) -> bool:
-            real = os.path.realpath(path)
-            return any(real == r or real.startswith(r + os.sep) for r in real_roots)
-
-        gone = [k for k, e in self.entries.items() if k not in keep and in_scope(e.get("path", ""))]
+        gone = [k for k, e in self.entries.items() if k not in keep and inside_any(e.get("path", ""), roots)]
         for k in gone:
             del self.entries[k]
         return len(gone)

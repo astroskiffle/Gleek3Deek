@@ -17,7 +17,7 @@ import copy
 import json
 import math
 import os
-from PySide6.QtCore import QEvent, QSettings, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer, Signal
 from settings_isolation import app_settings
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QMessageBox, QSplitter, QToolButton,
     QVBoxLayout, QWidget)
@@ -33,7 +33,8 @@ from pathlib import Path
 from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
 from vtkmodules.vtkRenderingCore import vtkRenderer
-from viewer_helpers import ORBIT_SPEEDS, _setting_float
+from settings_util import setting_float as _setting_float
+from viewer_helpers import ORBIT_SPEEDS
 from viewer_widgets import ExportTask, Overlay, SeparateExportTask, UVLayoutView
 from app_info import ABOUT, APP_NAME  # noqa: F401  (re-exported: main.py and others import them from here)
 from viewer_hud import HudMixin

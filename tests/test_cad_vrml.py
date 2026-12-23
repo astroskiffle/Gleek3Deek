@@ -114,7 +114,7 @@ def test_a_failed_iges_read_and_a_missing_backend_are_explained(monkeypatch, tmp
         monkeypatch.setitem(sys.modules, name, None)                      # not installed
     with pytest.raises(formats.LoadError, match=r"(?s)BREP .*needs an OpenCASCADE backend"):
         formats._load_step_inprocess(str(tmp_path / "a.brep"))
-    with pytest.raises(formats.LoadError, match=r"(?s)IGES .*pip install cadquery"):
+    with pytest.raises(formats.LoadError, match=r"(?s)IGES .*pip install .*cadquery"):
         formats._load_step_inprocess(str(tmp_path / "a.iges"))
 
 
