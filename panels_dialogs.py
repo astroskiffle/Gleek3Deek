@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QPushButton, QSlider
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QSpinBox
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QListView, QListWidget, QSizePolicy, QStackedWidget, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QListView, QListWidget, QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget
 import theme
 from analysis import EXPORT_FORMATS
 from tag_pills import PillItemDelegate, TagPillEdit
@@ -510,11 +510,10 @@ class BatchRenameDialog(QDialog):
 
 
 class _VBox:
-    """A bare QWidget with its own QVBoxLayout, handed out as `.widget` for QStackedWidget.addWidget() and used
+    """A bare QWidget with its own QVBoxLayout, handed out as `.widget` for addWidget() and used
     directly (`.addWidget`/`.addLayout`) like the layout it wraps -- saves repeating that boilerplate per page."""
 
     def __init__(self):
-        from PySide6.QtWidgets import QWidget
         self.widget = QWidget()
         self._lay = QVBoxLayout(self.widget)
 
@@ -585,6 +584,44 @@ def _library_row_label(e: dict) -> str:
     return "   —   ".join(bits)
 
 
+class _Pages(QWidget):
+    """Pages of which one is shown, like QStackedWidget, but only the shown one counts for the size. QStackedWidget asks for the height of its
+    tallest page when texts wrap: Windows then refused to make the window smaller, while Qt drew it as if it were, and the lower half
+    of the page before stayed on the screen."""
+
+    def __init__(self):
+        super().__init__()
+        self._pages = []
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+
+    def addWidget(self, page):
+        page.setVisible(not self._pages)
+        self._pages.append(page)
+        self.layout().addWidget(page)
+
+    def currentIndex(self) -> int:
+        return next(i for i, p in enumerate(self._pages) if not p.isHidden())
+
+    def currentWidget(self):
+        return self._pages[self.currentIndex()]
+
+    def setCurrentIndex(self, i: int):
+        for k, p in enumerate(self._pages):                       # hide first: never two at once
+            if k != i:
+                p.hide()
+        self._pages[i].show()
+
+
+class _RowHeight(QStyledItemDelegate):
+    """Rows a little taller than their text on every system (the Windows 11 style makes them half as tall again)."""
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setHeight(option.fontMetrics.height() + 9)
+        return size
+
+
 class _RowsList(QListWidget):
     """A list that asks for the height of its rows, `most` at most: no empty space under one row, and long lists scroll. Long paths are
     shortened in the middle (the whole one is in the tooltip)."""
@@ -592,13 +629,14 @@ class _RowsList(QListWidget):
     def __init__(self, most: int = 6, least: int = 1):
         super().__init__()
         self.most, self.least = most, least
+        self.setItemDelegate(_RowHeight(self))
         self.setTextElideMode(Qt.ElideMiddle)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setStyleSheet(f"QListWidget {{ background:{theme.PANEL}; border:1px solid {theme.BORDER}; border-radius:6px; padding:4px; }}")
 
     def height_of(self, rows: int) -> int:
-        return max(rows, 1) * max(self.sizeHintForRow(0), self.fontMetrics().height() + 8) + 2 * self.frameWidth() + 2
+        return max(rows, 1) * max(self.sizeHintForRow(0), self.fontMetrics().height() + 9) + 2 * self.frameWidth() + 2
 
     def sizeHint(self):
         return QSize(400, self.height_of(max(self.least, min(self.most, self.count()))))
@@ -626,7 +664,7 @@ class LibraryCleanupDialog(QDialog):
         self._applied = False
 
         outer = QVBoxLayout(self)
-        self.stack = QStackedWidget()
+        self.stack = _Pages()
         outer.addWidget(self.stack)
 
         # ----- page 0: choose where to search for moved files -------------------------------------------
@@ -719,8 +757,6 @@ class LibraryCleanupDialog(QDialog):
 
     def _show_page(self, i: int):
         """Show a page, and make the window as tall as that page needs."""
-        for k in range(self.stack.count()):                       # else the stack is always as tall as its tallest page
-            self.stack.widget(k).setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if k == i else QSizePolicy.Ignored)
         self.stack.setCurrentIndex(i)
         QTimer.singleShot(0, self._fit)                           # once the texts and lists have been laid out
 

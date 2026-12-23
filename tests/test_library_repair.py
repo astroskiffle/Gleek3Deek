@@ -210,3 +210,27 @@ def test_the_offer_when_the_program_starts(lib, tmp_path, monkeypatch, answer, r
         main_library.LibraryMixin._offer_library_restore(win)
     assert len(asked) == 1 and "1 labelled file and 1 favourite folder" in asked[0]
     assert win.library.get(str(tmp_path / "m" / "a.glb"))["rating"] == rating
+
+
+@needs_qt
+def test_only_the_page_on_screen_counts_for_the_size(lib, tmp_path):
+    """Windows keeps a window at least as tall as its layout asks for at its width. The hidden first page used to count there, so the window
+    stayed tall after a scan and the lower half of the first page stayed on the screen, with buttons that did nothing."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from panels_dialogs import LibraryCleanupDialog
+    dlg = LibraryCleanupDialog(None, lib.path, [str(tmp_path / str(i)) for i in range(12)])
+    dlg.show()
+    app.processEvents()
+    first = dlg.layout().totalHeightForWidth(dlg.width())
+    dlg._scan_done({"moves": []}, {"entries": []}, {})
+    for _ in range(4):
+        app.processEvents()
+    assert [not p.isHidden() for p in dlg.stack._pages] == [False, True, False]
+    assert dlg.layout().totalMinimumHeightForWidth(dlg.width()) <= dlg.height() < first / 2
+    assert not dlg.scan_btn.isVisible() and not dlg.roots_list.isVisible()
+    dlg._show_page(0)
+    for _ in range(4):
+        app.processEvents()
+    assert dlg.scan_btn.isVisible() and dlg.height() >= first - 2
+    dlg.close()
