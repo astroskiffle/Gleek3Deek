@@ -12,4 +12,5 @@
 
 - **GitHub's picture check counts again.** Its reference pictures dated from before several wanted changes, so 15 of 29
   never matched, and a mismatch did not turn the run red. The references are renewed, a mismatch now fails the run,
-  and new references can be made from the Actions page.
+  and new references can be made from the Actions page. It also draws with the VTK version the program needs (9.7); the
+  9.3 it used before showed panoramas turned round.
