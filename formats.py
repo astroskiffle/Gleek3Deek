@@ -2625,8 +2625,9 @@ def attach_obj_material_maps(actors: list, obj_path: str, imp=None):
     mats = parse_mtl(mtl) if os.path.isfile(mtl) else {}
     if not mats or not any(m["maps"] or m["pr"] is not None or m["pm"] is not None for m in mats.values()):
         return
-    chosen, cache = pick_mtl_materials(actors, obj_material_sequence(obj_path), mats,
-                                       importer_material_names(imp) if imp is not None else None), {}
+    names = importer_material_names(imp) if imp is not None else {}
+    known = bool(names) and all(getattr(a, "_obj_out", None) in names for a in actors)
+    chosen, cache = pick_mtl_materials(actors, [] if known else obj_material_sequence(obj_path), mats, names), {}
     for a, m in zip(actors, chosen):
         if m is not None:
             try:
@@ -2636,12 +2637,29 @@ def attach_obj_material_maps(actors: list, obj_path: str, imp=None):
 
 
 _OBJ_FACE_SPLIT = re.compile(rb"\s+")
+_OBJ_ODD_FACE = re.compile(rb"\nf (?![ \t]*\d+/\d+(?:/\d*)?(?:[ \t]+\d+/\d+(?:/\d*)?)*[ \t\r]*(?:\n|\Z))")      # a face with a corner that has no 'vt'
+
+
+def _obj_faces_all_have_uv(data: bytes) -> bool:
+    """True when every face line is plain 'v/vt' or 'v/vt/vn' corners, so there is nothing to patch. In pieces of about 1 MB, so that
+    the window can go on drawing while a big file is looked through."""
+    if data.startswith(b"f "):
+        return False
+    pos = 0
+    while pos >= 0:
+        end = data.find(b"\n", pos + (1 << 20))
+        if _OBJ_ODD_FACE.search(data, pos, end if end >= 0 else len(data)):
+            return False
+        pos = end
+    return True
 
 
 def patch_obj_missing_uv(data: bytes):
     """vtkOBJImporter silently drops every face that has no texture coordinate ('f 1 2 3' or 'f 1//1 2//2 3//3').
     Returns a copy of the .obj bytes in which such faces point at one dummy 'vt 0 0' line, or None when nothing needs
     patching (or the file uses relative indices, which a patch could shift)."""
+    if _obj_faces_all_have_uv(data):
+        return None
     lines = data.split(b"\n")
     n_vt, first_f, need = 0, None, False
     for i, ln in enumerate(lines):
@@ -2672,6 +2690,124 @@ def patch_obj_missing_uv(data: bytes):
         lines[i] = b" ".join(fixed)
     lines.insert(first_f, b"vt 0 0")
     return b"\n".join(lines)
+
+
+# An OBJ may switch material thousands of times, for instance a terrain written tile by tile, and vtkOBJImporter makes a new part at
+# every 'usemtl' line. Above this many parts, pieces of one object with the same material are joined, as Blender does.
+OBJ_JOIN_ABOVE = 200
+
+
+def obj_part_switches(data: bytes) -> list:
+    """(object number, material name) for every 'usemtl' line. Objects are the 'o' lines, or the 'g' lines in a file without any 'o'."""
+    word = rb"o" if data.startswith(b"o ") or b"\no " in data else rb"g"
+    out, obj = [], 0
+    for m in re.finditer(rb"\n(?:usemtl[ \t]+([^\r\n]*)|" + word + rb"[ \t])", b"\n" + data):
+        if m.group(1) is None:
+            obj += 1
+        else:
+            out.append((obj, m.group(1).decode("utf-8", "replace").strip()))
+    return out
+
+
+_CELL_KINDS = ("Verts", "Lines", "Polys", "Strips")
+
+
+def _own_points(parts: list, extra=None) -> vtkPolyData:
+    """One mesh with the cells of `parts`, which all use the same points, and only the points those cells use (and `extra`)."""
+    cells = {}
+    for kind in _CELL_KINDS:
+        arrays = [c for c in (getattr(p, "Get" + kind)() for p in parts) if c is not None and c.GetNumberOfCells()]
+        if arrays:
+            sizes = np.concatenate([np.diff(numpy_support.vtk_to_numpy(c.GetOffsetsArray())) for c in arrays])
+            conn = np.concatenate([numpy_support.vtk_to_numpy(c.GetConnectivityArray()) for c in arrays])
+            cells[kind] = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64), conn.astype(np.int64)
+    src = parts[0]
+    ids = [conn for _off, conn in cells.values()] + ([extra] if extra is not None else [])
+    ids = np.concatenate(ids) if ids else np.zeros(0, np.int64)
+    n_all = src.GetNumberOfPoints()
+    if len(ids) * 8 < n_all:                               # a small piece of a big file: sort its few points
+        ids = np.unique(ids)
+        new = None
+    else:                                                  # much quicker for a big piece
+        used = np.zeros(n_all, bool)
+        used[ids] = True
+        ids, new = np.nonzero(used)[0], np.cumsum(used) - 1
+    out = vtkPolyData()
+    pts = vtkPoints()
+    pts.SetData(numpy_support.numpy_to_vtk(numpy_support.vtk_to_numpy(src.GetPoints().GetData())[ids], deep=True))
+    out.SetPoints(pts)
+    for kind, (off, conn) in cells.items():
+        ca = vtkCellArray()
+        ca.SetData(numpy_support.numpy_to_vtkIdTypeArray(off, deep=True),
+                   numpy_support.numpy_to_vtkIdTypeArray((np.searchsorted(ids, conn) if new is None else new[conn]).astype(np.int64), deep=True))
+        getattr(out, "Set" + kind)(ca)
+    pd_in, pd_out = src.GetPointData(), out.GetPointData()
+    for i in range(pd_in.GetNumberOfArrays()):
+        a = pd_in.GetArray(i)
+        if a is None:
+            continue
+        b = numpy_support.numpy_to_vtk(numpy_support.vtk_to_numpy(a)[ids], deep=True, array_type=a.GetDataType())
+        b.SetName(a.GetName())
+        role = pd_in.IsArrayAnAttribute(i)
+        pd_out.AddArray(b)
+        if role >= 0:
+            pd_out.SetActiveAttribute(pd_out.GetNumberOfArrays() - 1, role)
+    return out
+
+
+def tidy_obj_parts(actors: list, switches: list | None = None, names: dict | None = None) -> list:
+    """The importer's parts with only their own points, and joined when a file switches material very often.
+
+    When positions and texture coordinates share their numbers in the file, vtkOBJImporter gives every part the points of the whole
+    file: a terrain of 6,400 tiles then counted 11.8 billion vertices and froze the window. `switches` (see obj_part_switches) joins
+    the parts of one object that have the same material; None leaves them apart. Each actor's `_obj_out` is kept."""
+    meshes = {}
+    for a in actors:
+        ds = _mapper_data(a.GetMapper()) if a.GetMapper() is not None else None
+        if ds is not None and ds.GetNumberOfPoints() and ds.GetNumberOfCells():
+            meshes[a] = ds
+    groups = {a: [a] for a in meshes}
+    if switches is not None and names:
+        # output k belongs to the k-th 'usemtl' line; there is one more output (the first) for what comes before any 'usemtl'
+        shift = max(names) + 1 - len(switches)
+        if shift in (0, 1) and all(names.get(k + shift) == n for k, (_o, n) in enumerate(switches)):
+            joined = {}
+            for a in meshes:
+                k = a._obj_out - shift
+                joined.setdefault(switches[k] if k >= 0 else None, []).append(a)
+            groups = {g[0]: g for g in joined.values()}
+    owners = {}                                            # points object -> the groups that use it
+    for first, g in groups.items():
+        for a in g:
+            owners.setdefault(meshes[a].GetPoints(), {})[first] = True
+    loose = {}                                             # points no cell uses stay with the first part, so the mesh checks still find them
+    for pts, firsts in owners.items():
+        if len(firsts) > 1:
+            free = np.ones(pts.GetNumberOfPoints(), bool)
+            for first in firsts:
+                for a in groups[first]:
+                    if meshes[a].GetPoints() is pts:
+                        for kind in _CELL_KINDS:
+                            c = getattr(meshes[a], "Get" + kind)()
+                            if c is not None and c.GetNumberOfCells():
+                                free[numpy_support.vtk_to_numpy(c.GetConnectivityArray())] = False
+            loose[pts] = np.nonzero(free)[0]
+    for first, g in groups.items():
+        by_points = {}
+        for a in g:
+            by_points.setdefault(meshes[a].GetPoints(), []).append(meshes[a])
+        if len(g) == 1 and len(owners[meshes[first].GetPoints()]) == 1:
+            continue                                       # has its points to itself already
+        made = [_own_points(p, loose.pop(pts, None)) for pts, p in by_points.items()]
+        if len(made) > 1:
+            app = vtkAppendPolyData()
+            for m in made:
+                app.AddInputData(m)
+            app.Update()
+            made = [app.GetOutput()]
+        first.GetMapper().SetInputData(made[0])
+    kept = set(groups)
+    return [a for a in actors if a in kept or a not in meshes]
 
 
 def _drop_dummy_uvs(ds) -> None:
@@ -2951,7 +3087,7 @@ def _import_actors(path: str, ext: str) -> list:
     rw = vtkRenderWindow()                        # never rendered: no GL context is created
     ren = vtkRenderer()
     rw.AddRenderer(ren)
-    tmp_obj, patched_obj = None, False
+    tmp_obj, patched_obj, switches = None, False, None
     if ext in (".gltf", ".glb"):
         imp = vtkGLTFImporter()
         imp.SetFileName(path)
@@ -2962,7 +3098,11 @@ def _import_actors(path: str, ext: str) -> list:
         imp.SetTexturePath(os.path.dirname(path))
         try:                                      # faces without a 'vt' would be dropped: read a patched copy instead
             with open(path, "rb") as fh:
-                fixed = patch_obj_missing_uv(fh.read())
+                data = fh.read()
+            fixed = patch_obj_missing_uv(data)
+            if data.count(b"\nusemtl") > OBJ_JOIN_ABOVE:
+                switches = obj_part_switches(data)
+            del data
             if fixed is not None:
                 fd, tmp_obj = tempfile.mkstemp(suffix=".obj")
                 with os.fdopen(fd, "wb") as fh:
@@ -2983,11 +3123,17 @@ def _import_actors(path: str, ext: str) -> list:
     col = ren.GetActors()
     col.InitTraversal()
     found = [col.GetNextActor() for _ in range(col.GetNumberOfItems())]
+    for fi, a in enumerate(found):
+        a._obj_out = fi                           # which importer output this actor came from
+    if ext == ".obj":
+        try:
+            found = tidy_obj_parts(found, switches, importer_material_names(imp) if switches else None)
+        except Exception:
+            pass                                  # the parts as the importer made them
     out, seen, shared_alpha = [], [], {}
     gprims = gltf_primitive_materials(path) if ext in (".gltf", ".glb") else []
     gdoc, ao_cache = None, {}
     for fi, a in enumerate(found):
-        a._obj_out = fi                           # which importer output this actor came from
         ren.RemoveActor(a)
         m = a.GetMapper()
         if m is None:
